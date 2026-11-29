@@ -179,7 +179,8 @@ export default function DataListPage() {
     }
   }
 
-  const handleTableChange: TableProps<Record<string, unknown>>['onChange'] = (_pagination, _filters, sorter) => {
+  const handleTableChange: TableProps<Record<string, unknown>>['onChange'] = (_pagination, _filters, sorter, extra) => {
+    if (extra.action !== 'sort') return
     const s = Array.isArray(sorter) ? sorter[0] : sorter
     if (s?.field && s?.order) {
       setSortBy(String(s.field))

@@ -71,6 +71,19 @@ def _apply_category_scope(query, column, scoped_codes: list[str] | None):
     return query.filter(column.in_(scoped_codes))
 
 
+def _is_dispatch_export_job(job: WorkbenchExportJob) -> bool:
+    params = job.params if isinstance(job.params, dict) else {}
+    source = params.get("export_source")
+    if source is not None:
+        return source == "dispatch"
+    # Existing dispatch jobs predate the source marker; the other export
+    # modules leave these dispatch-specific fields unset.
+    return bool(
+        job.category_code or "months" in params or "allowed_category_codes" in params
+        or (job.filename or "").startswith("分发结果_")
+    )
+
+
 def _job_matches_category_scope(job: WorkbenchExportJob, scoped_codes: list[str] | None) -> bool:
     if scoped_codes is None:
         return True
@@ -1282,7 +1295,12 @@ def _run_dispatch_export_thread(job_id: int, params: dict):
         category_code = params.get("category_code")
         platform = params.get("platform")
         months = _normalize_export_months(params.get("month"), params.get("months") or [])
-        query = _latest_dispatch_export_query(db, category_code, platform, months, period_type=params.get("period_type", "month"), weeks=params.get("weeks"))
+        saved_params = job.params if isinstance(job.params, dict) else {}
+        query = _latest_dispatch_export_query(
+            db, category_code, platform, months,
+            allowed_category_codes=saved_params.get("allowed_category_codes"),
+            period_type=params.get("period_type", "month"), weeks=params.get("weeks"),
+        )
         total = query.count()
         if total == 0:
             job.status = "error"
@@ -1348,6 +1366,15 @@ def create_dispatch_export_job(payload: DispatchExportParams, db: Session = Depe
     if not has_export_data:
         raise HTTPException(status_code=400, detail="当前筛选条件无可导出数据，请调整月份、品类或平台")
 
+    export_params = {
+        "export_source": "dispatch",
+        "month": primary_month,
+        "months": months,
+        **({"period_type": "week", "weeks": payload.weeks} if payload.period_type == "week" else {}),
+    }
+    if category_code is None and scoped_codes is not None:
+        export_params["allowed_category_codes"] = scoped_codes
+
     with reserve_async_export_capacity(db):
         job = WorkbenchExportJob(
             status="pending",
@@ -1355,7 +1382,7 @@ def create_dispatch_export_job(payload: DispatchExportParams, db: Session = Depe
             category_code=category_code,
             platform=platform,
             month=primary_month,
-            params={"month": primary_month, "months": months, **({"period_type": "week", "weeks": payload.weeks} if payload.period_type == "week" else {})},
+            params=export_params,
         )
         db.add(job)
         db.commit()
@@ -1363,7 +1390,7 @@ def create_dispatch_export_job(payload: DispatchExportParams, db: Session = Depe
 
     thread = threading.Thread(
         target=_run_dispatch_export_thread,
-        args=(job.id, {"category_code": category_code, "platform": platform, "month": primary_month, "months": months, **({"period_type": "week", "weeks": payload.weeks} if payload.period_type == "week" else {})}),
+        args=(job.id, {"category_code": category_code, "platform": platform, **export_params}),
         daemon=True,
     )
     thread.start()
@@ -1435,7 +1462,10 @@ def list_dispatch_export_jobs(
 ):
     scoped_codes = _category_scope_codes(db, current_user)
     query = db.query(WorkbenchExportJob).order_by(WorkbenchExportJob.created_at.desc(), WorkbenchExportJob.id.desc())
-    visible_jobs = [job for job in query.all() if _job_matches_category_scope(job, scoped_codes)]
+    visible_jobs = [
+        job for job in query.all()
+        if _is_dispatch_export_job(job) and _job_matches_category_scope(job, scoped_codes)
+    ]
     total = len(visible_jobs)
     start = (page - 1) * page_size
     jobs = visible_jobs[start:start + page_size]
@@ -1443,10 +1473,13 @@ def list_dispatch_export_jobs(
 
 
 @router.delete("/export/jobs/{job_id}")
-def delete_dispatch_export_job(job_id: int, db: Session = Depends(get_db)):
+def delete_dispatch_export_job(job_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     job = db.query(WorkbenchExportJob).filter(WorkbenchExportJob.id == job_id).first()
-    if not job:
+    if not job or not _is_dispatch_export_job(job):
         raise HTTPException(status_code=404, detail="导出任务不存在")
+
+    if not _job_matches_category_scope(job, _category_scope_codes(db, current_user)):
+        raise HTTPException(status_code=403, detail="无权限访问该品类")
 
     file_path = _dispatch_export_file_path(job)
     if file_path and file_path.exists():
@@ -1464,7 +1497,7 @@ def delete_dispatch_export_job(job_id: int, db: Session = Depends(get_db)):
 @router.get("/export/jobs/{job_id}")
 def get_dispatch_export_job(job_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     job = db.query(WorkbenchExportJob).filter(WorkbenchExportJob.id == job_id).first()
-    if not job:
+    if not job or not _is_dispatch_export_job(job):
         raise HTTPException(status_code=404, detail="导出任务不存在")
     if not _job_matches_category_scope(job, _category_scope_codes(db, current_user)):
         raise HTTPException(status_code=403, detail="无权限访问该品类")
@@ -1474,7 +1507,7 @@ def get_dispatch_export_job(job_id: int, db: Session = Depends(get_db), current_
 @router.get("/export/download/{token}")
 def download_dispatch_export(token: str, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     job = db.query(WorkbenchExportJob).filter(WorkbenchExportJob.file_token == token).first()
-    if not job or not job.filename:
+    if not job or not job.filename or not _is_dispatch_export_job(job):
         raise HTTPException(status_code=404, detail="文件不存在或已过期")
     if not _job_matches_category_scope(job, _category_scope_codes(db, current_user)):
         raise HTTPException(status_code=403, detail="无权限访问该品类")

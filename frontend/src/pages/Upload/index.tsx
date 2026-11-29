@@ -14,7 +14,7 @@ import { useRequest } from 'ahooks'
 import {
   getUploadHeaders, confirmUpload, validateUpload, downloadUploadSample,
   listUploadFiles, deleteUploadFile, downloadUploadBatch, deleteUploadBatch,
-  createUploadDownloadJob, listUploadDownloadJobs, getUploadDownloadJobUrl,
+  createUploadDownloadJob, listUploadDownloadJobs,
   listUploadTemplates,
   createUploadTemplate, updateUploadTemplate, deleteUploadTemplate,
   getUploadConfirmJob, listUploadConfirmJobs, cancelUploadConfirmJob, deleteUploadConfirmJob,
@@ -191,8 +191,8 @@ const historyColumns = (
       if (row.is_batch) return <span style={{ color: '#999' }}>整批下载</span>
       const job = downloadJobsByFileId[row.id]
       if (!job) return <span style={{ color: '#999' }}>未开始</span>
-      if (job.status === 'done') {
-        return <Button type="link" size="small" href={getUploadDownloadJobUrl(job.job_id)}>下载文件</Button>
+      if (job.status === 'done' && job.download_url) {
+        return <Button type="link" size="small" href={job.download_url}>下载文件</Button>
       }
       if (job.status === 'error') {
         return <Typography.Text type="danger">{job.error_msg || '下载准备失败'}</Typography.Text>

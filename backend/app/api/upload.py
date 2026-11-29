@@ -1,4 +1,5 @@
 import os
+import secrets
 import shutil
 import uuid
 import zipfile
@@ -174,7 +175,7 @@ def _upload_file_path(record: UploadFileRecord) -> Path:
 def _upload_download_job_out(job: UploadDownloadJob) -> dict:
     download_url = None
     if job.status == "done" and job.download_token:
-        download_url = f"/api/upload/download-jobs/{job.id}/download"
+        download_url = f"/api/upload/download-jobs/{job.id}/download?token={quote(job.download_token, safe='')}"
     return {
         "job_id": job.id,
         "file_id": job.file_id,
@@ -566,11 +567,19 @@ def get_upload_download_job(job_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/download-jobs/{job_id}/download")
-def download_upload_download_job_file(job_id: int, db: Session = Depends(get_db)):
+def download_upload_download_job_file(
+    job_id: int,
+    token: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+):
     """下载已准备完成的上传历史原始文件"""
     job = db.query(UploadDownloadJob).filter(UploadDownloadJob.id == job_id).first()
     if job is None:
         raise HTTPException(status_code=404, detail="下载任务不存在")
+    if not token or not job.download_token or not secrets.compare_digest(
+        token.encode("utf-8"), job.download_token.encode("utf-8")
+    ):
+        raise HTTPException(status_code=403, detail="下载链接无效或已过期，请刷新后重试")
     if job.status != "done" or not job.download_token:
         raise HTTPException(status_code=409, detail="下载任务尚未完成")
 

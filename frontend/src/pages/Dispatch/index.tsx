@@ -586,10 +586,7 @@ function DispatchExportTab({ visibleCategories }: { visibleCategories: CategoryO
     () => listDispatchExportJobs({ page: exportJobsPage, page_size: exportJobsPageSize }),
     { pollingInterval: 10000, refreshDeps: [exportJobsPage, exportJobsPageSize] }
   )
-  const exportJobs = useMemo(
-    () => (exportJobsData?.data.items ?? []).filter(job => !!job.category_code && visibleCategoryCodes.has(job.category_code)),
-    [exportJobsData, visibleCategoryCodes],
-  )
+  const exportJobs = exportJobsData?.data.items ?? []
   useEffect(() => {
     if (categoryCode && !visibleCategoryCodes.has(categoryCode)) {
       setCategoryCode(undefined)

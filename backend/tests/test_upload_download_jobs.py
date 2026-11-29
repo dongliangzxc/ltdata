@@ -76,7 +76,7 @@ def test_create_download_job_prepares_original_file_and_downloads_it(client):
     assert job["status"] == "done"
     assert job["progress"] == 100
     assert job["filename"] == "slow-original.xlsx"
-    assert job["download_url"] == f"/api/upload/download-jobs/{job['job_id']}/download"
+    assert job["download_url"].startswith(f"/api/upload/download-jobs/{job['job_id']}/download?token=")
 
     listed = test_client.get("/api/upload/download-jobs", params={"file_ids": str(record.id)})
     assert listed.status_code == 200
@@ -124,5 +124,5 @@ def test_download_job_rejects_download_before_done(client):
 
     response = test_client.get(f"/api/upload/download-jobs/{job_id}/download")
 
-    assert response.status_code == 409
-    assert response.json()["detail"] == "下载任务尚未完成"
+    assert response.status_code == 403
+    assert "下载链接无效" in response.json()["detail"]

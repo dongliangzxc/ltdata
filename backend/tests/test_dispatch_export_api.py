@@ -79,7 +79,7 @@ def test_create_dispatch_export_accepts_multiple_months(db, monkeypatch):
     assert response == {"job_id": 1, "status": "pending"}
     job = db.query(WorkbenchExportJob).filter(WorkbenchExportJob.id == response["job_id"]).first()
     assert job.month == 202601
-    assert job.params == {"month": 202601, "months": [202601, 202602]}
+    assert job.params == {"export_source": "dispatch", "month": 202601, "months": [202601, 202602]}
 
 
 def test_create_dispatch_export_keeps_legacy_month_compatibility(db, monkeypatch):
@@ -93,7 +93,7 @@ def test_create_dispatch_export_keeps_legacy_month_compatibility(db, monkeypatch
 
     job = db.query(WorkbenchExportJob).filter(WorkbenchExportJob.id == response["job_id"]).first()
     assert job.month == 202602
-    assert job.params == {"month": 202602, "months": [202602]}
+    assert job.params == {"export_source": "dispatch", "month": 202602, "months": [202602]}
 
 
 def test_create_dispatch_export_rejects_invalid_months(db):
@@ -166,7 +166,8 @@ def test_delete_dispatch_export_job_removes_record_and_file(db, tmp_path, monkey
     export_file = tmp_path / f"{job.file_token}_{job.filename}"
     export_file.write_bytes(b"export")
 
-    response = dispatch_api.delete_dispatch_export_job(job.id, db)
+    admin = type("UserStub", (), {"is_admin": 1})()
+    response = dispatch_api.delete_dispatch_export_job(job.id, db, admin)
 
     assert response == {"ok": True}
     assert db.query(WorkbenchExportJob).filter(WorkbenchExportJob.id == job.id).first() is None
@@ -180,6 +181,7 @@ def test_delete_dispatch_export_job_allows_missing_file(db, tmp_path, monkeypatc
         progress=100,
         file_token="missing-token",
         filename="missing.xlsx",
+        params={"export_source": "dispatch"},
         created_at=datetime.utcnow(),
         finished_at=datetime.utcnow(),
     )
@@ -187,7 +189,8 @@ def test_delete_dispatch_export_job_allows_missing_file(db, tmp_path, monkeypatc
     db.commit()
     db.refresh(job)
 
-    response = dispatch_api.delete_dispatch_export_job(job.id, db)
+    admin = type("UserStub", (), {"is_admin": 1})()
+    response = dispatch_api.delete_dispatch_export_job(job.id, db, admin)
 
     assert response == {"ok": True}
     assert db.query(WorkbenchExportJob).filter(WorkbenchExportJob.id == job.id).first() is None
@@ -195,7 +198,8 @@ def test_delete_dispatch_export_job_allows_missing_file(db, tmp_path, monkeypatc
 
 def test_delete_dispatch_export_job_returns_404_for_missing_job(db):
     with pytest.raises(dispatch_api.HTTPException) as exc_info:
-        dispatch_api.delete_dispatch_export_job(999999, db)
+        admin = type("UserStub", (), {"is_admin": 1})()
+        dispatch_api.delete_dispatch_export_job(999999, db, admin)
 
     assert exc_info.value.status_code == 404
     assert exc_info.value.detail == "导出任务不存在"

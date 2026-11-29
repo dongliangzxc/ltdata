@@ -415,8 +415,6 @@ export const listUploadDownloadJobs = (params?: { file_ids?: number[] }) =>
 export const getUploadDownloadJob = (jobId: number) =>
   api.get<UploadDownloadJob>(`/upload/download-jobs/${jobId}`)
 
-export const getUploadDownloadJobUrl = (jobId: number) => `/api/upload/download-jobs/${jobId}/download`
-
 // ─── Raw Data ──────────────────────────────────────────────
 const rawDataRequestConfig = (params: Record<string, unknown>) => ({
   params,

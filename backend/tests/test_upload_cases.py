@@ -318,7 +318,8 @@ def test_same_name_download_jobs_use_each_upload_record(harness):
         thread = harness.queued.pop(0)
         thread.target(*thread.args)
         job_id = created.json()["job_id"]
-        response = harness.client.get(f"/api/upload/download-jobs/{job_id}/download")
+        job = harness.client.get(f"/api/upload/download-jobs/{job_id}").json()
+        response = harness.client.get(job["download_url"])
         assert response.status_code == 200
         assert response.content == (FIXTURES / f"same_name/{folder}/data.csv").read_bytes()
         assert "data.csv" in response.headers["content-disposition"]

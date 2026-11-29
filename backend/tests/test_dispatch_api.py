@@ -1560,6 +1560,7 @@ def test_dispatch_rule_mutations_reject_unauthorized_category_code(client_and_db
 def test_dispatch_export_jobs_are_scoped_to_visible_categories(client_and_db):
     client, db = client_and_db
     _set_dispatch_user(client, category_permissions=["headphone"])
+    db.add_all([Category(code="headphone", name="耳机"), Category(code="speaker", name="音箱")])
 
     export_dir = Path(dispatch_api.DISPATCH_EXPORT_DIR)
     headphone_job = WorkbenchExportJob(
@@ -1595,6 +1596,143 @@ def test_dispatch_export_jobs_are_scoped_to_visible_categories(client_and_db):
 
     download_response = client.get("/api/dispatch/export/download/speaker-token")
     assert download_response.status_code == 403
+
+
+@pytest.mark.parametrize("category_code, params, is_admin, expected", [
+    ("speaker", None, 0, 403),
+    ("headphone", None, 0, 200),
+    (None, {"allowed_category_codes": ["headphone", "speaker"]}, 0, 403),
+    (None, {"allowed_category_codes": ["headphone"]}, 0, 200),
+    (None, {"export_source": "dispatch"}, 0, 403),
+    ("speaker", None, 1, 200),
+    (None, {"export_source": "dispatch"}, 1, 200),
+])
+def test_export_deletion_uses_same_category_permission_as_download(
+    client_and_db, monkeypatch, category_code, params, is_admin, expected,
+):
+    client, db = client_and_db
+    db.add_all([Category(code="headphone", name="耳机"), Category(code="speaker", name="音箱")])
+    _set_dispatch_user(client, is_admin=is_admin, category_permissions=["headphone"])
+    job = WorkbenchExportJob(
+        status="done", progress=100, category_code=category_code, params=params,
+        file_token="permission-token", filename="permission.xlsx",
+    )
+    db.add(job)
+    db.commit()
+    job_id = job.id
+    export_file = Path(dispatch_api.DISPATCH_EXPORT_DIR) / "permission-token_permission.xlsx"
+    export_file.write_bytes(b"export must survive denied deletion")
+    monkeypatch.setitem(dispatch_api._dispatch_export_progress, job_id, 100)
+
+    download = client.get("/api/dispatch/export/download/permission-token")
+    deleted = client.delete(f"/api/dispatch/export/jobs/{job_id}")
+
+    assert download.status_code == expected
+    assert deleted.status_code == expected
+    db.expire_all()
+    remaining = db.get(WorkbenchExportJob, job_id)
+    if expected == 403:
+        assert remaining is not None
+        assert remaining.status == "done"
+        assert remaining.progress == 100
+        assert export_file.read_bytes() == b"export must survive denied deletion"
+        assert dispatch_api._dispatch_export_progress[job_id] == 100
+    else:
+        assert deleted.json() == {"ok": True}
+        assert remaining is None
+        assert not export_file.exists()
+        assert job_id not in dispatch_api._dispatch_export_progress
+
+
+@pytest.mark.parametrize("filters, period_week", [
+    ({"months": [202611]}, 0),
+    ({"platform": "jd"}, 0),
+    ({"months": [202611], "period_type": "week", "weeks": [2]}, 2),
+])
+def test_async_export_preserves_scope_in_file_and_job_access(client_and_db, monkeypatch, filters, period_week):
+    from types import SimpleNamespace
+
+    client, db = client_and_db
+    db.add_all([Category(code="headphone", name="耳机"), Category(code="speaker", name="音箱")])
+    upload = UploadFileRecord(filename="scope.csv", platform="jd", status="done", row_count=2)
+    db.add(upload)
+    db.flush()
+    batch = DispatchBatch(file_id=upload.id, status="done", total_rows=2, dispatched_rows=2, unmatched_rows=0)
+    db.add(batch)
+    db.flush()
+    for code in ["headphone", "speaker"]:
+        raw = RawDataRecord(
+            file_id=upload.id, month=202611, platform="jd", item_name=f"scope-{code}",
+            week_of_month=period_week,
+        )
+        db.add(raw)
+        db.flush()
+        db.add(DispatchItem(batch_id=batch.id, raw_data_id=raw.id, category_code=code))
+    db.commit()
+    _set_dispatch_user(client, category_permissions=["headphone"])
+    queued = []
+
+    class QueuedThread:
+        def __init__(self, target, args, **kwargs):
+            self.target, self.args = target, args
+
+        def start(self):
+            queued.append(self)
+
+    monkeypatch.setattr(dispatch_api, "threading", SimpleNamespace(Thread=QueuedThread))
+    created = client.post("/api/dispatch/export", json=filters)
+    assert created.status_code == 202, created.text
+    job_id = created.json()["job_id"]
+    job = db.get(WorkbenchExportJob, job_id)
+    assert job.params["allowed_category_codes"] == ["headphone"]
+    assert client.get(f"/api/dispatch/export/jobs/{job_id}").status_code == 200
+    assert [j["job_id"] for j in client.get("/api/dispatch/export/jobs").json()["items"]] == [job_id]
+
+    # The worker must use the saved scope even if the thread arguments omit it.
+    worker_params = {k: v for k, v in queued[0].args[1].items() if k != "allowed_category_codes"}
+    dispatch_api._run_dispatch_export_thread(job_id, worker_params)
+    db.expire_all()
+    job = db.get(WorkbenchExportJob, job_id)
+    assert job.status == "done", job.error_msg
+    downloaded = client.get(f"/api/dispatch/export/download/{job.file_token}")
+    assert downloaded.status_code == 200
+    workbook = openpyxl.load_workbook(io.BytesIO(downloaded.content), read_only=True)
+    values = [value for sheet in workbook for row in sheet.iter_rows(values_only=True) for value in row]
+    workbook.close()
+    assert "scope-headphone" in values
+    assert "scope-speaker" not in values
+
+    _set_dispatch_user(client, category_permissions=["speaker"])
+    assert client.get(f"/api/dispatch/export/jobs/{job_id}").status_code == 403
+    assert client.get("/api/dispatch/export/jobs").json()["total"] == 0
+    assert client.get(f"/api/dispatch/export/download/{job.file_token}").status_code == 403
+    assert client.delete(f"/api/dispatch/export/jobs/{job_id}").status_code == 403
+    _set_dispatch_user(client, category_permissions=["headphone"])
+    assert client.delete(f"/api/dispatch/export/jobs/{job_id}").status_code == 200
+
+
+@pytest.mark.parametrize("filename", ["分析数据_test.xlsx", "看板汇总_test.xlsx"])
+def test_dispatch_cannot_list_download_or_delete_other_module_exports(client_and_db, filename):
+    client, db = client_and_db
+    other = WorkbenchExportJob(status="done", filename=filename, file_token="other-module-token")
+    legacy = WorkbenchExportJob(
+        status="done", filename="分发结果_全部品类_jd_202611.xlsx", file_token="legacy-token",
+        params={"months": [202611]},
+    )
+    db.add_all([other, legacy])
+    db.commit()
+    path = Path(dispatch_api.DISPATCH_EXPORT_DIR) / f"{other.file_token}_{filename}"
+    path.write_bytes(b"other module export")
+
+    listed = client.get("/api/dispatch/export/jobs").json()
+    assert listed["total"] == 1
+    assert [job["job_id"] for job in listed["items"]] == [legacy.id]
+    assert client.get(f"/api/dispatch/export/jobs/{other.id}").status_code == 404
+    assert client.get(f"/api/dispatch/export/download/{other.file_token}").status_code == 404
+    assert client.delete(f"/api/dispatch/export/jobs/{other.id}").status_code == 404
+    db.expire_all()
+    assert db.get(WorkbenchExportJob, other.id) is not None
+    assert path.read_bytes() == b"other module export"
 
 
 # ─── 批量补分发 ──────────────────────────────────────────────

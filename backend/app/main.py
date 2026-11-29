@@ -1,4 +1,5 @@
 import logging
+import re
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -34,8 +35,8 @@ _SKIP_AUTH_PREFIXES = (
     "/api/workbench/download/",
     "/api/analytics/download/",
     "/api/dispatch/export/download/",
-    "/api/upload/download-jobs/",
 )
+_UPLOAD_DOWNLOAD_PATH = re.compile(r"/api/upload/download-jobs/[0-9]+/download")
 
 
 @asynccontextmanager
@@ -96,7 +97,9 @@ def _authorize_request(path: str, token: str):
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):
     path = request.url.path
-    if path in _SKIP_AUTH or path.startswith(_SKIP_AUTH_PREFIXES):
+    # Only the file link uses its own secret token; job metadata requires login.
+    upload_download = request.method == "GET" and _UPLOAD_DOWNLOAD_PATH.fullmatch(path)
+    if path in _SKIP_AUTH or path.startswith(_SKIP_AUTH_PREFIXES) or upload_download:
         return await call_next(request)
     token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
     rejection = await run_in_threadpool(_authorize_request, path, token)

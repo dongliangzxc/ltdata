@@ -42,7 +42,7 @@ def test_dispatch_export_download_skips_auth_like_other_downloads(monkeypatch, t
         Base.metadata.drop_all(engine)
 
 
-def test_upload_download_job_file_download_skips_auth(monkeypatch, tmp_path):
+def test_upload_download_job_file_download_uses_secret_token(monkeypatch, tmp_path):
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -70,7 +70,9 @@ def test_upload_download_job_file_download_skips_auth(monkeypatch, tmp_path):
         db.commit()
         (tmp_path / "original.xlsx").write_bytes(b"xlsx")
 
-        response = TestClient(main_module.app).get(f"/api/upload/download-jobs/{job.id}/download")
+        response = TestClient(main_module.app).get(
+            f"/api/upload/download-jobs/{job.id}/download", params={"token": "upload-token"}
+        )
 
         assert response.status_code == 200
     finally:

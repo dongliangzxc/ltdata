@@ -9,14 +9,15 @@
 import io
 import math
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from typing import Annotated
 from sqlalchemy.orm import Session
 
 from app.core.auth_deps import get_current_user
@@ -34,6 +35,7 @@ from app.models.schemas import (
 )
 from app.services.import_helper import save_tmp_file, read_columns, find_best_template, col_fingerprint
 from app.utils.time_utils import format_beijing_datetime
+from app.services.rawdata_cache import invalidate_rawdata_cache
 
 UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "./uploads")
 
@@ -294,7 +296,7 @@ def delete_intervention_rule(
 
 
 # ═══════════════════════════════════════════════════════════
-# 干扰链接库（全平台生效）
+# 干扰链接库（按品类生效）
 # ═══════════════════════════════════════════════════════════
 
 def _resolve_link_category_code(db: Session, raw_value: object) -> str | None:
@@ -331,16 +333,31 @@ def _interference_link_to_dict(db: Session, link: InterferenceLink) -> dict:
 def list_interference_links(
     keyword: Optional[str] = Query(None),
     category_code: Optional[str] = Query(None),
+    created_by: Optional[str] = Query(None),
+    imported_at: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=2000),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    q = db.query(InterferenceLink)
+    q = _filter_rule_category(db.query(InterferenceLink), InterferenceLink, db, current_user)
     if keyword:
         q = q.filter(InterferenceLink.url.ilike(f"%{keyword}%"))
     if category_code:
+        _ensure_rule_category_visible(db, current_user, category_code)
         q = q.filter(InterferenceLink.category_code == category_code)
+    if created_by and created_by.strip():
+        q = q.filter(InterferenceLink.created_by == created_by.strip())
+    if imported_at:
+        try:
+            local_time = datetime.strptime(imported_at, "%Y-%m-%d %H:%M:%S")
+            if local_time.strftime("%Y-%m-%d %H:%M:%S") != imported_at:
+                raise ValueError()
+            start = local_time - timedelta(hours=8)
+            end = start + timedelta(seconds=1)
+        except (ValueError, OverflowError):
+            raise HTTPException(422, "导入时间请使用北京时间 YYYY-MM-DD HH:mm:ss")
+        q = q.filter(InterferenceLink.created_at >= start, InterferenceLink.created_at < end)
     total = q.count()
     rows = (
         q.order_by(InterferenceLink.id.desc())
@@ -378,7 +395,34 @@ def bulk_delete_interference_links(
         InterferenceLink.category_code == payload.category_code
     ).delete(synchronize_session=False)
     db.commit()
+    invalidate_rawdata_cache()
     return {"category_code": payload.category_code, "deleted": deleted}
+
+
+class _DeleteSelectedInterferenceLinksIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[Annotated[StrictInt, Field(gt=0)]] = Field(min_length=1, max_length=2000)
+
+
+@router.post("/interference-links/delete-selected")
+def delete_selected_interference_links(
+    payload: _DeleteSelectedInterferenceLinksIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    ids = set(payload.ids)
+    rows = db.query(InterferenceLink).filter(InterferenceLink.id.in_(ids)).with_for_update().all()
+    for category in {row.category_code for row in rows}:
+        _ensure_rule_category_visible(db, current_user, category)
+    if len(rows) != len(ids):
+        raise HTTPException(409, "部分链接已不存在，请刷新列表后重新选择；本次未删除任何记录")
+    deleted = db.query(InterferenceLink).filter(InterferenceLink.id.in_(ids)).delete(synchronize_session=False)
+    if deleted != len(ids):
+        db.rollback()
+        raise HTTPException(409, "链接数据已变化，请刷新后重试；本次未删除任何记录")
+    db.commit()
+    invalidate_rawdata_cache()
+    return {"deleted": deleted}
 
 
 @router.post("/interference-links/import")
@@ -413,6 +457,12 @@ def import_interference_links(
     if category_col is None:
         raise HTTPException(400, "未找到「品类」列，品类为必填，请使用列名：品类")
     remark_col = next((c for c in df.columns if c in ("备注", "remark", "说明")), None)
+
+    # 在写入任何一行前核对整份文件的品类权限，避免混合品类文件部分写入。
+    for raw_cat in df[category_col].dropna().unique():
+        resolved = _resolve_link_category_code(db, raw_cat)
+        if resolved:
+            _ensure_rule_category_visible(db, current_user, resolved)
 
     existing = {row.url for row in db.query(InterferenceLink).all()}
     imported = 0
@@ -456,6 +506,7 @@ def import_interference_links(
     except Exception:
         db.rollback()
         raise HTTPException(400, "部分链接写入失败（可能超长或重复），已回滚")
+    invalidate_rawdata_cache()
     return {"imported": imported, "skipped": skipped, "errors": errors}
 
 
@@ -468,8 +519,10 @@ def delete_interference_link(
     link = db.query(InterferenceLink).filter(InterferenceLink.id == link_id).first()
     if not link:
         raise HTTPException(404, "干扰链接不存在")
+    _ensure_rule_category_visible(db, current_user, link.category_code)
     db.delete(link)
     db.commit()
+    invalidate_rawdata_cache()
 
 
 @router.get("/interference-links/template")

@@ -24,6 +24,7 @@ import {
   getCorrectionRuleCategoryCount, bulkDeleteCorrectionRules,
   listInterferenceLinks, importInterferenceLinks, deleteInterferenceLink, downloadInterferenceLinkTemplate,
   getInterferenceLinkCategoryCount, bulkDeleteInterferenceLinks,
+  deleteSelectedInterferenceLinks, type InterferenceLinkItem,
   listWhiteLabelPolicies, upsertWhiteLabelPolicy, listWhiteLabelModels,
   listWhiteLabelRules, createWhiteLabelRule, updateWhiteLabelRule, deleteWhiteLabelRule,
   type UserProfile, type WhiteLabelModel, type WhiteLabelRule,
@@ -32,6 +33,7 @@ import { useCategoryOptions } from '../../hooks/useCategoryOptions'
 import ImportMappingModal from '../../components/ImportMappingModal'
 import BulkDeleteByCategory from '../../components/BulkDeleteByCategory'
 import { formatModelLabel } from '../../utils/modelLabel'
+import { snapshotInterferenceSelection, validInterferenceImportTime } from './interferenceSelection'
 
 const { Text } = Typography
 
@@ -910,10 +912,15 @@ function CorrectionRulesTab() {
 }
 
 // ══════════════════════════════════════════════
-// 干扰链接库（全平台生效）
+// 干扰链接库（按品类生效）
 // ══════════════════════════════════════════════
 function InterferenceLinkTab() {
   const [keyword, setKeyword] = useState('')
+  const [createdBy, setCreatedBy] = useState('')
+  const [importedAt, setImportedAt] = useState('')
+  const [selectedRows, setSelectedRows] = useState<InterferenceLinkItem[]>([])
+  const [deleteRows, setDeleteRows] = useState<InterferenceLinkItem[] | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const [filterCategory, setFilterCategory] = useState<string | undefined>()
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
@@ -930,11 +937,33 @@ function InterferenceLinkTab() {
     () => listInterferenceLinks({
       keyword: keyword || undefined,
       category_code: filterCategory || undefined,
+      created_by: createdBy.trim() || undefined,
+      imported_at: importedAt || undefined,
       page,
       page_size: pageSize,
     }).then(r => r.data),
-    { refreshDeps: [keyword, filterCategory, page, pageSize] }
+    { refreshDeps: [keyword, filterCategory, createdBy, importedAt, page, pageSize] }
   )
+  useEffect(() => { setSelectedRows([]) }, [keyword, filterCategory, createdBy, importedAt])
+
+  const refreshAfterDelete = () => {
+    setSelectedRows([])
+    setPage(1)
+    refresh()
+  }
+
+  const handleDeleteSelected = async () => {
+    if (!deleteRows || deleting) return
+    setDeleting(true)
+    try {
+      const ids = snapshotInterferenceSelection(deleteRows.map(row => row.id))
+      const res = await deleteSelectedInterferenceLinks(ids)
+      message.success(`已删除 ${res.data.deleted} 条干扰链接`)
+      setDeleteRows(null)
+      refreshAfterDelete()
+    } catch { /* handled by interceptor; 保留弹窗以便查看失败范围 */ }
+    finally { setDeleting(false) }
+  }
 
   const triggerDownload = (blob: Blob, filename: string) => {
     const url = window.URL.createObjectURL(blob)
@@ -960,6 +989,7 @@ function InterferenceLinkTab() {
     try {
       const res = await importInterferenceLinks(fd)
       message.success(`导入完成：新增 ${res.data.imported} 条，跳过 ${res.data.skipped} 条`)
+      setSelectedRows([])
       setPage(1)
       refresh()
     } catch { /* handled by interceptor */ }
@@ -980,8 +1010,8 @@ function InterferenceLinkTab() {
     {
       title: '操作', width: 90,
       render: (_: unknown, row: { id: number }) => (
-        <Popconfirm title="确认删除该链接？" onConfirm={async () => { await deleteInterferenceLink(row.id); refresh() }}>
-          <Button size="small" danger icon={<DeleteOutlined />} />
+        <Popconfirm title="确认删除该链接？" onConfirm={async () => { await deleteInterferenceLink(row.id); refreshAfterDelete() }}>
+          <Button size="small" danger aria-label="删除该链接" icon={<DeleteOutlined />} />
         </Popconfirm>
       ),
     },
@@ -1005,20 +1035,40 @@ function InterferenceLinkTab() {
         />
         <Input placeholder="搜索链接" allowClear value={keyword} onChange={e => { setKeyword(e.target.value); setPage(1) }}
           style={{ width: 220 }} />
+        <Input placeholder="导入账号（精确匹配）" allowClear value={createdBy}
+          onChange={e => { setCreatedBy(e.target.value); setPage(1) }} style={{ width: 200 }} />
+        <Input.Search placeholder="导入时间：2026-11-30 14:39:07" allowClear
+          aria-label="导入时间（北京时间）" style={{ width: 320 }} enterButton="筛选时间"
+          onSearch={value => {
+            const time = value.trim()
+            if (!validInterferenceImportTime(time)) { message.error('请输入有效的北京时间 YYYY-MM-DD HH:mm:ss'); return }
+            setImportedAt(time); setPage(1)
+          }} />
+        <Button danger icon={<DeleteOutlined />} disabled={!selectedRows.length || selectedRows.length > 2000 || loading}
+          onClick={() => setDeleteRows(selectedRows.map(row => ({ ...row })))}>
+          删除所选（{selectedRows.length}）
+        </Button>
+        <Button disabled={!selectedRows.length} onClick={() => setSelectedRows([])}>清空勾选</Button>
         <BulkDeleteByCategory
           categoryCode={filterCategory}
           categoryLabel={visibleCategoryOptions.find(o => o.value === filterCategory)?.label}
           itemLabel="干扰链接"
-          description="删除该品类下的全部干扰链接，操作不可恢复。"
+          description="此入口删除该品类下的全部干扰链接，不受链接、账号或导入时间筛选影响。仅删除勾选记录请使用「删除所选」。操作不可恢复。"
           getCount={getInterferenceLinkCategoryCount}
           bulkDelete={bulkDeleteInterferenceLinks}
-          onSuccess={() => { setPage(1); refresh() }}
+          onSuccess={refreshAfterDelete}
         />
       </Space>
+      <Text type="secondary">勾选支持跨页保留，每次最多删除 2000 条；修改筛选会清空勾选。导入时间按北京时间精确到秒，输入后点击「筛选时间」。</Text>
       <Table
         dataSource={data?.items ?? []}
         columns={columns}
         rowKey="id"
+        rowSelection={{
+          selectedRowKeys: selectedRows.map(row => row.id),
+          preserveSelectedRowKeys: true,
+          onChange: (_keys, rows) => setSelectedRows(rows),
+        }}
         size="small"
         loading={loading}
         scroll={{ x: 'max-content' }}
@@ -1027,10 +1077,22 @@ function InterferenceLinkTab() {
           pageSize,
           total: data?.total ?? 0,
           showSizeChanger: true,
+          pageSizeOptions: [20, 50, 100, 200, 500],
           showTotal: (t: number) => `共 ${t} 条`,
           onChange: (p, ps) => { setPage(p); setPageSize(ps) },
         }}
       />
+      <Modal title="批量删除所选干扰链接" open={deleteRows !== null}
+        onCancel={() => { if (!deleting) setDeleteRows(null) }}
+        onOk={handleDeleteSelected} okText="确认删除所选" cancelText="取消"
+        confirmLoading={deleting} cancelButtonProps={{ disabled: deleting }}
+        closable={!deleting} maskClosable={!deleting}
+        okButtonProps={{ danger: true, disabled: !deleteRows?.length || deleting }} width={850}>
+        <Alert type="warning" showIcon message={`仅删除下方 ${deleteRows?.length ?? 0} 条已勾选链接，操作不可恢复。`}
+          description="请核对品类、链接、导入账号和时间。已有的清洗结果和干扰项存档不会自动恢复；删除的链接最多约 5 分钟后停止参与新任务的清洗。" />
+        <Table size="small" rowKey="id" dataSource={deleteRows ?? []} pagination={false}
+          scroll={{ y: 300, x: 'max-content' }} columns={columns.filter(column => column.title !== '操作')} />
+      </Modal>
     </Space>
   )
 }

@@ -818,7 +818,7 @@ export interface InterferenceLinkItem {
   created_at: string
 }
 
-export const listInterferenceLinks = (params?: { keyword?: string; category_code?: string; page?: number; page_size?: number }) =>
+export const listInterferenceLinks = (params?: { keyword?: string; category_code?: string; created_by?: string; imported_at?: string; page?: number; page_size?: number }) =>
   api.get<{ total: number; page: number; page_size: number; items: InterferenceLinkItem[] }>(
     '/rules/interference-links', { params }
   )
@@ -831,6 +831,9 @@ export const importInterferenceLinks = (formData: FormData) =>
 
 export const deleteInterferenceLink = (id: number) =>
   api.delete(`/rules/interference-links/${id}`)
+
+export const deleteSelectedInterferenceLinks = (ids: readonly number[]) =>
+  api.post<{ deleted: number }>('/rules/interference-links/delete-selected', { ids })
 
 export const getInterferenceLinkCategoryCount = (category_code: string) =>
   api.get<{ category_code: string; count: number }>('/rules/interference-links/category-count', { params: { category_code } })

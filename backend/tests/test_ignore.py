@@ -13,6 +13,7 @@ from app.models.schemas import (
     Category,
     RawDataRecord,
     UploadFileRecord,
+    PublishJob,
 )
 from app.services.matcher import run_match
 
@@ -269,3 +270,36 @@ def test_batch_ignore_filter_honors_category_and_top_brands(db, match_client):
     assert response.json()["ignored"] == 1
     assert db.get(MatchResult, second.id).match_status == "pending"
     assert db.get(MatchResult, first.id).match_status == "ignored"
+
+
+@pytest.mark.parametrize("mode", ["single", "ids", "filter"])
+@pytest.mark.parametrize("status", ["pending", "text_only", "confirmed"])
+def test_successful_publication_does_not_block_task_local_ignore(db, match_client, mode, status):
+    job, raw, mr = _seed_ignored_row(db, status=status)
+    db.add(PublishJob(clean_job_id=job.id, status="done", published_count=1))
+    # Another task can refer to the same raw record without inheriting the ignore.
+    other_job = CleanJobRecord(file_ids=job.file_ids, status="reviewing")
+    db.add(other_job)
+    db.flush()
+    other = MatchResult(clean_job_id=other_job.id, raw_data_id=raw.id,
+                        match_status="pending", matched_by="auto")
+    db.add(other)
+    db.commit()
+    if mode == "single":
+        response = match_client.put(f"/api/match/confirm/{mr.id}", json={"ignored": True})
+    else:
+        payload = {"mode": "ids", "ids": [mr.id]} if mode == "ids" else {
+            "mode": "filter", "filter": {"tab": status},
+        }
+        response = match_client.post(f"/api/match/{job.id}/batch-ignore", json=payload)
+    assert response.status_code == 200, response.text
+    db.refresh(mr)
+    assert mr.match_status == "ignored"
+    assert db.get(MatchResult, other.id).match_status == "pending"
+    assert db.query(ItemExclusion).count() == 0
+    assert db.query(PublishJob).one().status == "done"
+    restored = match_client.post(f"/api/match/{job.id}/batch-restore",
+                                 json={"mode": "ids", "ids": [mr.id]})
+    assert restored.status_code == 200
+    db.refresh(mr)
+    assert mr.match_status == status

@@ -1602,7 +1602,7 @@ def test_upsert_monthly_clean_task_preserves_existing_rules_when_not_provided(db
     assert job.rules == custom_rules
 
 
-def test_rerun_with_current_rules_rejects_published_job(db):
+def test_rerun_with_current_rules_allows_published_job(db):
     client = _make_client(db)
     job = CleanJobRecord(file_ids=[], status="published", row_in=1, row_out=1)
     db.add(job)
@@ -1612,8 +1612,9 @@ def test_rerun_with_current_rules_rejects_published_job(db):
 
     response = client.post(f"/api/clean/tasks/{job.id}/rerun-with-current-rules")
 
-    assert response.status_code == 400
-    assert response.json()["detail"] == "已发布任务不支持重新处理"
+    assert response.status_code == 200
+    assert response.json()["row_out"] == 0
+    assert db.query(PublishJob).filter_by(clean_job_id=job.id).count() == 1
 
 
 def test_rerun_with_current_rules_filters_rows_and_restores_manual_confirm(db):

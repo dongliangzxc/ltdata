@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from app.models.database import get_db
 from app.models.analytics_db import get_analytics_db
-from app.models.schemas import PublishJob, PublishJobOut
+from app.models.schemas import PublishJob, PublishJobOut, User
+from app.core.auth_deps import get_current_user
+from app.api.match_api import _get_visible_match_clean_job_or_404
 from app.services.publisher import run_publish
 from app.services.clean_task_snapshot import touch_clean_job
 from app.services.clean_task_queue import ensure_clean_job_idle
@@ -15,12 +17,14 @@ def publish_run(
     payload: dict,
     db: Session = Depends(get_db),
     analytics_db: Session = Depends(get_analytics_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
     发布指定 clean_job_id 的匹配结果到分析库。
     支持重复发布（覆盖上次）。
     """
     clean_job_id: int = payload["clean_job_id"]
+    _get_visible_match_clean_job_or_404(db, current_user, clean_job_id)
     ensure_clean_job_idle(db, clean_job_id)
 
     result = run_publish(db, analytics_db, clean_job_id)

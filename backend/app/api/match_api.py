@@ -31,7 +31,6 @@ from app.models.schemas import (
     DispatchItem,
     PaginatedResponse,
     MatchTransferLog,
-    PublishJob,
     User,
 )
 from app.services.clean_task_snapshot import ACTIVE_TASK_STATUSES, touch_clean_job
@@ -1327,7 +1326,6 @@ def confirm_match(
     reason = (payload.get("reason") or "").strip() or None
 
     if payload.get("ignored"):
-        _ensure_task_can_ignore(db, mr.clean_job_id)
         if mr.match_status in {"excluded", "ignored"}:
             raise HTTPException(status_code=400, detail="当前状态不能标记为已忽略")
         _snapshot_prev_state(mr)
@@ -1430,23 +1428,6 @@ _BATCH_IGNORE_MAX_IDS = 500
 _BATCH_EXCLUDE_ALLOWED_STATUSES = {
     "pending", "text_only", "disputed", "matched", "url_matched", "confirmed",
 }
-
-
-def _ensure_task_can_ignore(db: Session, clean_job_id: int) -> None:
-    """Avoid leaving already-published analytics rows stale after an ignore."""
-    published = (
-        db.query(PublishJob.id)
-        .filter(
-            PublishJob.clean_job_id == clean_job_id,
-            PublishJob.status == "done",
-        )
-        .first()
-    )
-    if published:
-        raise HTTPException(
-            status_code=409,
-            detail="该任务已有发布结果，不能直接忽略；请先重新发布或撤销发布后再处理",
-        )
 
 
 def _pick_top_candidate(db: Session, mr: MatchResult) -> Optional[ModelRecord]:
@@ -1927,7 +1908,6 @@ def batch_ignore(
     _get_visible_match_clean_job_or_404(db, current_user, clean_job_id)
     mode = payload.get("mode")
     reason = (payload.get("reason") or "").strip() or None
-    _ensure_task_can_ignore(db, clean_job_id)
     if mode == "ids":
         ids = payload.get("ids") or []
         if not isinstance(ids, list) or not ids:

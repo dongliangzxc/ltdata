@@ -183,6 +183,10 @@ def run_publish(luotu_db: Session, analytics_db: Session, clean_job_id: int) -> 
     rows = luotu_db.execute(sql, {"clean_job_id": clean_job_id}).mappings().all()
 
     if not rows:
+        # Replacing a publication with zero eligible rows must also remove its
+        # previous items/specs (e.g. after all matched rows were ignored).
+        delete_published_data(analytics_db, clean_job_id)
+        analytics_db.commit()
         return {"published_count": 0, "skipped_pending_count": skipped_pending_count}
 
     # 2. Read specifications/attributes with bounded IN lists.

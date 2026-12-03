@@ -20,3 +20,10 @@ assert.match(source, /batchExcludeMatches\(selectedJobId, payload\)/, 'batch exc
 assert.match(source, /一键排除/, 'the review toolbar should expose batch exclude')
 assert.match(apiSource, /export const batchExcludeMatches = \(clean_job_id: number, payload: BatchIgnorePayload\)/, 'API should expose batch exclude helper')
 assert.match(apiSource, /export const batchRestoreMatches = \(clean_job_id: number, payload: BatchRestorePayload\)/, 'API should expose batch restore helper')
+
+assert.match(source, /hasSuccessfulPublish = publishJobs.some\(job => job.status === 'done'\)/, 'only successful publication permits publishing an empty replacement')
+assert.match(source, /disabled=\{!selectedJobId \|\| !summary \|\| \(taskReadyCount === 0 && !hasSuccessfulPublish\)\}/, 'previously published jobs can republish after all rows are ignored')
+assert.match(source, /if \(taskReadyCount === 0\) \{[\s\S]*确认清空本任务的已发布结果？[\s\S]*if \(!confirmed\) return/, 'empty republish requires explicit confirmation')
+assert.match(source, /忽略不会自动修改已发布数据/, 'published task review must explain how analytics is updated')
+
+assert.match(source, /taskReadyCount = summary \? \(summary.url_matched \?\? 0\) \+ summary.matched \+ summary.confirmed : 0/, 'publishing the whole task must use its unfiltered summary')

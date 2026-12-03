@@ -154,3 +154,25 @@ def test_mysql_upsert_compiles_bounded_values_and_preserves_update_policy():
     assert "ON DUPLICATE KEY UPDATE" in sql
     assert "category_lv0 = VALUES(category_lv0)" in sql
     assert "category_lv1 = VALUES(category_lv1)" not in sql
+
+
+@pytest.mark.parametrize("status", ["ignored", "excluded", "pending"])
+def test_republish_without_publishable_rows_clears_only_current_task(db, analytics_db, status):
+    job_id, _ = _seed(db, count=2)
+    publisher.run_publish(db, analytics_db, job_id)
+    items = analytics_db.query(PublishedItem).order_by(PublishedItem.id).all()
+    # Preserve another task's item and its specs.
+    items[1].clean_job_id = job_id + 100
+    analytics_db.commit()
+    retained_id = items[1].id
+    db.query(MatchResult).filter_by(clean_job_id=job_id).update({"match_status": status})
+    db.commit()
+    result = publisher.run_publish(db, analytics_db, job_id)
+    assert result == {"published_count": 0, "skipped_pending_count": 2 if status == "pending" else 0}
+    analytics_db.expire_all()
+    assert [item.id for item in analytics_db.query(PublishedItem)] == [retained_id]
+    assert [spec.published_item_id for spec in analytics_db.query(PublishedItemSpec)] == [retained_id]
+    # Empty publication is idempotent and survives a new database session.
+    analytics_db.rollback()
+    assert analytics_db.query(PublishedItem).filter_by(clean_job_id=job_id).count() == 0
+    assert publisher.run_publish(db, analytics_db, job_id)["published_count"] == 0

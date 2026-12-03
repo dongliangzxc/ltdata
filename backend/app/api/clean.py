@@ -1427,11 +1427,15 @@ def rerun_clean_task_with_current_rules(
     _heavy_slot=Depends(clean_heavy_slot),
 ):
     job = _get_visible_clean_job_or_404(db, current_user, job_id)
-    ensure_clean_job_idle(db, job_id)
-    if db.query(PublishJob.id).filter(PublishJob.clean_job_id == job_id).first():
-        raise HTTPException(status_code=400, detail="已发布任务不支持重新处理")
+    # Reprocessing only replaces this task's working results. Published data
+    # remains a snapshot until the user explicitly republishes the task.
+    # Failed attempts roll back the old results, so they can be retried here.
+    ensure_clean_job_idle(db, job_id, allow_failed=True)
 
     with _clean_scope_guard(job.category_code or job.dispatch_category_code, job.platform):
+        # This explicit action promises the latest rules, including edits made
+        # while the previous run's rule/URL caches are still warm.
+        invalidate_rawdata_cache()
         snapshot = _manual_review_snapshot(db, job_id)
         try:
             job.status = "cleaning"

@@ -275,6 +275,7 @@ export default function MatchPage() {
   const [recoveringFilteredIds, setRecoveringFilteredIds] = useState<Set<number>>(new Set())
   const [selectedModels, setSelectedModels] = useState<Record<number, number>>({})
   const [publishJobs, setPublishJobs] = useState<PublishJob[]>([])
+  const hasSuccessfulPublish = publishJobs.some(job => job.status === 'done')
   const [disabledItems, setDisabledItems] = useState<DisabledItem[]>([])
   const [disabledTotal, setDisabledTotal] = useState(0)
   const [disabledPage, setDisabledPage] = useState(1)
@@ -501,6 +502,7 @@ export default function MatchPage() {
   }, [transferCategoryFilter, transferPlatformFilter, transferMonthFilter])
   const preciseMatchedCount = summaryView?.precise_matched ?? summaryView?.url_matched ?? 0
   const otherAutoMatchedCount = summaryView ? Math.max(summaryView.matched - Math.max(preciseMatchedCount - (summaryView.url_matched ?? 0), 0), 0) : 0
+  const taskReadyCount = summary ? (summary.url_matched ?? 0) + summary.matched + summary.confirmed : 0
   const readyCount = summaryView ? (summaryView.url_matched ?? 0) + summaryView.matched + summaryView.confirmed : 0
 
   useEffect(() => {
@@ -617,7 +619,7 @@ export default function MatchPage() {
     }
   )
 
-  const { data: filteredData, loading: filteredLoading, refresh: refreshFiltered } = useRequest(
+  const { data: filteredData, loading: filteredLoading, refresh: refreshFiltered, refreshAsync: refreshFilteredAsync } = useRequest(
     () => listFilteredItems({
       clean_job_id: selectedJobId!,
       keyword: keyword || undefined,
@@ -626,7 +628,7 @@ export default function MatchPage() {
       page_size: 20,
     }).then(r => r.data),
     {
-      ready: selectedJobId != null && activeTab === 'filtered',
+      ready: selectedJobId != null,
       refreshDeps: [selectedJobId, keyword, searchBy, page, activeTab],
     }
   )
@@ -656,7 +658,7 @@ export default function MatchPage() {
   }, [translationEnabled, showTranslation, filteredDetail])
 
   useEffect(() => {
-    if (activeTab === 'filtered') return
+    if (rerunningRules || activeTab === 'filtered') return
     const items = pendingData?.items ?? []
     if (items.length === 0) {
       setSelectedReviewId(null)
@@ -666,10 +668,10 @@ export default function MatchPage() {
     if (!selectedReviewId || !items.some((item: PendingItem) => item.id === selectedReviewId)) {
       setSelectedReviewId(items[0].id)
     }
-  }, [activeTab, pendingData, selectedReviewId])
+  }, [activeTab, pendingData, selectedReviewId, rerunningRules])
 
   useEffect(() => {
-    if (activeTab !== 'filtered') return
+    if (rerunningRules || activeTab !== 'filtered') return
     const items = filteredData?.items ?? []
     if (items.length === 0) {
       setSelectedFilteredId(null)
@@ -680,10 +682,10 @@ export default function MatchPage() {
       setSelectedFilteredId(items[0].id)
       setFilteredDetail(items[0])
     }
-  }, [activeTab, filteredData, selectedFilteredId])
+  }, [activeTab, filteredData, selectedFilteredId, rerunningRules])
 
   useEffect(() => {
-    if (!selectedReviewId || activeTab === 'filtered') return
+    if (rerunningRules || !selectedReviewId || activeTab === 'filtered') return
     // 快速切换选中项时，先发出的详情请求可能后返回；用 cancelled 丢弃过期响应，
     // 避免右侧详情停留在上一条记录（与左侧选中项不一致）。
     let cancelled = false
@@ -695,11 +697,14 @@ export default function MatchPage() {
         setReviewDetail(r.data)
         setReviewReason(r.data.dispute_reason || r.data.review_note || '')
       })
+      .catch((err: any) => {
+        if (!cancelled) message.error(err?.response?.data?.detail || '加载复核详情失败')
+      })
       .finally(() => {
         if (!cancelled) setReviewDetailLoading(false)
       })
     return () => { cancelled = true }
-  }, [activeTab, selectedReviewId])
+  }, [activeTab, selectedReviewId, rerunningRules])
 
   const refreshCurrentReviewDetail = async () => {
     if (!selectedReviewId) return
@@ -781,7 +786,7 @@ export default function MatchPage() {
   }, [batchAllPages, activeTab, pendingData])
 
   useEffect(() => {
-    if (!summary) return
+    if (!summary || rerunningRules || activeTab === 'filtered') return
     const counts: Record<ReviewTabKey, number> = {
       text_only: summary.text_only ?? 0,
       pending: summary.pending ?? 0,
@@ -798,7 +803,7 @@ export default function MatchPage() {
       const nextTab = (Object.entries(counts).find(([, count]) => count > 0)?.[0] ?? 'text_only') as ReviewTabKey
       if (nextTab !== activeTab) setActiveTab(nextTab)
     }
-  }, [summary, activeTab, filteredData?.total])
+  }, [summary, activeTab, filteredData?.total, rerunningRules])
 
   // 组件卸载时清理轮询计时器，防止离开页面后仍持续请求
   useEffect(() => {
@@ -1095,14 +1100,21 @@ export default function MatchPage() {
     if (!selectedJobId) { message.warning('请先选择清洗任务'); return }
     Modal.confirm({
       title: '应用规则并重新处理当前任务？',
-      content: '将使用最新干预规则重新处理当前任务。已沉淀 URL 映射的人工确认结果会自动复用，系统也会按原始行恢复本任务内已确认和已排除的人工审核结果。被新规则过滤的数据将进入干扰项存档，不会发布。',
+      content: '将使用最新干预规则重新处理当前任务。已沉淀 URL 映射的人工确认结果会自动复用，系统也会按原始行恢复未被过滤记录的已确认、已排除和已忽略状态。被新规则过滤的数据将进入干扰项存档。已有发布结果不会自动更新，完成复核后请重新发布到分析库。',
       onOk: async () => {
         setRerunningRules(true)
         try {
           const res = await rerunCleanTaskWithCurrentRules(selectedJobId)
           const restoredReviewCount = res.data.restored_review_count ?? res.data.restored_confirmed_count
           message.success(`重新处理完成：清洗后 ${res.data.row_out} 条，过滤 ${res.data.filtered_count} 条，恢复人工审核 ${restoredReviewCount} 条`)
+          // Reprocessing replaces row IDs. Load the new queue before allowing
+          // the selection effects to choose a detail row again.
+          await refreshFilteredAsync()
+          if (activeTab !== 'filtered') await refreshPendingAsync()
           refreshCurrentJobState()
+        } catch (err: any) {
+          message.error(err?.response?.data?.detail || '重新处理失败，请稍后重试')
+          refreshJobs()
         } finally {
           setRerunningRules(false)
         }
@@ -1281,7 +1293,7 @@ export default function MatchPage() {
     }
     Modal.confirm({
       title: `确认忽略 ${count} 条数据？`,
-      content: '忽略后仅在本次任务中停止处理，不会参与其他匹配；后续仍可通过“已忽略”分类恢复，并会随任务导出到「已忽略」Sheet。',
+      content: '忽略后仅在本次任务中停止处理，不会参与其他匹配；后续仍可通过“已忽略”分类恢复，并会随任务导出到「已忽略」Sheet。已发布的任务需重新发布以更新分析库。',
       okText: '确认忽略',
       cancelText: '取消',
       okButtonProps: { danger: true },
@@ -1499,6 +1511,8 @@ export default function MatchPage() {
       await confirmMatch(matchId, { ignored: true, reason: reviewReason.trim() || undefined })
       message.success('已忽略')
       refreshReviewWorkbench(matchId)
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || '忽略失败')
     } finally {
       setConfirmingIds(prev => { const s = new Set(prev); s.delete(matchId); return s })
     }
@@ -1545,9 +1559,23 @@ export default function MatchPage() {
 
   const handlePublish = async () => {
     if (!selectedJobId) { message.warning('请先选择清洗任务'); return }
-    if (!summary || (summary.url_matched ?? 0) + summary.matched + summary.confirmed === 0) {
+    if (!summary || (taskReadyCount === 0 && !hasSuccessfulPublish)) {
       message.warning('没有可发布的已匹配数据')
       return
+    }
+    if (taskReadyCount === 0) {
+      const confirmed = await new Promise<boolean>(resolve => {
+        Modal.confirm({
+          title: '确认清空本任务的已发布结果？',
+          content: '当前没有可发布的已匹配数据。继续发布会移除分析库中本任务之前发布的全部结果，不影响其他任务。',
+          okText: '确认重新发布',
+          cancelText: '取消',
+          okButtonProps: { danger: true },
+          onOk: () => { resolve(true) },
+          onCancel: () => { resolve(false) },
+        })
+      })
+      if (!confirmed) return
     }
     setPublishing(true)
     try {
@@ -1578,6 +1606,8 @@ export default function MatchPage() {
       }
       // 刷新发布历史
       listPublishJobs(selectedJobId).then(r => setPublishJobs(r.data.data ?? []))
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || '发布失败')
     } finally {
       setPublishing(false)
     }
@@ -1762,7 +1792,7 @@ export default function MatchPage() {
               icon={<CloudUploadOutlined />}
               loading={publishing}
               onClick={handlePublish}
-              disabled={!selectedJobId || readyCount === 0}
+              disabled={!selectedJobId || !summary || (taskReadyCount === 0 && !hasSuccessfulPublish)}
               style={{ borderColor: '#52c41a', color: '#52c41a' }}
             >
               发布到分析库
@@ -1788,6 +1818,14 @@ export default function MatchPage() {
           </Col>
         </Row>
       </Card>
+
+      {hasSuccessfulPublish && (
+        <Alert
+          type="info"
+          showIcon
+          message="此任务已有发布记录。复核修改（含忽略、恢复）后，请重新发布到分析库以更新结果；忽略不会自动修改已发布数据。"
+        />
+      )}
 
       {selectedJob && (
         <Card size="small">
@@ -1894,7 +1932,7 @@ export default function MatchPage() {
         <Alert type="error" message={`匹配出错：${matchProgress.error}`} showIcon />
       )}
 
-      {summary && summary.total > 0 && (
+      {summary && (summary.total > 0 || (filteredData?.total ?? 0) > 0) && (
         <Card>
           <Row gutter={16}>
             <Col span={3}><Statistic title="总条数" value={summaryView?.total ?? 0} /></Col>
@@ -1934,7 +1972,7 @@ export default function MatchPage() {
         </Card>
       )}
 
-      {summary && summary.total > 0 && (
+      {summary && (summary.total > 0 || (filteredData?.total ?? 0) > 0) && (
         <Card
           title={
             <Space>
@@ -2396,7 +2434,7 @@ export default function MatchPage() {
                           >排除</Button>
                           <Popconfirm
                             title="确认忽略此条数据？"
-                            description="仅对本次任务生效，不会参与其他匹配；恢复后随任务导出到「已忽略」Sheet。"
+                            description="仅对本次任务生效；可从已忽略恢复，并随任务导出到「已忽略」Sheet。已发布的任务需重新发布以更新分析库。"
                             okText="忽略"
                             cancelText="取消"
                             onConfirm={() => handleIgnore(reviewDetail.id)}
@@ -2770,7 +2808,7 @@ export default function MatchPage() {
         </Card>
       )}
 
-      {summary && summary.total === 0 && (
+      {summary && summary.total === 0 && (filteredData?.total ?? 0) === 0 && (
         <Card>
           <Text type="secondary">该任务暂无匹配结果，请稍后刷新；如任务失败，可使用「重新匹配」。</Text>
         </Card>

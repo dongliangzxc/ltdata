@@ -6,18 +6,22 @@ export interface CategoryOption {
   value: string
 }
 
-export function useCategoryOptions(): { options: CategoryOption[]; loading: boolean } {
+export function useCategoryOptions(enabled = true): { options: CategoryOption[]; loading: boolean } {
   const [options, setOptions] = useState<CategoryOption[]>([])
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
+    if (!enabled) { setOptions([]); setLoading(false); return }
+    let active = true
     setLoading(true)
     fetchCategories()
       .then((cats: { code: string; name: string }[]) => {
-        setOptions(cats.map(c => ({ label: c.name, value: c.code })))
+        if (active) setOptions(cats.map(c => ({ label: c.name, value: c.code })))
       })
-      .finally(() => setLoading(false))
-  }, [])
+      .catch(() => { if (active) setOptions([]) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [enabled])
 
   return { options, loading }
 }

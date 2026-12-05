@@ -2,7 +2,7 @@ import { useMemo, useState, useEffect, useRef } from 'react'
 import {
   Card, Select, Button, Table, Tag, Space, Typography, Input,
   message, Row, Col, Statistic, Tooltip, Progress, Alert, Popconfirm, InputNumber, Tabs,
-  List, Descriptions, Empty, Modal, Checkbox, Switch, Popover, Badge,
+  List, Descriptions, Empty, Modal, Checkbox, Switch, Popover, Badge, Segmented,
 } from 'antd'
 import { AimOutlined, StopOutlined, CloudUploadOutlined, LoadingOutlined, LinkOutlined, DownloadOutlined, PlusOutlined, UndoOutlined, SwapOutlined } from '@ant-design/icons'
 import { useRequest } from 'ahooks'
@@ -29,10 +29,11 @@ import SameTitleBatchActions from './components/SameTitleBatchActions'
 import HoverZoomImage from '../../components/HoverZoomImage'
 import InterventionRuleModal from './components/InterventionRuleModal'
 import CreateModelModal from '../../components/CreateModelModal'
+import ModelReviewPanel from '../ModelReview/ModelReviewPanel'
 import { buildTransferFilterState, getDefaultTransferFilters, shouldClearTransferTarget } from './utils/transferFilters'
 import type { TransferFilters, TransferSelectOption } from './utils/transferFilters'
 import { formatModelLabel } from '../../utils/modelLabel'
-import { isModelReviewCategory, modelSelectionFeedback, reviewTodoCount } from '../../utils/modelReview'
+import { cleanJobIdFromParam, isModelReviewCategory, modelReviewStatusFromParam, modelReviewUrl, modelSelectionFeedback, reviewTodoCount } from '../../utils/modelReview'
 import { buildModelSelectOptions, createModelOptionsLoader } from './utils/modelOptions'
 
 const { Text } = Typography
@@ -229,11 +230,13 @@ function readStoredUser(): UserProfile | null {
 }
 
 export default function MatchPage() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
-  const [selectedJobId, setSelectedJobId] = useState<number | null>(
-    searchParams.get('job_id') ? Number(searchParams.get('job_id')) : null
-  )
+  const selectedJobId = cleanJobIdFromParam(searchParams.get('job_id'))
+  const [modelReviewBusy, setModelReviewBusy] = useState(false)
+  const currentUser = readStoredUser()
+  const canReadCategories = currentUser?.is_admin === 1 || Boolean(currentUser?.permissions?.includes('data_management'))
+  const canUseProducts = currentUser?.is_admin === 1 || Boolean(currentUser?.permissions?.includes('product_management'))
   const [running, setRunning] = useState(false)
   const [matchProgress, setMatchProgress] = useState<MatchProgress | null>(null)
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -299,6 +302,20 @@ export default function MatchPage() {
     setBatchConfirmIds([])
     setBatchAllPages(false)
   }
+
+  useEffect(() => {
+    setSummary(null)
+    setPage(1)
+    setPublishJobs([])
+    setSelectedReviewId(null)
+    setSelectedFilteredId(null)
+    setReviewDetail(null)
+    setFilteredDetail(null)
+    resetBatchSelection()
+    setRunning(false)
+    setMatchProgress(null)
+    if (pollTimerRef.current) { clearInterval(pollTimerRef.current); pollTimerRef.current = null }
+  }, [selectedJobId])
   const [selectedReviewId, setSelectedReviewId] = useState<number | null>(null)
   const [selectedFilteredId, setSelectedFilteredId] = useState<number | null>(null)
   const [reviewDetail, setReviewDetail] = useState<MatchReviewDetail | null>(null)
@@ -388,12 +405,15 @@ export default function MatchPage() {
     })),
   ], [rateOptions])
   const selectedJob = (jobsData ?? []).find((job: CleanJobItem) => job.id === selectedJobId)
+  const canReviewModels = isModelReviewCategory(selectedJob?.category_code || selectedJob?.dispatch_category_code)
+  const isModelView = canReviewModels && searchParams.get('view') === 'models'
   const isPowerBankJob = selectedJob?.category_code === POWER_BANK_CATEGORY || selectedJob?.dispatch_category_code === POWER_BANK_CATEGORY
   const fetchSummary = (jobId?: number) => {
     const id = jobId ?? selectedJobId
     if (!id) return Promise.resolve()
-    const params = topBrandsOnly && isPowerBankJob ? { top_brands: TOP_BRANDS_LIMIT } : undefined
-    return getMatchSummary(id, params).then(r => setSummary(r.data))
+    return getMatchSummary(id).then(r => {
+      if (transferNoticeJobRef.current === id) setSummary(r.data)
+    })
   }
 
   // 复核队列的筛选条件（与列表一致），用于把统计条数也按搜索/筛选后展示
@@ -412,7 +432,7 @@ export default function MatchPage() {
     sales_max: salesMax ?? undefined,
     top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : undefined,
   }
-  const { data: viewSummary } = useRequest(
+  const { data: viewSummary, refresh: refreshViewSummary } = useRequest(
     () => getMatchSummary(selectedJobId!, summaryFilterParams).then(r => r.data),
     { ready: selectedJobId != null && hasSummaryFilter, refreshDeps: [selectedJobId, JSON.stringify(summaryFilterParams), hasSummaryFilter] }
   )
@@ -448,8 +468,10 @@ export default function MatchPage() {
   const [transferMonthFilter, setTransferMonthFilter] = useState<number | undefined>(undefined)
   const debouncedSearchClean = useRef<number | null>(null)
   const transferSearchSeqRef = useRef(0)
-  const currentUser = readStoredUser()
-  const { options: categoryOptions } = useCategoryOptions()
+  const { options: fetchedCategoryOptions } = useCategoryOptions(canReadCategories)
+  const categoryOptions = useMemo(() => fetchedCategoryOptions.length ? fetchedCategoryOptions
+    : Array.from(new Set((jobsData ?? []).map(job => job.category_code || job.dispatch_category_code).filter((code): code is string => Boolean(code))))
+      .map(code => ({ value: code, label: code })), [fetchedCategoryOptions, jobsData])
   const [transferCategoryOptionsSource, setTransferCategoryOptionsSource] = useState<TransferSelectOption<string>[]>([])
   const visibleCategoryOptions = useMemo(() => {
     if (!currentUser) return categoryOptions
@@ -482,6 +504,7 @@ export default function MatchPage() {
   )
 
   useEffect(() => {
+    if (!canReadCategories) { setTransferCategoryOptionsSource([]); return }
     let active = true
     fetchAllCategories()
       .then(cats => {
@@ -493,7 +516,7 @@ export default function MatchPage() {
         setTransferCategoryOptionsSource([])
       })
     return () => { active = false }
-  }, [])
+  }, [canReadCategories])
 
   useEffect(() => {
     if (shouldClearTransferTarget(transferTargetId, filteredTransferOptions)) {
@@ -902,28 +925,33 @@ export default function MatchPage() {
   // 选任务后自动拉取摘要 + 发布历史；若后台匹配正在运行则自动恢复轮询
   useEffect(() => {
     if (!selectedJobId) return
+    const jobId = selectedJobId
     fetchSummary()
-      .catch(() => setSummary(null))
-    listPublishJobs(selectedJobId)
-      .then(r => setPublishJobs(r.data.data ?? []))
-      .catch(() => setPublishJobs([]))
+      .catch(() => { if (transferNoticeJobRef.current === jobId) setSummary(null) })
+    if (canUseProducts) {
+      listPublishJobs(jobId)
+        .then(r => { if (transferNoticeJobRef.current === jobId) setPublishJobs(r.data.data ?? []) })
+        .catch(() => { if (transferNoticeJobRef.current === jobId) setPublishJobs([]) })
+    } else setPublishJobs([])
     loadDisabled()
     // 检查是否有正在运行的匹配任务（切走后回来时恢复进度显示）
-    getMatchProgress(selectedJobId).then(res => {
+    getMatchProgress(jobId).then(res => {
+      if (transferNoticeJobRef.current !== jobId) return
       const p: MatchProgress = res.data
       if (p.status === 'running') {
         setRunning(true)
         setMatchProgress(p)
-        startPolling(selectedJobId)
+        startPolling(jobId)
       }
     }).catch(() => {})
-  }, [selectedJobId, topBrandsOnly, isPowerBankJob])
+  }, [selectedJobId, topBrandsOnly, isPowerBankJob, canUseProducts])
 
   const startPolling = (jobId: number) => {
     if (pollTimerRef.current) clearInterval(pollTimerRef.current)
     pollTimerRef.current = setInterval(async () => {
       try {
         const res = await getMatchProgress(jobId)
+        if (transferNoticeJobRef.current !== jobId) return
         const p: MatchProgress = res.data
         setMatchProgress(p)
         if (p.status === 'done') {
@@ -1074,12 +1102,25 @@ export default function MatchPage() {
     loadDisabled()
   }
 
+  const handleModelReviewChanged = async (jobId: number) => {
+    if (transferNoticeJobRef.current !== jobId) return
+    await fetchSummary(jobId)
+    if (transferNoticeJobRef.current !== jobId) return
+    refreshJobs()
+    refreshPending()
+    if (hasSummaryFilter) refreshViewSummary()
+    setSelectedReviewId(null)
+    setReviewDetail(null)
+    setSelectedModels({})
+    resetBatchSelection()
+  }
+
   const refreshTransferNoticeAfterReload = async () => {
     if (!selectedJobId) return
     const jobId = selectedJobId
     try {
       const [summaryResp] = await Promise.all([
-        getMatchSummary(jobId, topBrandsOnly && isPowerBankJob ? { top_brands: TOP_BRANDS_LIMIT } : undefined),
+        getMatchSummary(jobId),
         refreshJobsAsync(),
         refreshPendingAsync(),
         loadDisabled(),
@@ -1685,14 +1726,16 @@ export default function MatchPage() {
 
   const loadDisabled = async (page = 1) => {
     if (!selectedJobId) return
+    const jobId = selectedJobId
     setDisabledLoading(true)
     try {
-      const res = await listDisabled(selectedJobId, page)
+      const res = await listDisabled(jobId, page)
+      if (transferNoticeJobRef.current !== jobId) return
       setDisabledItems(res.data.items ?? [])
       setDisabledTotal(res.data.total)
       setDisabledPage(page)
     } finally {
-      setDisabledLoading(false)
+      if (transferNoticeJobRef.current === jobId) setDisabledLoading(false)
     }
   }
 
@@ -1731,10 +1774,11 @@ export default function MatchPage() {
   const currentQueueTitle = queueTabs.find(tab => tab.key === activeTab)?.label ?? '复核'
   const cleanJobs = jobsData ?? []
   const canRetryMatch = selectedJob?.status === 'failed' || selectedJob?.status === 'error'
-  const metadataPendingCount = summaryView
-    ? reviewTodoCount(summaryView)
+  const metadataSummary = isModelView ? summary : summaryView
+  const metadataPendingCount = metadataSummary
+    ? reviewTodoCount(metadataSummary)
     : selectedJob?.pending_count ?? 0
-  const metadataPublishableCount = summaryView ? readyCount : selectedJob?.publishable_count ?? 0
+  const metadataPublishableCount = metadataSummary ? (isModelView ? taskReadyCount : readyCount) : selectedJob?.publishable_count ?? 0
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -1763,7 +1807,14 @@ export default function MatchPage() {
               style={{ width: '100%' }}
               placeholder="选择任务"
               value={selectedJobId}
-              onChange={v => { setSelectedJobId(v); setSummary(null); setPage(1); setPublishJobs([]); resetBatchSelection() }}
+              disabled={modelReviewBusy}
+              onChange={v => {
+                setSearchParams(previous => {
+                  const next = new URLSearchParams(previous)
+                  next.set('job_id', String(v)); next.delete('model_status')
+                  return next
+                })
+              }}
               options={cleanJobs.map((j: CleanJobItem) => ({
                 value: j.id,
                 label: `${j.task_name || j.scope_desc || `任务#${j.id}`}｜${j.row_out}条｜${j.created_at?.slice(0, 10) || '-'}`,
@@ -1796,41 +1847,41 @@ export default function MatchPage() {
                 icon={<AimOutlined />}
                 loading={running}
                 onClick={handleRunMatch}
-                disabled={!selectedJobId}
+                disabled={!selectedJobId || modelReviewBusy}
               >
                 重新匹配
               </Button>
             </Col>
           )}
-          <Col>
+          {canUseProducts && <Col>
             <Button
               icon={<CloudUploadOutlined />}
               loading={publishing}
               onClick={handlePublish}
-              disabled={!selectedJobId || !summary || (taskReadyCount === 0 && !hasSuccessfulPublish)}
+              disabled={!selectedJobId || modelReviewBusy || !summary || (taskReadyCount === 0 && !hasSuccessfulPublish)}
               style={{ borderColor: '#52c41a', color: '#52c41a' }}
             >
               发布到分析库
             </Button>
-          </Col>
+          </Col>}
           <Col>
             <Button
-              disabled={!selectedJobId}
+              disabled={!selectedJobId || modelReviewBusy}
               onClick={() => selectedJobId && navigate(`/match-results?job_id=${selectedJobId}`)}
             >
               查看本任务匹配结果
             </Button>
           </Col>
-          <Col>
+          {canUseProducts && <Col>
             <Button
               icon={<DownloadOutlined />}
               loading={exporting}
               onClick={handleExport}
-              disabled={!selectedJobId}
+              disabled={!selectedJobId || modelReviewBusy}
             >
               导出
             </Button>
-          </Col>
+          </Col>}
         </Row>
       </Card>
 
@@ -1873,7 +1924,33 @@ export default function MatchPage() {
         </Card>
       )}
 
-      {selectedJobId && summary && summary.total > 0 && (
+      {selectedJobId && canReviewModels && <Card size="small">
+        <Space wrap size={12}>
+          <Text strong>处理视图</Text>
+          <Segmented aria-label="处理视图" value={isModelView ? 'models' : 'items'} disabled={modelReviewBusy}
+            options={[{ value: 'items', label: '商品复核' }, { value: 'models', label: '型号核对与属性' }]}
+            onChange={value => setSearchParams(previous => {
+              const next = new URLSearchParams(previous)
+              next.delete('model_status')
+              if (value === 'models') next.set('view', 'models')
+              else next.delete('view')
+              return next
+            })} />
+          <Text type="secondary">共用当前任务；型号选用、导出核对和补属性均可在此完成。</Text>
+        </Space>
+      </Card>}
+
+      {searchParams.get('view') === 'models' && selectedJob && !canReviewModels && <Alert type="info" showIcon
+        message="当前品类尚未启用分步型号处理，已显示商品复核视图。" />}
+
+      {isModelView && selectedJobId && <ModelReviewPanel key={selectedJobId} job={selectedJobId}
+        initialStatus={modelReviewStatusFromParam(searchParams.get('model_status'))}
+        onChanged={handleModelReviewChanged} onBusyChange={setModelReviewBusy} />}
+
+      {isModelView && !canUseProducts && <Alert type="info" showIcon
+        message="当前账号可处理并导出机型核对表；成品发布与导出需由具有成品管理权限的账号完成。" />}
+
+      {!isModelView && selectedJobId && summary && summary.total > 0 && (
         <Card size="small">
           <Space wrap>
             <Text>均价批量禁用：</Text>
@@ -1947,7 +2024,7 @@ export default function MatchPage() {
         <Alert type="error" message={`匹配出错：${matchProgress.error}`} showIcon />
       )}
 
-      {summary && (summary.total > 0 || (filteredData?.total ?? 0) > 0) && (
+      {!isModelView && summary && (summary.total > 0 || (filteredData?.total ?? 0) > 0) && (
         <Card>
           <Row gutter={16}>
             <Col span={3}><Statistic title="总条数" value={summaryView?.total ?? 0} /></Col>
@@ -1987,7 +2064,7 @@ export default function MatchPage() {
         </Card>
       )}
 
-      {summary && (summary.total > 0 || (filteredData?.total ?? 0) > 0) && (
+      {!isModelView && summary && (summary.total > 0 || (filteredData?.total ?? 0) > 0) && (
         <Card
           title={
             <Space>
@@ -2551,7 +2628,8 @@ export default function MatchPage() {
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
                     {isModelReviewCategory(reviewDetail.category_code) && <Alert showIcon type={reviewDetail.attributes_complete === false ? 'warning' : 'info'}
                       message={reviewDetail.attributes_complete === false ? `型号属性待补：${reviewDetail.missing_required_specs?.join('、')}` : '选用属性完整的型号后可直接人工确认'}
-                      action={<Button size="small" onClick={() => navigate(`/model-review?clean_job_id=${selectedJobId}`)}>只补型号 / 补属性</Button>} />}
+                      action={<Button size="small" onClick={() => selectedJobId && navigate(modelReviewUrl(selectedJobId,
+                        reviewDetail.match_status === 'attrs_pending' ? 'attrs_pending' : reviewDetail.match_status === 'model_pending' ? 'model_pending' : 'all'))}>只补型号 / 补属性</Button>} />}
                     {reviewDetail.item_image ? (
                       <div style={{ width: 300, margin: '0 auto', border: '1px solid #f0f0f0', borderRadius: 8, background: '#fafafa', padding: 8, textAlign: 'center' }}>
                         <HoverZoomImage src={reviewDetail.item_image} />
@@ -2786,7 +2864,7 @@ export default function MatchPage() {
         ) : null}
       </Modal>
 
-      {summary && (summary.disabled ?? 0) > 0 && (
+      {!isModelView && summary && (summary.disabled ?? 0) > 0 && (
         <Card title={`禁用列表（${disabledTotal} 条）`}>
           <Table
             loading={disabledLoading}
@@ -2829,13 +2907,13 @@ export default function MatchPage() {
         </Card>
       )}
 
-      {summary && summary.total === 0 && (filteredData?.total ?? 0) === 0 && (
+      {!isModelView && summary && summary.total === 0 && (filteredData?.total ?? 0) === 0 && (
         <Card>
           <Text type="secondary">该任务暂无匹配结果，请稍后刷新；如任务失败，可使用「重新匹配」。</Text>
         </Card>
       )}
 
-      {summary && summary.total > 0 && reviewTodoCount(summary) === 0 && (
+      {!isModelView && summary && summary.total > 0 && reviewTodoCount(summary) === 0 && (
         <Card>
           <Text type="secondary">暂无待确认条目，可点击「发布到分析库」发布已匹配结果。</Text>
         </Card>

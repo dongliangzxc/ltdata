@@ -4,7 +4,7 @@ import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import { useNavigate, useLocation } from 'react-router-dom'
 import api, { type UserProfile } from '../../services/api'
 import { useAuth } from '../../auth/AuthContext'
-import { canAccessPath, getDefaultPath } from '../../auth/permissions'
+import { getPostLoginPath } from '../../auth/permissions'
 
 const { Title } = Typography
 
@@ -21,7 +21,7 @@ export default function LoginPage() {
       const res = await api.post<{ data: { access_token: string; username: string; user: UserProfile } }>('/auth/login', values)
       const { access_token, username, user } = res.data.data
       loginWithResponse(access_token, username, user)
-      navigate(from && canAccessPath(user, from) ? from : getDefaultPath(user), { replace: true })
+      navigate(getPostLoginPath(user, from), { replace: true })
     } catch {
       message.error('用户名或密码错误')
     } finally {

@@ -454,3 +454,88 @@ def test_no_required_fields_still_wait_for_review_with_switch_off(harness):
     assert approved.status_code == 200, approved.text
     assert approved.json() == {"updated": 1, "confirmed": 1, "attrs_pending": 0}
     assert h.db.get(MatchResult, h.rows[0]).match_status == "confirmed"
+
+
+@pytest.mark.parametrize("category", ["vrar", "headphone", "soundbar", "edu_tablet", "eink_tablet", "power_bank", "camera", "future_category"])
+def test_all_categories_share_review_attributes_and_direct_confirmation(harness, category):
+    h = harness
+    if not h.db.query(Category).filter_by(code=category).first():
+        h.db.add(Category(code=category, name=f"验收{category}"))
+    h.db.get(CleanJobRecord, h.job).category_code = category
+    h.db.get(ModelRecord, h.model).category_code = category
+    h.db.query(MetadataSpec).filter_by(category_code="tablet").update({MetadataSpec.category_code: category})
+    h.db.commit()
+    listed = h.client.get('/api/models', params={'category_code':category}).json()['items'][0]
+    assert listed['attribute_workflow'] is True and listed['attributes_complete'] is False
+    assigned = h.client.post(h.path + '/assign', json={'groups':[group(h,'pending',-h.rows[0])],'model_id':h.model})
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()['model_pending'] == 1
+    export_and_approve(h)
+    response = h.client.put(h.path + '/specs', json={'groups':[group(h,'attrs_pending')],'model_id':h.model,
+        'version':detail(h)['version'],'specs':{'尺寸':'11','屏幕':'OLED'},'confirm':True})
+    assert response.status_code == 200, response.text
+    assert h.db.get(MatchResult,h.rows[0]).match_status == 'confirmed'
+    # A complete model still waits for review with the switch off, for any category.
+    assigned = h.client.post(h.path + '/assign', json={'groups':[group(h,'pending',-h.rows[1])],'model_id':h.model})
+    assert assigned.json()['model_pending'] == 1
+    exported = h.client.post(h.path + '/export', json={'groups':[group(h)]})
+    approved = h.client.post(h.path + '/approve', json={'batch_id':exported.headers['x-review-batch']})
+    assert approved.json() == {'updated':1,'confirmed':1,'attrs_pending':0}
+    direct = h.client.post(h.path + '/assign', json={'groups':[group(h,'pending',-h.rows[2])],'model_id':h.model,'auto_confirm_complete':True})
+    assert direct.json()['confirmed'] == 1
+    assert h.db.query(ItemUrlMapping).count() == 3
+
+
+def test_missing_category_does_not_offer_model_review(harness):
+    h = harness
+    h.db.get(CleanJobRecord,h.job).category_code = None
+    h.db.get(CleanJobRecord,h.job).dispatch_category_code = None
+    h.db.commit()
+    assert h.client.get(h.path).status_code == 422
+
+
+def test_required_specs_are_read_in_one_batch_for_non_pilot_category(db):
+    from sqlalchemy import event
+    db.add(Category(code='router',name='路由器'))
+    db.add(MetadataSpec(category_code='router',spec_name='速率',spec_type='数值型',required=1))
+    models=[ModelRecord(category_code='router',brand_code='B',model_code=f'R{i}',status='active') for i in range(80)]
+    db.add_all(models);db.flush()
+    db.add(ModelSpec(model_id=models[0].id,spec_name='速率',spec_value='3000'));db.commit()
+    model_ids=[m.id for m in models]
+    statements=[]
+    def capture(conn,cursor,statement,parameters,context,executemany): statements.append(statement.lower())
+    event.listen(db.bind,'before_cursor_execute',capture)
+    try: states=model_spec_states(db,models)
+    finally: event.remove(db.bind,'before_cursor_execute',capture)
+    assert states[model_ids[0]]['attributes_complete'] is True
+    assert all(not states[id]['attributes_complete'] for id in model_ids[1:])
+    assert len(statements)==2
+
+
+@pytest.mark.parametrize('change', ['disabled', 'category'])
+def test_review_export_rejects_model_no_longer_valid_for_task(harness, change):
+    h = harness
+    select(h, h.rows[:1])
+    model = h.db.get(ModelRecord,h.model)
+    if change == 'disabled': model.status = 'disabled'
+    else: model.category_code = 'projector'
+    h.db.commit()
+    result = h.client.post(h.path+'/export',json={'groups':[group(h)]})
+    assert result.status_code == 409
+    assert h.db.query(ModelReviewBatch).count() == 0
+    assert h.db.get(MatchResult,h.rows[0]).match_status == 'model_pending'
+
+
+def test_legacy_export_with_disabled_complete_model_cannot_be_approved(harness):
+    h = harness
+    h.db.add_all([ModelSpec(model_id=h.model,spec_name='尺寸',spec_value='11'),ModelSpec(model_id=h.model,spec_name='屏幕',spec_value='LCD')]);h.db.commit()
+    h.client.post(h.path+'/assign',json={'groups':[group(h,'pending',-h.rows[0])],'model_id':h.model})
+    exported = h.client.post(h.path+'/export',json={'groups':[group(h)]})
+    model = h.db.get(ModelRecord,h.model);model.status='disabled';h.db.commit()
+    batch = h.db.get(ModelReviewBatch,exported.headers['x-review-batch'])
+    # Represents an export made by an older version after the model was disabled.
+    batch.snapshot = {**batch.snapshot,'models':{str(model.id):spec_version(h.db,model)}};h.db.commit()
+    result = h.client.post(h.path+'/approve',json={'batch_id':batch.id})
+    assert result.status_code == 409
+    assert h.db.query(ItemUrlMapping).count() == 0
+    assert h.db.get(MatchResult,h.rows[0]).match_status == 'model_pending'

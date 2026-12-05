@@ -56,3 +56,9 @@ export function getDefaultPath(user: UserProfile | null) {
   if (hasPermission(user, 'product_management')) return '/dashboard'
   return '/manual'
 }
+
+export function getPostLoginPath(user: UserProfile | null, from?: unknown) {
+  if (typeof from !== 'string' || !from.startsWith('/') || from.startsWith('//')) return getDefaultPath(user)
+  const pathname = from.split(/[?#]/, 1)[0]
+  return canAccessPath(user, pathname) ? from : getDefaultPath(user)
+}

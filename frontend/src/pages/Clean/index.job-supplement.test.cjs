@@ -10,6 +10,8 @@ const compile = source => ts.transpileModule(source, {
 const helper = {}
 vm.runInNewContext(compile(fs.readFileSync(path.join(__dirname, 'supplementTarget.ts'), 'utf8')), { exports: helper })
 const { jobSupplementTarget } = helper
+const modelReviewHelpers = {}
+vm.runInNewContext(compile(fs.readFileSync(path.join(__dirname, '../../utils/modelReview.ts'), 'utf8')), { exports: modelReviewHelpers })
 const job = {
   id: 123, category_code: 'action_cameras', platform: 'douyin', month: 202608,
   task_name: '运动相机 / douyin / 202608', status: 'reviewing', row_out: 13,
@@ -38,6 +40,7 @@ const icons = Object.fromEntries(['UploadOutlined', 'AimOutlined', 'LineChartOut
 vm.runInNewContext(compile(`${source}\nexports.columns = jobColumns`), {
   exports: columns, React, ...icons, Space: 'Space', Button: 'Button', Popconfirm: 'Popconfirm',
   jobSupplementTarget, processingStatuses: new Set(['queued', 'created', 'cleaning', 'matching', 'processing']),
+  isModelReviewCategory: modelReviewHelpers.isModelReviewCategory,
   formatText: value => value, formatPlatform: value => value, formatNumber: value => value,
 })
 let selected = null
@@ -48,6 +51,9 @@ function render(view, row, uploading = false) {
 }
 const cell = render('active', job)
 const button = cell.children[0]
+for (const category_code of ['vrar', 'camera', 'edu_tablet', 'future_category']) {
+  assert(render('active', { ...job, category_code }).children.some(child => child && child.children?.[0] === '只补型号'), 'all categories must expose the integrated model view')
+}
 assert.equal(button.children[0], '补充数据', 'existing task list must put supplement first so it is visible')
 assert.equal(button.props.disabled, false)
 button.props.onClick()

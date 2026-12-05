@@ -6,6 +6,8 @@ const assert = require('node:assert/strict')
 const compile = source => ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,target:ts.ScriptTarget.ES2020}}).outputText
 const helper = {}
 vm.runInNewContext(compile(fs.readFileSync(path.join(__dirname,'supplementTarget.ts'),'utf8')), {exports:helper})
+const modelReviewHelpers={}
+vm.runInNewContext(compile(fs.readFileSync(path.join(__dirname,'../../utils/modelReview.ts'),'utf8')), {exports:modelReviewHelpers})
 const page = fs.readFileSync(path.join(__dirname,'index.tsx'),'utf8')
 const source = page.slice(page.indexOf('const jobColumns ='),page.indexOf('const getMonthlyQueueRowKey ='))
 const exported = {}
@@ -13,6 +15,7 @@ const icons = Object.fromEntries(['UploadOutlined','AimOutlined','LineChartOutli
 vm.runInNewContext(compile(source+'\nexports.columns=jobColumns'),{
  exports:exported,...icons,React:{createElement:(type,props,...children)=>({type,props:props??{},children})},Space:'Space',Button:'Button',Popconfirm:'Popconfirm',
  jobSupplementTarget:helper.jobSupplementTarget,processingStatuses:new Set(['queued','created','cleaning','matching','processing']),
+ isModelReviewCategory:modelReviewHelpers.isModelReviewCategory,
  formatText:x=>x,formatPlatform:x=>x,formatNumber:x=>x,
 })
 const noop=()=>{}

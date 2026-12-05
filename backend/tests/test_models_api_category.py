@@ -113,8 +113,9 @@ def test_list_models_batches_relations_without_loading_unused_specs(client, db_s
     assert result["items"][0]["aliases"][0]["alias_code"] == "中文别名"
     assert all(item["specs"] == [] for item in result["items"])
     assert not any("from model_specs" in sql for sql in statements)
-    # 品类权限、计数、型号列表各一次，别名每500条一个批次。
-    assert len(statements) <= 3 + (size + 499) // 500
+    # 全品类完整性增加一次必填字段批量读取；没有必填项时仍不查询型号规格。
+    assert sum('from metadata_specs' in sql for sql in statements) == 1
+    assert len(statements) <= 4 + (size + 499) // 500
 
 
 def test_create_model_without_model_code_stores_null(client):

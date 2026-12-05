@@ -8,11 +8,14 @@ from fastapi import HTTPException
 
 from app.models.schemas import CleanJobRecord, MetadataSpec, ModelRecord, ModelSpec
 
-ENABLED_CATEGORIES = frozenset({"tablet", "projector"})
 MODEL_PENDING = "model_pending"
 ATTRS_PENDING = "attrs_pending"
 STAGED_STATUSES = (MODEL_PENDING, ATTRS_PENDING)
 EMPTY_VALUES = {"", "-", "--", "未知", "待补", "n/a", "null", "none"}
+
+
+def supports_model_review(category):
+    return bool(category and category.strip())
 
 
 def valid_spec_value(definition, value):
@@ -39,22 +42,25 @@ def model_spec_states(db, models):
     """Bounded callers supply a model page; no per-model specification queries."""
     if not models:
         return {}
-    categories = {m.category_code for m in models if m.category_code in ENABLED_CATEGORIES}
+    categories = {m.category_code for m in models if supports_model_review(m.category_code)}
     if not categories:
         return {m.id: {"attribute_workflow": False, "attributes_complete": True, "missing_required_specs": []}
                 for m in models}
     definitions = {}
-    for spec in db.query(MetadataSpec).filter(MetadataSpec.category_code.in_(categories)).order_by(MetadataSpec.id):
+    for spec in db.query(MetadataSpec).filter(MetadataSpec.category_code.in_(categories), MetadataSpec.required != 0).order_by(MetadataSpec.id):
         definitions.setdefault(spec.category_code, []).append(spec)
     values = {}
-    for spec in db.query(ModelSpec).filter(ModelSpec.model_id.in_([m.id for m in models if m.category_code in categories])):
-        values.setdefault(spec.model_id, {})[spec.spec_name] = spec.spec_value
+    required_model_ids = [m.id for m in models if definitions.get(m.category_code)]
+    if required_model_ids:
+        required_names = {spec.spec_name for specs in definitions.values() for spec in specs}
+        for spec in db.query(ModelSpec).filter(ModelSpec.model_id.in_(required_model_ids), ModelSpec.spec_name.in_(required_names)):
+            values.setdefault(spec.model_id, {})[spec.spec_name] = spec.spec_value
     result = {}
     for model in models:
         defs = definitions.get(model.category_code, [])
         missing = [d.spec_name for d in defs if d.required and not valid_spec_value(d, values.get(model.id, {}).get(d.spec_name))]
         result[model.id] = {
-            "attribute_workflow": model.category_code in ENABLED_CATEGORIES,
+            "attribute_workflow": supports_model_review(model.category_code),
             "attributes_complete": not missing,
             "missing_required_specs": missing,
         }
@@ -64,7 +70,7 @@ def model_spec_states(db, models):
 def selection_status(db, model, clean_job_id, *, auto_confirm_complete=True):
     job = db.get(CleanJobRecord, clean_job_id)
     category = (job.category_code or job.dispatch_category_code) if job else None
-    if category not in ENABLED_CATEGORIES:
+    if not supports_model_review(category):
         return "confirmed"
     if model.category_code != category:
         raise HTTPException(422, "所选型号必须属于当前任务品类")

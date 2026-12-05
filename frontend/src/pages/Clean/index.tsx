@@ -31,6 +31,7 @@ import type {
   SupplementCleanTaskResult,
 } from '../../services/api'
 import { useCategoryOptions } from '../../hooks/useCategoryOptions'
+import { isModelReviewCategory, modelReviewUrl } from '../../utils/modelReview'
 import { finishedCleanJobIds, formatCleanProgress, mergeCleanProgress, processingStatuses } from './cleanProgress'
 import { formatCleanAccounting, formatDuplicateBasis } from './cleanAccounting'
 import { FilterReason } from './FilterReason'
@@ -260,7 +261,7 @@ const jobColumns = (
         {view === 'active' && (
           <Button type="link" icon={<TagsOutlined />} size="small" disabled={processingStatuses.has(row.status) || row.status === 'failed'} onClick={() => onBrandClean(row.id)}>只清洗品牌</Button>
         )}
-        {view === 'active' && ['tablet', 'projector'].includes(row.category_code || row.dispatch_category_code || '') && (
+        {view === 'active' && isModelReviewCategory(row.category_code || row.dispatch_category_code) && (
           <Button type="link" size="small" disabled={processingStatuses.has(row.status) || row.status === 'failed'} onClick={() => onModelReview(row.id)}>只补型号</Button>
         )}
         <Button type="link" icon={<EyeOutlined />} size="small" onClick={() => onView(row.id)}>预览</Button>
@@ -1003,7 +1004,7 @@ export default function CleanPage() {
                 supplementing,
                 handleComplete,
                 checkingCompletion,
-                id => navigate(`/model-review?clean_job_id=${id}`),
+                id => navigate(modelReviewUrl(id)),
               )}
               rowKey="id"
               size="small"

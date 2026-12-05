@@ -25,7 +25,7 @@ from app.services.clean_task_queue import guard_queued_match_mutation
 from app.services.clean_task_snapshot import touch_clean_job
 from app.services.exclusion_store import remove_exclusion_for_raw
 from app.services.model_review import (
-    ENABLED_CATEGORIES, STAGED_STATUSES, MODEL_PENDING, ATTRS_PENDING,
+    STAGED_STATUSES, MODEL_PENDING, ATTRS_PENDING, supports_model_review,
     model_spec_states, row_version, spec_version, valid_spec_value,
 )
 
@@ -64,8 +64,8 @@ class SpecsIn(SelectionIn):
 
 def visible_job(db, user, job_id):
     job = _get_visible_match_clean_job_or_404(db, user, job_id)
-    if (job.category_code or job.dispatch_category_code) not in ENABLED_CATEGORIES:
-        raise HTTPException(422, "当前先对智能平板、投影开放分步补型号")
+    if not supports_model_review(job.category_code or job.dispatch_category_code):
+        raise HTTPException(422, "任务缺少品类，请先补全任务品类")
     return job
 
 
@@ -207,12 +207,13 @@ def excel_text(value):
 @router.post("/export")
 def export_review(clean_job_id: int, payload: SelectionIn, db: Session = Depends(get_db),
                   current_user: User = Depends(get_current_user)):
-    visible_job(db, current_user, clean_job_id)
+    job = visible_job(db, current_user, clean_job_id)
     rows = targets(db, clean_job_id, payload.groups, {MODEL_PENDING}, payload.keyword)
     model_ids = {mr.model_id for mr, _ in rows}
-    models = {m.id: m for m in db.query(ModelRecord).filter(ModelRecord.id.in_(model_ids)).with_for_update()}
+    models = {m.id: m for m in db.query(ModelRecord).filter(ModelRecord.id.in_(model_ids), ModelRecord.status == 'active',
+              ModelRecord.category_code == (job.category_code or job.dispatch_category_code)).with_for_update()}
     if len(models) != len(model_ids):
-        raise HTTPException(409, "部分型号已失效，请重新选择型号")
+        raise HTTPException(409, "部分型号已停用或不属于当前品类，请重新选择型号")
     batch = ModelReviewBatch(id=uuid.uuid4().hex, clean_job_id=clean_job_id,
                              operator=current_user.username, snapshot={"rows": [row_version(mr, raw) for mr, raw in rows],
                              "models": {str(m.id): spec_version(db, m) for m in models.values()}})
@@ -251,7 +252,7 @@ def batches(clean_job_id: int, db: Session = Depends(get_db), current_user: User
 @router.post("/approve")
 def approve(clean_job_id: int, payload: ApproveIn, db: Session = Depends(get_db),
             current_user: User = Depends(get_current_user)):
-    visible_job(db, current_user, clean_job_id)
+    job = visible_job(db, current_user, clean_job_id)
     batch = db.query(ModelReviewBatch).filter_by(id=payload.batch_id, clean_job_id=clean_job_id,
                                                operator=current_user.username).with_for_update().first()
     if not batch or batch.created_at < datetime.utcnow() - timedelta(days=7):
@@ -262,7 +263,8 @@ def approve(clean_job_id: int, payload: ApproveIn, db: Session = Depends(get_db)
     rows = db.query(MatchResult, RawDataRecord).join(RawDataRecord, RawDataRecord.id == MatchResult.raw_data_id).filter(MatchResult.clean_job_id == clean_job_id,
                                        MatchResult.id.in_([s[0] for s in snapshots])).with_for_update().all()
     actual = {mr.id: (mr, raw) for mr, raw in rows}
-    models = {m.id: m for m in db.query(ModelRecord).filter(ModelRecord.id.in_([s[1] for s in snapshots])).with_for_update()}
+    models = {m.id: m for m in db.query(ModelRecord).filter(ModelRecord.id.in_([s[1] for s in snapshots]), ModelRecord.status == 'active',
+              ModelRecord.category_code == (job.category_code or job.dispatch_category_code)).with_for_update()}
     if any(s[0] not in actual or actual[s[0]][0].is_disabled or row_version(*actual[s[0]]) != s for s in snapshots) \
             or any(int(mid) not in models or spec_version(db, models[int(mid)]) != version
                    for mid, version in batch.snapshot["models"].items()):

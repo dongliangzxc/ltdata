@@ -6,7 +6,7 @@ export function reviewTodoCount(counts: Partial<Record<'pending' | 'text_only' |
 }
 
 export function modelSelectionFeedback(status: string) {
-  return status === 'model_pending' ? '型号已保存，属性待补；可进入「只补型号」导出核对后补属性'
+  return status === 'model_pending' ? '型号已保存，等待机型核对；可进入「只补型号」导出核对'
     : status === 'attrs_pending' ? '机型已核对，等待补属性'
       : '已人工确认'
 }

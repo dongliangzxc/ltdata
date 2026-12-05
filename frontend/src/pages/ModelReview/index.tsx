@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Alert, Button, Card, Drawer, Empty, Form, Input, Modal, Select, Space, Table, Tabs, Tag, Typography, message } from 'antd'
+import { Alert, Button, Card, Drawer, Empty, Form, Input, Modal, Select, Space, Switch, Table, Tabs, Tag, Typography, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useRequest } from 'ahooks'
 import CreateModelModal from '../../components/CreateModelModal'
@@ -44,6 +44,7 @@ export default function ModelReviewPage() {
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<ModelReviewGroup[]>([])
   const [busy, setBusy] = useState(false)
+  const [autoConfirmComplete, setAutoConfirmComplete] = useState(false)
   const [batch, setBatch] = useState<string>()
   const [assignGroups, setAssignGroups] = useState<ModelReviewGroup[]>([])
   const [chooseOpen, setChooseOpen] = useState(false)
@@ -73,7 +74,7 @@ export default function ModelReviewPage() {
     ready: Boolean(category), refreshDeps: [category],
   })
   useEffect(() => { setSelected([]); setEditing(undefined); setDetail(undefined); detailSeq.current += 1 }, [job, status, keyword, page])
-  useEffect(() => { setBatch(undefined); setEditing(undefined); setDetail(undefined); detailSeq.current += 1 }, [job])
+  useEffect(() => { setBatch(undefined); setEditing(undefined); setDetail(undefined); setAutoConfirmComplete(false); detailSeq.current += 1 }, [job])
 
   async function perform(action: () => Promise<void>) {
     setBusy(true)
@@ -93,7 +94,7 @@ export default function ModelReviewPage() {
   }
   async function assign(id: number) {
     await perform(async () => {
-      const { data: result } = await assignModelReview(job, assignGroups.map(selectionOf), id, keyword)
+      const { data: result } = await assignModelReview(job, assignGroups.map(selectionOf), id, keyword, autoConfirmComplete)
       message.success(`已保存 ${result.updated} 条：${result.confirmed} 条已人工确认，${result.model_pending} 条机型待核对`)
       setChooseOpen(false); setCreateOpen(false); await refresh()
     })
@@ -140,11 +141,11 @@ export default function ModelReviewPage() {
     if (!batch) return
     const chosen = batches?.find(b => b.id === batch)
     Modal.confirm({ title: `确认此批 ${chosen?.count ?? ''} 条商品的机型已核对通过？`,
-      content: '仅处理该导出批次中的商品。导出后机型或记录发生变化时，需要重新导出核对。',
+      content: '仅处理该导出批次中的商品：属性完整的直接人工确认，缺属性的进入待补属性。导出后机型或记录发生变化时，需要重新导出核对。',
       onOk: () => perform(async () => {
         const res = await approveModelReview(job, batch)
-        message.success(`${res.data.updated} 条已进入待补属性`)
-        setBatch(undefined); await refresh(); setStatus('attrs_pending'); setPage(1)
+        message.success(`机型核对通过：${res.data.confirmed} 条已人工确认，${res.data.attrs_pending} 条待补属性`)
+        setBatch(undefined); await refresh(); setStatus(res.data.attrs_pending ? 'attrs_pending' : 'confirmed'); setPage(1)
       }) })
   }
   const columns: ColumnsType<ModelReviewGroup> = [
@@ -169,7 +170,14 @@ export default function ModelReviewPage() {
       </Space>
     </Card>
     <Card>
-      <Alert type="info" showIcon style={{ marginBottom: 16 }} message="属性完整的型号选用后直接人工确认；缺属性的型号先保存、导出核对，再按型号补一次公共属性。" />
+      <Alert type="info" showIcon style={{ marginBottom: 16 }} message={autoConfirmComplete
+        ? '已开启直接确认：属性完整的型号选用后直接人工确认；缺属性的型号仍需导出核对后补属性。'
+        : '先核对再确认：本页选用型号后统一进入机型待核对；核对通过后，属性完整的直接人工确认，缺属性的继续补属性。'} />
+      <Space wrap style={{ marginBottom: 16 }}>
+        <Switch id="model-review-auto-confirm" aria-label="属性完整时直接人工确认" checked={autoConfirmComplete} onChange={setAutoConfirmComplete} disabled={busy} />
+        <label htmlFor="model-review-auto-confirm">属性完整时直接人工确认</label>
+        <Text type="secondary">默认关闭，仅影响本页后续选型，不改变已有记录或普通清洗页。</Text>
+      </Space>
       <Tabs activeKey={status} onChange={value => { setStatus(value); setPage(1) }} items={[
         { key: 'all', label: `全部 ${Object.values(data?.counts ?? {}).reduce((a, b) => a + b, 0)} 条` },
         ...Object.entries(statusNames).map(([key, label]) => ({ key, label: `${label} ${data?.counts[key] ?? 0} 条` })),
@@ -182,7 +190,7 @@ export default function ModelReviewPage() {
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
         <Select allowClear value={batch} onChange={setBatch} placeholder="选择已核对的导出批次" style={{ minWidth: 240, maxWidth: '100%' }}
           options={(batches ?? []).map(item => ({ value: item.id, label: `${new Date(item.created_at).toLocaleString('zh-CN')} · ${item.count} 条` }))} />
-        <Button disabled={!batch || busy} onClick={approveBatch}>机型核对通过，去补属性</Button>
+        <Button disabled={!batch || busy} onClick={approveBatch}>机型核对通过</Button>
         <Text type="secondary">每批最多 5000 条商品；导出批次保留 7 天。</Text>
       </div>
       <Table rowKey={rowKey} size="small" loading={loading} columns={columns} dataSource={data?.items} scroll={{ x: 900 }}
@@ -192,7 +200,7 @@ export default function ModelReviewPage() {
     </Card>
     <Modal open={chooseOpen} title={`为 ${assignGroups.reduce((n, g) => n + g.item_count, 0)} 条商品设置型号`} onCancel={() => setChooseOpen(false)}
       confirmLoading={busy} okButtonProps={{ disabled: !modelId }} onOk={() => modelId && void assign(modelId)}
-      okText={models.find(m => m.id === modelId)?.attributes_complete === false ? '保存型号，稍后补属性' : '确认完成'}>
+      okText={autoConfirmComplete && models.find(m => m.id === modelId)?.attributes_complete === true ? '确认完成' : '保存型号，待核对'}>
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
         <Select style={{ width: '100%' }} placeholder="搜索并选择型号" showSearch filterOption={false} onSearch={value => void searchModels(value)}
           value={modelId} onChange={setModelId} options={models.map(m => ({ value: m.id, label: `${formatModelLabel(m)}${m.attributes_complete === false ? ' · 属性待补' : ' · 属性完整'}` }))} />
@@ -208,7 +216,7 @@ export default function ModelReviewPage() {
       {detailLoading ? <Text>正在加载型号属性…</Text> : !detail ? <Empty description="未能加载详情，请关闭后重试" /> : <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <Alert type="info" message={editing?.status === 'attrs_pending'
           ? `修改的是型号公共属性；本任务本组已核对商品共 ${detail.total} 条。其他任务可读取属性，但不会自动人工确认。`
-          : editing?.status === 'model_pending' ? '请先导出核对型号，通过后再补属性。' : '当前为只读属性。'} />
+          : editing?.status === 'model_pending' ? '请先导出核对型号；核对通过后，属性完整的直接人工确认，缺属性的继续补属性。' : '当前为只读属性。'} />
         {detail.definitions.length === 0 ? <Empty description="当前品类未配置属性字段" /> : <Form form={specForm} layout="vertical" disabled={editing?.status !== 'attrs_pending'}>
           {detail.definitions.map(def => <Form.Item key={def.spec_name} name={def.spec_name} label={`${def.spec_name}${def.required ? '（必填）' : '（选填）'}`}>
             {['枚举型', 'enum'].includes(def.spec_type) && def.spec_values && def.single_select ? <Select allowClear

@@ -13,7 +13,8 @@ assert.equal(isModelReviewCategory('projector'), true)
 for (const category of [undefined, null, '', 'headphone', 'edu_tablet', 'eink_tablet']) {
   assert.equal(isModelReviewCategory(category), false, '先在明确启用的两个品类提供分步流程')
 }
-assert.match(modelSelectionFeedback('model_pending'), /型号已保存，属性待补/)
+assert.match(modelSelectionFeedback('model_pending'), /型号已保存，等待机型核对/)
+assert.doesNotMatch(modelSelectionFeedback('model_pending'), /属性待补/, '完整型号也能选择先核对，不能把待核对状态等同于属性缺失')
 assert.doesNotMatch(modelSelectionFeedback('model_pending'), /已人工确认/)
 assert.match(modelSelectionFeedback('attrs_pending'), /已核对.*补属性/)
 assert.equal(modelSelectionFeedback('confirmed'), '已人工确认')

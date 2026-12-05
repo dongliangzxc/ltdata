@@ -234,10 +234,10 @@ def _clean_job_category_code(db: Session, clean_job_id: int | None) -> str | Non
     return job.category_code or job.dispatch_category_code
 
 
-def confirm_single_review(db: Session, mr: MatchResult, model: ModelRecord) -> bool:
+def confirm_single_review(db: Session, mr: MatchResult, model: ModelRecord, *, auto_confirm_complete: bool = True) -> bool:
     """将一条 MatchResult 确认为指定型号；不做 commit，由调用方负责。"""
     mr.model_id = model.id
-    mr.match_status = selection_status(db, model, mr.clean_job_id)
+    mr.match_status = selection_status(db, model, mr.clean_job_id, auto_confirm_complete=auto_confirm_complete)
     mr.matched_by = "manual"
     mr.match_source = "manual"
     mr.dispute_reason = None

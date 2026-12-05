@@ -360,3 +360,97 @@ def test_final_confirmation_clears_intervening_exclusion(harness):
         "version": detail(h)["version"], "specs": {"尺寸": "11", "屏幕": "LCD"}, "confirm": True})
     assert response.status_code == 200, response.text
     assert h.db.query(ItemExclusion).count() == 0
+
+
+@pytest.mark.parametrize("category", ["tablet", "projector"])
+@pytest.mark.parametrize("auto_confirm,expected", [(None, "model_pending"), (False, "model_pending"), (True, "confirmed")])
+def test_complete_model_assignment_respects_page_switch_only(harness, category, auto_confirm, expected):
+    h = harness
+    h.db.get(CleanJobRecord, h.job).category_code = category
+    h.db.get(ModelRecord, h.model).category_code = category
+    if category == "tablet":
+        h.db.add_all([ModelSpec(model_id=h.model, spec_name="尺寸", spec_value="11"), ModelSpec(model_id=h.model, spec_name="屏幕", spec_value="LCD")])
+    else:
+        h.db.add(MetadataSpec(category_code="projector", spec_name="亮度", spec_type="数值型", required=1))
+        h.db.add(ModelSpec(model_id=h.model, spec_name="亮度", spec_value="2000"))
+    h.db.commit()
+    payload = {"groups": [group(h, "pending", -h.rows[0])], "model_id": h.model}
+    if auto_confirm is not None:
+        payload["auto_confirm_complete"] = auto_confirm
+    response = h.client.post(h.path + "/assign", json=payload)
+    assert response.status_code == 200, response.text
+    assert h.db.get(MatchResult, h.rows[0]).match_status == expected
+    assert response.json()["confirmed"] == (1 if expected == "confirmed" else 0)
+    assert h.db.query(ItemUrlMapping).count() == (1 if expected == "confirmed" else 0)
+    assert h.client.get(h.path + "/items", params=group(h, expected)).json()["model"]["attributes_complete"] is True
+    # The dedicated page preference must not alter ordinary manual confirmation.
+    assert select(h, h.rows[1:2])[0].json()["match_status"] == "confirmed"
+
+
+def test_switch_on_still_defers_incomplete_model(harness):
+    h = harness
+    response = h.client.post(h.path + "/assign", json={"groups": [group(h, "pending", -h.rows[0])], "model_id": h.model,
+                                                       "auto_confirm_complete": True})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"updated": 1, "confirmed": 0, "model_pending": 1}
+    assert h.db.query(ItemUrlMapping).count() == 0
+
+
+def test_review_mixed_complete_and_incomplete_models_splits_exact_batch(harness, monkeypatch):
+    from app.api import model_review_api
+    h = harness
+    full = ModelRecord(category_code="tablet", brand_code="B", model_code="8+256G", series="Full", status="active")
+    h.db.add(full); h.db.flush()
+    h.db.add_all([ModelSpec(model_id=full.id, spec_name="尺寸", spec_value="11"), ModelSpec(model_id=full.id, spec_name="屏幕", spec_value="LCD")])
+    h.db.get(CleanJobRecord, h.other).category_code = "tablet"
+    shared = MatchResult(clean_job_id=h.other, raw_data_id=h.db.get(MatchResult, h.rows[0]).raw_data_id, model_id=full.id,
+                         match_status="model_pending", matched_by="manual")
+    h.db.add(shared); h.db.commit(); full_id, shared_id = full.id, shared.id
+    hooks = []
+    monkeypatch.setattr(model_review_api, "_run_post_confirm_hooks", lambda db, ids: hooks.append(ids))
+    for id, model_id in [(h.rows[0], full_id), (h.rows[1], h.model)]:
+        result = h.client.post(h.path + "/assign", json={"groups": [group(h, "pending", -id)], "model_id": model_id})
+        assert result.json()["model_pending"] == 1
+    assert hooks == []
+    exported = h.client.post(h.path + "/export", json={"groups": [group(h, key=full_id), group(h)]})
+    assert exported.status_code == 200, exported.text
+    # Another same-model row selected later must not join the exported snapshot.
+    h.client.post(h.path + "/assign", json={"groups": [group(h, "pending", -h.rows[2])], "model_id": full_id})
+    batch_id = exported.headers["x-review-batch"]
+    result = h.client.post(h.path + "/approve", json={"batch_id": batch_id})
+    assert result.status_code == 200, result.text
+    assert result.json() == {"updated": 2, "confirmed": 1, "attrs_pending": 1}
+    assert [h.db.get(MatchResult, id).match_status for id in h.rows] == ["confirmed", "attrs_pending", "model_pending"]
+    assert h.db.get(MatchResult, shared_id).match_status == "model_pending"
+    assert hooks == [[h.rows[0]]]
+    assert h.db.query(ItemUrlMapping).count() == 1
+    assert h.db.query(ModelSpec).filter_by(model_id=full_id).count() == 2
+    assert h.client.post(h.path + "/approve", json={"batch_id": batch_id}).status_code == 409
+    reverted = h.client.post(f"/api/match/items/{h.rows[0]}/revert")
+    assert reverted.status_code == 200 and reverted.json()["match_status"] == "model_pending"
+
+
+def test_complete_model_changed_after_export_requires_new_review(harness):
+    h = harness
+    h.db.add_all([ModelSpec(model_id=h.model, spec_name="尺寸", spec_value="11"), ModelSpec(model_id=h.model, spec_name="屏幕", spec_value="LCD")])
+    h.db.commit()
+    h.client.post(h.path + "/assign", json={"groups": [group(h, "pending", -h.rows[0])], "model_id": h.model})
+    exported = h.client.post(h.path + "/export", json={"groups": [group(h)]})
+    h.db.query(ModelSpec).filter_by(model_id=h.model, spec_name="屏幕").one().spec_value = ""
+    h.db.commit()
+    response = h.client.post(h.path + "/approve", json={"batch_id": exported.headers["x-review-batch"]})
+    assert response.status_code == 409
+    assert h.db.get(MatchResult, h.rows[0]).match_status == "model_pending"
+    assert h.db.query(ItemUrlMapping).count() == 0
+
+
+def test_no_required_fields_still_wait_for_review_with_switch_off(harness):
+    h = harness
+    h.db.query(MetadataSpec).update({MetadataSpec.required: 0}); h.db.commit()
+    response = h.client.post(h.path + "/assign", json={"groups": [group(h, "pending", -h.rows[0])], "model_id": h.model})
+    assert response.json()["model_pending"] == 1
+    exported = h.client.post(h.path + "/export", json={"groups": [group(h)]})
+    approved = h.client.post(h.path + "/approve", json={"batch_id": exported.headers["x-review-batch"]})
+    assert approved.status_code == 200, approved.text
+    assert approved.json() == {"updated": 1, "confirmed": 1, "attrs_pending": 0}
+    assert h.db.get(MatchResult, h.rows[0]).match_status == "confirmed"

@@ -1268,14 +1268,14 @@ export const listModelReviewGroups = (job: number, params: Record<string, unknow
   api.get<{ items: ModelReviewGroup[]; total: number; counts: Record<string, number>; category_code: string }>(modelReviewPath(job), { params })
 export const getModelReviewItems = (job: number, selection: ModelReviewSelection, page = 1, keyword = '') =>
   api.get<ModelReviewItemDetail>(`${modelReviewPath(job)}/items`, { params: { ...selection, page, keyword } })
-export const assignModelReview = (job: number, groups: ModelReviewSelection[], model_id: number, keyword = '') =>
-  api.post<{ updated: number; confirmed: number; model_pending: number }>(`${modelReviewPath(job)}/assign`, { groups, model_id, keyword })
+export const assignModelReview = (job: number, groups: ModelReviewSelection[], model_id: number, keyword = '', auto_confirm_complete = false) =>
+  api.post<{ updated: number; confirmed: number; model_pending: number }>(`${modelReviewPath(job)}/assign`, { groups, model_id, keyword, auto_confirm_complete })
 export const exportModelReview = (job: number, groups: ModelReviewSelection[], keyword = '') =>
   api.post(`${modelReviewPath(job)}/export`, { groups, keyword }, { responseType: 'blob' })
 export const listModelReviewBatches = (job: number) =>
   api.get<{ id: string; count: number; created_at: string }[]>(`${modelReviewPath(job)}/batches`)
 export const approveModelReview = (job: number, batch_id: string) =>
-  api.post<{ updated: number }>(`${modelReviewPath(job)}/approve`, { batch_id })
+  api.post<{ updated: number; confirmed: number; attrs_pending: number }>(`${modelReviewPath(job)}/approve`, { batch_id })
 export const saveModelReviewSpecs = (job: number, payload: {
   groups: ModelReviewSelection[]; model_id: number; version: string; specs: Record<string, string | null>; confirm: boolean; keyword?: string
 }) => api.put<{ updated: number; confirmed: number; version: string }>(`${modelReviewPath(job)}/specs`, payload)

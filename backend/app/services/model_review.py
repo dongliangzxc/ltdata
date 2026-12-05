@@ -61,7 +61,7 @@ def model_spec_states(db, models):
     return result
 
 
-def selection_status(db, model, clean_job_id):
+def selection_status(db, model, clean_job_id, *, auto_confirm_complete=True):
     job = db.get(CleanJobRecord, clean_job_id)
     category = (job.category_code or job.dispatch_category_code) if job else None
     if category not in ENABLED_CATEGORIES:
@@ -70,6 +70,8 @@ def selection_status(db, model, clean_job_id):
         raise HTTPException(422, "所选型号必须属于当前任务品类")
     if model.status != "active":
         raise HTTPException(422, "不能选用已停用的型号")
+    if not auto_confirm_complete:
+        return MODEL_PENDING
     return "confirmed" if model_spec_states(db, [model])[model.id]["attributes_complete"] else MODEL_PENDING
 
 

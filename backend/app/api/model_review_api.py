@@ -48,6 +48,7 @@ class SelectionIn(BaseModel):
 
 class AssignIn(SelectionIn):
     model_id: int
+    auto_confirm_complete: bool = False
 
 
 class ApproveIn(BaseModel):
@@ -186,7 +187,7 @@ def assign(clean_job_id: int, payload: AssignIn, db: Session = Depends(get_db),
     rows = targets(db, clean_job_id, payload.groups, ALL_STATES, payload.keyword)
     for mr, raw in rows:
         _snapshot_prev_state(mr)
-        confirm_single_review(db, mr, model)
+        confirm_single_review(db, mr, model, auto_confirm_complete=payload.auto_confirm_complete)
         remove_exclusion_for_raw(db, raw, job.category_code or job.dispatch_category_code)
     confirmed = [mr.id for mr, _ in rows if mr.match_status == "confirmed"]
     if confirmed:
@@ -266,14 +267,24 @@ def approve(clean_job_id: int, payload: ApproveIn, db: Session = Depends(get_db)
             or any(int(mid) not in models or spec_version(db, models[int(mid)]) != version
                    for mid, version in batch.snapshot["models"].items()):
         raise HTTPException(409, "导出后记录或型号已变化，请重新导出核对")
-    for mr, _raw in rows:
+    states = model_spec_states(db, list(models.values()))
+    confirmed = []
+    for mr, raw in rows:
         _snapshot_prev_state(mr)
-        mr.match_status = ATTRS_PENDING
+        model = models[mr.model_id]
+        mr.match_status = "confirmed" if states[model.id]["attributes_complete"] else ATTRS_PENDING
         mr.reviewed_at = datetime.utcnow()
+        if mr.match_status == "confirmed":
+            mr.matched_by = mr.match_source = "manual"
+            _upsert_url_mapping_for_raw(db, raw, model)
+            remove_exclusion_for_raw(db, raw, model.category_code)
+            confirmed.append(mr.id)
+    if confirmed:
+        _run_post_confirm_hooks(db, confirmed)
     batch.snapshot = {**batch.snapshot, "approved": True}
     touch_clean_job(db, clean_job_id)
     db.commit()
-    return {"updated": len(rows)}
+    return {"updated": len(rows), "confirmed": len(confirmed), "attrs_pending": len(rows) - len(confirmed)}
 
 
 @router.put("/specs")

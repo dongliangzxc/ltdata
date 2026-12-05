@@ -19,6 +19,7 @@ const PATH_PERMISSION_PREFIXES: Array<[string, PermissionKey]> = [
   ['/historical', 'processing_workbench'],
   ['/clean', 'processing_workbench'],
   ['/brand-clean', 'processing_workbench'],
+  ['/model-review', 'processing_workbench'],
   ['/data-adjustment', 'processing_workbench'],
   ['/rules', 'processing_workbench'],
   ['/match', 'processing_workbench'],

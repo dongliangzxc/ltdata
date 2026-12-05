@@ -26,6 +26,9 @@ const { pathToFileURL } = require('node:url')
   assert(searchSections(content.sections, 'ＵＲＬ　去重').some(section => section.id === 'mappings'), 'Search must support width variants and multiple keywords')
   assert(searchSections(content.sections, '规格名称').some(section => section.id === 'metadata'), 'Fields inside tables must be searchable')
   assert(searchSections(content.sections, '409').some(section => section.id === 'faq'), 'Error codes must find troubleshooting')
+  for (const query of ['只补机型', '导出批次', '暂存属性']) {
+    assert(searchSections(content.sections, query).some(section => section.id === 'model-review'), `Staged review instructions must be discoverable: ${query}`)
+  }
   assert.deepEqual(searchSections(content.sections, '不存在的手册关键词xyz'), [])
   const original = JSON.stringify(content)
   searchSections(content.sections, '导入')
@@ -37,7 +40,10 @@ const { pathToFileURL } = require('node:url')
   assert(!/luotu123|密码[：:]\s*`?(?:admin|luotu)/.test(markdown), 'The manual must not distribute a default password')
   const review = content.sections.find(section => section.id === 'review')
   const queueTable = review.blocks.find(block => block.type === 'table')
-  assert.equal(queueTable.rows.length, 10, 'The current review screen has ten queues, including invalid and ignored')
+  assert.equal(queueTable.rows.length, 12, 'Review instructions include the two additional queues for enabled categories')
+  for (const name of ['机型待核对', '待补属性']) {
+    assert(queueTable.rows.some(row => row[0] === name), `Missing staged queue: ${name}`)
+  }
   const menu = fs.readFileSync(path.resolve(__dirname, '../../components/Layout/index.tsx'), 'utf8')
   const titles = ['产品字段定义', '产品属性管理', '映射管理', '清洗任务', '数据分发', '匹配结果', '查询工作台', '数据导出']
   for (const title of titles) {

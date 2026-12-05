@@ -7,6 +7,7 @@ import { LoadingOutlined } from '@ant-design/icons'
 import type { MatchCandidateOut, MatchReviewDetail, ModelItem } from '../../../services/api'
 import { getMatchReviewDetail, listModels, confirmMatch } from '../../../services/api'
 import { formatModelLabel } from '../../../utils/modelLabel'
+import { modelSelectionFeedback } from '../../../utils/modelReview'
 
 const { Text } = Typography
 
@@ -69,6 +70,7 @@ interface ModelOption {
   brand_name?: string | null
   model_name?: string | null
   series?: string | null
+  attributes_complete?: boolean
 }
 const modelOptionFromCandidate = (c: MatchCandidateOut): ModelOption => ({
   id: c.model_id!,
@@ -85,8 +87,9 @@ const modelOptionFromModel = (m: ModelItem): ModelOption => ({
   brand_name: m.brand_name ?? null,
   model_name: m.model_name ?? null,
   series: m.series ?? null,
+  attributes_complete: m.attributes_complete,
 })
-const modelOptionLabel = (opt: ModelOption) => formatModelLabel(opt)
+const modelOptionLabel = (opt: ModelOption) => formatModelLabel(opt) + (opt.attributes_complete === false ? ' · 属性待补' : '')
 const mergeModelOption = (list: ModelOption[], opt: ModelOption) =>
   list.some(x => x.id === opt.id) ? list : [opt, ...list]
 
@@ -130,6 +133,7 @@ export default function ReselectModal({ open, matchId, onClose, onSuccess }: Res
           opts.push({
             id: d.model_id, brand_code: d.brand_code ?? '',
             model_code: d.model_code ?? '', brand_name: null, model_name: null,
+            series: d.series ?? null, attributes_complete: d.attributes_complete,
           })
         }
         ;(d.candidates ?? []).forEach(c => {
@@ -195,8 +199,8 @@ export default function ReselectModal({ open, matchId, onClose, onSuccess }: Res
     if (!modelId) { message.warning('请选择要纠错的型号'); return }
     setSubmitting(true)
     try {
-      await confirmMatch(detail.id, { model_id: modelId })
-      message.success(SUCCESS_HINT)
+      const result = await confirmMatch(detail.id, { model_id: modelId })
+      message.success(result.data.match_status === 'model_pending' ? modelSelectionFeedback(result.data.match_status) : SUCCESS_HINT)
       const id = detail.id
       reselectRequestSeqRef.current += 1
       reselectSearchRequestSeqRef.current += 1
@@ -218,7 +222,7 @@ export default function ReselectModal({ open, matchId, onClose, onSuccess }: Res
       open={open}
       onCancel={handleCancel}
       onOk={handleOk}
-      okText="确认纠错"
+      okText={options.find(option => option.id === modelId)?.attributes_complete === false ? '保存型号，稍后补属性' : '确认纠错'}
       cancelText="取消"
       confirmLoading={submitting}
       okButtonProps={{ disabled: loading || !detail || !modelId }}
@@ -229,7 +233,7 @@ export default function ReselectModal({ open, matchId, onClose, onSuccess }: Res
         <Space><LoadingOutlined /> <span>正在加载纠错详情...</span></Space>
       ) : detail ? (
         <Space direction="vertical" style={{ width: '100%' }} size="middle">
-          <Alert type="info" showIcon message={MAPPING_HINT} />
+          <Alert type="info" showIcon message={options.find(option => option.id === modelId)?.attributes_complete === false ? '该型号属性待补，保存后进入机型待核对；补齐并确认后再更新 URL 映射。' : MAPPING_HINT} />
           <Descriptions size="small" bordered column={2}>
             <Descriptions.Item label="商品名称" span={2}>{detail.item_name || '-'}</Descriptions.Item>
             <Descriptions.Item label="当前型号">

@@ -160,6 +160,7 @@ const jobColumns = (
   supplementing: boolean,
   onComplete: (target: SupplementTarget) => void,
   checkingCompletion: boolean,
+  onModelReview: (id: number) => void = () => {},
 ): ColumnsType<CleanJobItem> => [
   {
     title: '任务名称', dataIndex: 'task_name', width: 180,
@@ -258,6 +259,9 @@ const jobColumns = (
         )}
         {view === 'active' && (
           <Button type="link" icon={<TagsOutlined />} size="small" disabled={processingStatuses.has(row.status) || row.status === 'failed'} onClick={() => onBrandClean(row.id)}>只清洗品牌</Button>
+        )}
+        {view === 'active' && ['tablet', 'projector'].includes(row.category_code || row.dispatch_category_code || '') && (
+          <Button type="link" size="small" disabled={processingStatuses.has(row.status) || row.status === 'failed'} onClick={() => onModelReview(row.id)}>只补型号</Button>
         )}
         <Button type="link" icon={<EyeOutlined />} size="small" onClick={() => onView(row.id)}>预览</Button>
         <Button type="link" icon={<FileSearchOutlined />} size="small" onClick={() => onMatched(row.id)}>查看清洗明细</Button>
@@ -999,6 +1003,7 @@ export default function CleanPage() {
                 supplementing,
                 handleComplete,
                 checkingCompletion,
+                id => navigate(`/model-review?clean_job_id=${id}`),
               )}
               rowKey="id"
               size="small"

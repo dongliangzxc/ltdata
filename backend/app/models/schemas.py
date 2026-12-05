@@ -1306,6 +1306,7 @@ class MatchResult(Base):
     clean_job_id = Column(Integer, nullable=False)
     raw_data_id  = Column(Integer, nullable=False)
     model_id     = Column(Integer)
+    # model_pending/attrs_pending are manual, non-publishable intermediate states.
     # matched/pending/confirmed/excluded/ignored.  ``ignored`` is scoped to the
     # current clean task and must never be copied to the item_exclusions reuse
     # store (unlike the manual ``excluded`` state).
@@ -1332,6 +1333,16 @@ class MatchResult(Base):
     prev_reviewed_at = Column(DateTime, nullable=True)
     created_at     = Column(DateTime, default=datetime.utcnow)
     updated_at   = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ModelReviewBatch(Base):
+    __tablename__ = "model_review_batches"
+
+    id = Column(String(32), primary_key=True)
+    clean_job_id = Column(Integer, nullable=False, index=True)
+    operator = Column(String(100), nullable=False)
+    snapshot = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
 class MatchResultExtraValue(Base):
@@ -1472,6 +1483,8 @@ class MatchSummary(BaseModel):
     missing_attrs: int = 0
     invalid_model: int = 0
     total_sales_qty: int = 0
+    model_pending: int = 0
+    attrs_pending: int = 0
 
 
 # ─────────────────────────── 发布任务 ───────────────────────────
@@ -1525,6 +1538,9 @@ class ModelOut(BaseModel):
     model_code:    Optional[str]
     category_code: Optional[str]
     category_name: Optional[str] = None   # JOIN 后填充，API 返回用
+    attribute_workflow: bool = False
+    attributes_complete: bool = True
+    missing_required_specs: list[str] = Field(default_factory=list)
     brand_name:    Optional[str]
     model_name:    Optional[str]
     launch_year:   Optional[int]

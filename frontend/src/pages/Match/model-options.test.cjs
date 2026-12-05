@@ -43,6 +43,8 @@ async function main() {
   ])
   assert.deepEqual(prepared.map(option => option.value), [2, 1], '预处理的选项仍按系列/型号自然排序')
   const xdf = prepared.find(option => option.value === 1)
+  const incomplete = buildModelSelectOptions([{ id: 9, brand_code: 'B', model_code: '8+128G', series: 'Tab A', attributes_complete: false }])[0]
+  assert.equal(incomplete.label, '[B] Tab A 8+128G · 属性待补', '缺属性型号仍可选，但应明确显示待补状态')
   assert.equal(xdf.label, '[XDF] K10')
   for (const keyword of ['xdf', '新东方', 'k10', '学习机']) {
     assert.ok(xdf.searchText.includes(keyword), `搜索索引应覆盖 ${keyword}`)

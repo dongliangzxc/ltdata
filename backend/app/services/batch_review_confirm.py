@@ -6,6 +6,7 @@ from sqlalchemy import and_
 
 from app.models.schemas import ItemUrlMapping, MatchResult, MatchResultAttr, ModelRecord, RawDataRecord
 from app.services.url_mapping_importer import import_key
+from app.services.model_review import selection_status
 
 
 logger = logging.getLogger(__name__)
@@ -27,9 +28,10 @@ def _confirm_chunk(db, clean_job_id, entries, model_id):
                 MatchResult.id.in_([entry[1] for entry in entries]))
         .order_by(MatchResult.id).with_for_update().all()
     }
-    model = db.query(ModelRecord.id, ModelRecord.brand_code, ModelRecord.model_code, ModelRecord.category_code).filter(
+    model = db.query(ModelRecord).filter(
         ModelRecord.id == model_id,
     ).first()
+    target_status = selection_status(db, model, clean_job_id) if model else "confirmed"
     raw_ids = {row["raw_data_id"] for row in records.values() if row["raw_data_id"] is not None}
     raw_by_id = {
         row.id: row for row in db.query(
@@ -65,13 +67,13 @@ def _confirm_chunk(db, clean_job_id, entries, model_id):
             continue
 
         update = {"id": match_id, **{f"prev_{name}": row[name] for name in _PREVIOUS_FIELDS},
-                  "model_id": model_id, "match_status": "confirmed", "matched_by": "manual",
+                  "model_id": model_id, "match_status": target_status, "matched_by": "manual",
                   "match_source": "manual", "dispute_reason": None, "review_note": None,
                   "reviewed_at": now, "updated_at": now}
         updates.append(update)
         # Duplicate IDs in a request retain the old first-success/next-stale behavior.
-        row["match_status"] = "confirmed"
-        if raw and raw.item_url and raw.platform and raw.item_id:
+        row["match_status"] = target_status
+        if target_status == "confirmed" and raw and raw.item_url and raw.platform and raw.item_id:
             payload = dict(item_url=raw.item_url, model_id=model_id, brand_code=model.brand_code,
                            category_code=model.category_code, price=raw.price,
                            source="match_confirm", updated_at=now)

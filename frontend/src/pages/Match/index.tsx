@@ -32,6 +32,7 @@ import CreateModelModal from '../../components/CreateModelModal'
 import { buildTransferFilterState, getDefaultTransferFilters, shouldClearTransferTarget } from './utils/transferFilters'
 import type { TransferFilters, TransferSelectOption } from './utils/transferFilters'
 import { formatModelLabel } from '../../utils/modelLabel'
+import { isModelReviewCategory, modelSelectionFeedback, reviewTodoCount } from '../../utils/modelReview'
 import { buildModelSelectOptions, createModelOptionsLoader } from './utils/modelOptions'
 
 const { Text } = Typography
@@ -121,6 +122,8 @@ type MatchSummary = {
   invalid_model?: number
   ignored?: number
   total_sales_qty?: number
+  model_pending?: number
+  attrs_pending?: number
 }
 
 type PendingItem = {
@@ -163,6 +166,7 @@ type ModelOption = {
   brand_name: string | null
   model_name: string | null
   series: string | null
+  attributes_complete?: boolean
 }
 
 const modelOptionFromModel = (model: ModelItem): ModelOption => ({
@@ -172,6 +176,7 @@ const modelOptionFromModel = (model: ModelItem): ModelOption => ({
   brand_name: model.brand_name ?? null,
   model_name: model.model_name ?? null,
   series: model.series ?? null,
+  attributes_complete: model.attributes_complete,
 })
 
 type PublishJob = {
@@ -192,7 +197,7 @@ type MatchProgress = {
   error?: string
 }
 
-type ReviewTabKey = 'text_only' | 'pending' | 'unidentified_brand' | 'disputed' | 'matched' | 'confirmed' | 'invalid_model' | 'excluded' | 'ignored' | 'filtered'
+type ReviewTabKey = 'text_only' | 'pending' | 'unidentified_brand' | 'disputed' | 'matched' | 'confirmed' | 'invalid_model' | 'excluded' | 'ignored' | 'filtered' | 'model_pending' | 'attrs_pending'
 
 type SearchBy = 'item_name' | 'brand_raw' | 'brand_code' | 'shop_name' | 'model_code'
 
@@ -576,14 +581,14 @@ export default function MatchPage() {
 
     const modelLabel = formatModelLabel(model)
     Modal.confirm({
-      title: '选用新创建的型号并完成？',
-      content: `新创建的型号 ${modelLabel} 已入库。是否将该记录选用为当前型号并直接处理完成？`,
-      okText: '选用并完成',
+      title: model.attributes_complete === false ? '选用新型号并稍后补属性？' : '选用新创建的型号并完成？',
+      content: `新创建的型号 ${modelLabel} 已入库。${model.attributes_complete === false ? '属性尚未完整，选用后进入机型待核对。' : '是否将该记录选用为当前型号并直接处理完成？'}`,
+      okText: model.attributes_complete === false ? '保存型号，稍后补属性' : '选用并完成',
       cancelText: '仅选中',
       onOk: async () => {
         try {
-          await confirmMatch(reviewDetail.id, { model_id: model.id })
-          message.success('已选用新创建的型号，处理完成')
+          const result = await confirmMatch(reviewDetail.id, { model_id: model.id })
+          message.success(modelSelectionFeedback(result.data.match_status))
           refreshReviewWorkbench(reviewDetail.id)
         } catch {
           // handled by interceptor
@@ -794,6 +799,8 @@ export default function MatchPage() {
       disputed: summary.disputed ?? 0,
       matched: (summary.matched ?? 0) + (summary.url_matched ?? 0),
       confirmed: summary.confirmed ?? 0,
+      model_pending: summary.model_pending ?? 0,
+      attrs_pending: summary.attrs_pending ?? 0,
       invalid_model: summary.invalid_model ?? 0,
       excluded: summary.excluded ?? 0,
       ignored: summary.ignored ?? 0,
@@ -1434,7 +1441,7 @@ export default function MatchPage() {
 
   const showBatchResult = (data: BatchConfirmResult) => {
     if (data.failed === 0) {
-      message.success(`已确认 ${data.success} 条`)
+      message.success(data.model_pending ? `已保存 ${data.success} 条，其中 ${data.model_pending} 条属性待补` : `已确认 ${data.success} 条`)
       resetBatchSelection()
       return
     }
@@ -1530,16 +1537,22 @@ export default function MatchPage() {
   }
 
   const handleSelectCandidate = async (matchId: number, modelId: number) => {
-    await confirmMatch(matchId, { model_id: modelId })
-    message.success('已选用候选型号，右侧已刷新确认结果')
-    await refreshReviewDetailInPlace(matchId)
+    try {
+      const result = await confirmMatch(matchId, { model_id: modelId })
+      message.success(modelSelectionFeedback(result.data.match_status))
+      await refreshReviewDetailInPlace(matchId)
+      fetchSummary()
+    } catch { /* API interceptor */ }
   }
 
   const handleSelectOtherModel = async (matchId: number, modelId: number) => {
     setSelectedModels(prev => ({ ...prev, [matchId]: modelId }))
-    await confirmMatch(matchId, { model_id: modelId })
-    message.success('已选择其他型号，右侧已刷新确认结果')
-    await refreshReviewDetailInPlace(matchId)
+    try {
+      const result = await confirmMatch(matchId, { model_id: modelId })
+      message.success(modelSelectionFeedback(result.data.match_status))
+      await refreshReviewDetailInPlace(matchId)
+      fetchSummary()
+    } catch { /* API interceptor */ }
   }
 
   const handleRecoverFilteredItem = async (item: FilteredItemOut) => {
@@ -1600,7 +1613,7 @@ export default function MatchPage() {
       const blockedCount = skipped_pending_count + (summary?.text_only ?? 0) + (summary?.disputed ?? 0)
       if (blockedCount > 0) {
         message.warning(
-          `另有 ${skipped_pending_count} 条待确认、${summary?.text_only ?? 0} 条URL映射待确认、${summary?.disputed ?? 0} 条争议未发布`,
+          `另有 ${skipped_pending_count} 条待处理（含机型待核对、待补属性）、${summary?.text_only ?? 0} 条URL映射待确认、${summary?.disputed ?? 0} 条争议未发布`,
           6,
         )
       }
@@ -1708,6 +1721,8 @@ export default function MatchPage() {
     { key: 'matched', label: '已匹配', count: (summaryView?.matched ?? 0) + (summaryView?.url_matched ?? 0), color: '#389e0d' },
     { key: 'invalid_model', label: '型号失效', count: summaryView?.invalid_model ?? 0, color: '#fa541c' },
     { key: 'confirmed', label: '已人工确认', count: summaryView?.confirmed ?? 0, color: '#1677ff' },
+    { key: 'model_pending', label: '机型待核对', count: summaryView?.model_pending ?? 0, color: '#d48806' },
+    { key: 'attrs_pending', label: '待补属性', count: summaryView?.attrs_pending ?? 0, color: '#1677ff' },
     { key: 'excluded', label: '已排除', count: summaryView?.excluded ?? 0, color: '#8c8c8c' },
     { key: 'filtered', label: '干扰项过滤', count: filteredData?.total ?? 0, color: '#fa8c16' },
     { key: 'ignored', label: '已忽略', count: summaryView?.ignored ?? 0, color: '#595959' },
@@ -1717,7 +1732,7 @@ export default function MatchPage() {
   const cleanJobs = jobsData ?? []
   const canRetryMatch = selectedJob?.status === 'failed' || selectedJob?.status === 'error'
   const metadataPendingCount = summaryView
-    ? (summaryView.pending ?? 0) + (summaryView.text_only ?? 0) + (summaryView.disputed ?? 0)
+    ? reviewTodoCount(summaryView)
     : selectedJob?.pending_count ?? 0
   const metadataPublishableCount = summaryView ? readyCount : selectedJob?.publishable_count ?? 0
 
@@ -1978,7 +1993,7 @@ export default function MatchPage() {
             <Space>
               <span>任务复核工作台</span>
               <span style={{ fontSize: 12, color: '#8c8c8c' }}>
-                待处理 {(summaryView?.text_only ?? 0) + (summaryView?.pending ?? 0) + (summaryView?.disputed ?? 0)} 条 · 已匹配/确认 {readyCount} 条 · 已排除 {summaryView?.excluded ?? 0} 条 · 已忽略 {summaryView?.ignored ?? 0} 条 · 干扰过滤 {filteredData?.total ?? 0} 条
+                待处理 {(summaryView?.text_only ?? 0) + (summaryView?.pending ?? 0) + (summaryView?.disputed ?? 0) + (summaryView?.model_pending ?? 0) + (summaryView?.attrs_pending ?? 0)} 条 · 已匹配/确认 {readyCount} 条 · 已排除 {summaryView?.excluded ?? 0} 条 · 已忽略 {summaryView?.ignored ?? 0} 条 · 干扰过滤 {filteredData?.total ?? 0} 条
               </span>
             </Space>
           }
@@ -2534,6 +2549,9 @@ export default function MatchPage() {
                   <Empty description="请选择左侧复核商品" />
                 ) : (
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                    {isModelReviewCategory(reviewDetail.category_code) && <Alert showIcon type={reviewDetail.attributes_complete === false ? 'warning' : 'info'}
+                      message={reviewDetail.attributes_complete === false ? `型号属性待补：${reviewDetail.missing_required_specs?.join('、')}` : '选用属性完整的型号后可直接人工确认'}
+                      action={<Button size="small" onClick={() => navigate(`/model-review?clean_job_id=${selectedJobId}`)}>只补型号 / 补属性</Button>} />}
                     {reviewDetail.item_image ? (
                       <div style={{ width: 300, margin: '0 auto', border: '1px solid #f0f0f0', borderRadius: 8, background: '#fafafa', padding: 8, textAlign: 'center' }}>
                         <HoverZoomImage src={reviewDetail.item_image} />
@@ -2554,7 +2572,7 @@ export default function MatchPage() {
                       <Descriptions.Item label="原品牌">{reviewDetail.brand_raw || '-'}</Descriptions.Item>
                       <Descriptions.Item label="处理状态">
                         <Tag color={reviewDetail.match_status === 'ignored' ? 'default' : 'blue'}>
-                          {reviewDetail.match_status === 'ignored' ? '已忽略' : reviewDetail.match_status || '待处理'}
+                          {reviewDetail.match_status === 'ignored' ? '已忽略' : reviewDetail.match_status === 'model_pending' ? '机型待核对' : reviewDetail.match_status === 'attrs_pending' ? '待补属性' : reviewDetail.match_status || '待处理'}
                         </Tag>
                       </Descriptions.Item>
                       <Descriptions.Item label="店铺">{reviewDetail.shop_name || '-'}</Descriptions.Item>
@@ -2587,7 +2605,7 @@ export default function MatchPage() {
                             value={selectedModels[reviewDetail.id]}
                             onChange={v => {
                               if (v) {
-                                handleSelectOtherModel(reviewDetail.id, v)
+                                setSelectedModels(prev => ({ ...prev, [reviewDetail.id]: v }))
                               } else {
                                 setSelectedModels(prev => {
                                   const next = { ...prev }
@@ -2597,6 +2615,9 @@ export default function MatchPage() {
                               }
                             }}
                           />
+                          {selectedModels[reviewDetail.id] && <Button type="primary" size="small" onClick={() => void handleSelectOtherModel(reviewDetail.id, selectedModels[reviewDetail.id])}>
+                            {modelOptions.find(model => model.id === selectedModels[reviewDetail.id])?.attributes_complete === false ? '保存型号，稍后补属性' : '确认完成'}
+                          </Button>}
                           <Button size="small" icon={<PlusOutlined />} onClick={() => { setCreateModelContext('review'); setCreateModelOpen(true) }}>
                             新建型号
                           </Button>
@@ -2814,7 +2835,7 @@ export default function MatchPage() {
         </Card>
       )}
 
-      {summary && summary.total > 0 && summary.pending === 0 && (summary.text_only ?? 0) === 0 && (
+      {summary && summary.total > 0 && reviewTodoCount(summary) === 0 && (
         <Card>
           <Text type="secondary">暂无待确认条目，可点击「发布到分析库」发布已匹配结果。</Text>
         </Card>
@@ -2960,6 +2981,7 @@ export default function MatchPage() {
       </Modal>
 
       <CreateModelModal
+        allowDeferredSpecs={isModelReviewCategory(createModelContext === 'batch' ? selectedJob?.category_code || selectedJob?.dispatch_category_code : reviewDetail?.category_code)}
         open={createModelOpen}
         onCancel={closeCreateModelModal}
         onCreated={handleCreatedModel}

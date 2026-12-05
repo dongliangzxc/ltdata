@@ -18,6 +18,7 @@ from sqlalchemy import func
 from app.core.auth_deps import get_current_user
 from app.core.permissions import visible_category_codes
 from app.models.database import get_db
+from app.services.model_review import model_spec_states
 from app.models.schemas import (
     BrandRecord, BrandCategory, ModelRecord, ModelSpec, ModelAlias,
     HistoricalMapping, ItemUrlMapping, MatchRule, MatchResult,
@@ -903,11 +904,14 @@ def list_models(
             .order_by(ModelRecord.brand_code, ModelRecord.model_code) \
             .offset((page - 1) * page_size).limit(page_size).all()
 
+    attribute_states = model_spec_states(db, [m for m, _cat in rows])
     result = []
     for m, cat in rows:
         out = ModelOut.model_validate(m)
         out.category_name = cat.name if cat else None
         out.specs = []
+        for key, value in attribute_states[m.id].items():
+            setattr(out, key, value)
         result.append(out)
 
     return PaginatedResponse(total=total, page=page, page_size=page_size, items=result)
@@ -993,6 +997,8 @@ def get_model(
     _ensure_model_category_visible(db, current_user, m.category_code)
     out = ModelOut.model_validate(m)
     out.category_name = cat.name if cat else None
+    for key, value in model_spec_states(db, [m])[m.id].items():
+        setattr(out, key, value)
     return out
 
 
@@ -1080,6 +1086,8 @@ def create_model(
     cat = db.query(Category).filter(Category.code == obj.category_code).first() if obj.category_code else None
     out = ModelOut.model_validate(obj)
     out.category_name = cat.name if cat else None
+    for key, value in model_spec_states(db, [obj])[obj.id].items():
+        setattr(out, key, value)
     return out
 
 

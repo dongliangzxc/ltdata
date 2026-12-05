@@ -1151,6 +1151,9 @@ export type ModelItem = {
   model_code: string | null
   category_code?: string | null
   category_name?: string | null
+  attribute_workflow?: boolean
+  attributes_complete?: boolean
+  missing_required_specs?: string[]
   brand_name?: string | null
   model_name?: string | null
   launch_year?: number | null
@@ -1243,6 +1246,39 @@ export const getMatchProgress = (clean_job_id: number) =>
   api.get(`/match/progress/${clean_job_id}`)
 export const getMatchSummary = (clean_job_id: number, params?: Record<string, unknown>) =>
   api.get(`/match/${clean_job_id}/summary`, { params })
+
+export type ModelReviewStatus = 'pending' | 'text_only' | 'disputed' | 'model_pending' | 'attrs_pending' | 'confirmed'
+export type ModelReviewSelection = { key: number; status: ModelReviewStatus; count?: number }
+export type ModelReviewGroup = ModelReviewSelection & {
+  item_count: number
+  sales_qty: number
+  sample_title: string | null
+  model: Pick<ModelItem, 'id' | 'brand_code' | 'series' | 'model_code' | 'model_name' | 'attributes_complete' | 'missing_required_specs'> | null
+}
+export type ModelReviewItemDetail = {
+  items: { id: number; item_id: string; item_name: string; item_url: string | null; price: number | null; sales_qty: number | null }[]
+  total: number
+  model: ModelReviewGroup['model']
+  version: string | null
+  specs: Record<string, string | null>
+  definitions: Omit<MatchMetadataSpec, 'id'>[]
+}
+const modelReviewPath = (job: number) => `/match/${job}/model-review`
+export const listModelReviewGroups = (job: number, params: Record<string, unknown>) =>
+  api.get<{ items: ModelReviewGroup[]; total: number; counts: Record<string, number>; category_code: string }>(modelReviewPath(job), { params })
+export const getModelReviewItems = (job: number, selection: ModelReviewSelection, page = 1, keyword = '') =>
+  api.get<ModelReviewItemDetail>(`${modelReviewPath(job)}/items`, { params: { ...selection, page, keyword } })
+export const assignModelReview = (job: number, groups: ModelReviewSelection[], model_id: number, keyword = '') =>
+  api.post<{ updated: number; confirmed: number; model_pending: number }>(`${modelReviewPath(job)}/assign`, { groups, model_id, keyword })
+export const exportModelReview = (job: number, groups: ModelReviewSelection[], keyword = '') =>
+  api.post(`${modelReviewPath(job)}/export`, { groups, keyword }, { responseType: 'blob' })
+export const listModelReviewBatches = (job: number) =>
+  api.get<{ id: string; count: number; created_at: string }[]>(`${modelReviewPath(job)}/batches`)
+export const approveModelReview = (job: number, batch_id: string) =>
+  api.post<{ updated: number }>(`${modelReviewPath(job)}/approve`, { batch_id })
+export const saveModelReviewSpecs = (job: number, payload: {
+  groups: ModelReviewSelection[]; model_id: number; version: string; specs: Record<string, string | null>; confirm: boolean; keyword?: string
+}) => api.put<{ updated: number; confirmed: number; version: string }>(`${modelReviewPath(job)}/specs`, payload)
 export const listPendingMatches = (clean_job_id: number, params?: Record<string, unknown>) =>
   api.get(`/match/${clean_job_id}/pending`, { params })
 export const listReviewedMatches = (clean_job_id: number, params?: Record<string, unknown>) =>
@@ -1332,6 +1368,7 @@ export type BatchConfirmFailure = {
 }
 
 export type BatchConfirmResult = {
+  model_pending?: number
   total: number
   matched_total: number
   truncated: boolean
@@ -2054,6 +2091,7 @@ export type SameTitlePreview = {
 }
 
 export type SameTitleBatchResult = {
+  model_pending?: number
   affected_count: number
   url_mapping_count?: number
   attr_result?: { matched_attrs: number; items_processed: number }
@@ -2104,6 +2142,9 @@ export interface MatchResultOut {
 }
 
 export interface MatchReviewDetail extends MatchResultOut {
+  attribute_workflow?: boolean
+  attributes_complete?: boolean
+  missing_required_specs?: string[]
   category_code?: string | null
   metadata_specs?: MatchMetadataSpec[]
   model_specs?: MatchModelSpec[]

@@ -455,6 +455,15 @@ def _export_match_jobs(
         )
     )
 
+    staged_queries = {
+        status: db.query(MatchResult, RawDataRecord, ModelRecord)
+        .join(RawDataRecord, MatchResult.raw_data_id == RawDataRecord.id)
+        .outerjoin(ModelRecord, MatchResult.model_id == ModelRecord.id)
+        .filter(MatchResult.clean_job_id.in_(clean_job_ids), MatchResult.match_status == status,
+                MatchResult.is_disabled == 0)
+        for status in ("model_pending", "attrs_pending")
+    }
+    staged_counts = {status: query.count() for status, query in staged_queries.items()}
     matched_total = matched_query.count()
     pending_total = pending_query.count()
     text_only_total = text_only_query.count()
@@ -464,7 +473,7 @@ def _export_match_jobs(
     filtered_total = filtered_query.count()
     if (matched_total == 0 and pending_total == 0 and text_only_total == 0
             and disputed_total == 0 and excluded_total == 0 and ignored_total == 0
-            and filtered_total == 0):
+            and filtered_total == 0 and not sum(staged_counts.values())):
         return []
 
     export_dir = Path(settings.EXPORT_DIR)
@@ -609,6 +618,16 @@ def _export_match_jobs(
     _write_simple_match_sheet("争议复核", disputed_total, disputed_query)
     _write_simple_match_sheet("已排除", excluded_total, excluded_query)
     _write_simple_match_sheet("已忽略", ignored_total, ignored_query)
+    for status, title in (("model_pending", "机型待核对"), ("attrs_pending", "待补型号属性")):
+        if staged_counts[status]:
+            sheet = workbook.create_sheet(title=_sheet_name(title, used_sheet_names))
+            sheet.append(BASE_CN_NAMES + ["产品系列", "型号ID"])
+            for batch in _iter_keyset(staged_queries[status], MatchResult.id):
+                for mr, rd, model in batch:
+                    row = _base_row(rd, model, cleaned_brand_names.get((mr.clean_job_id, rd.id)),
+                                    _brand_override(mr.clean_job_id, rd.id))
+                    sheet.append([row.get(field) for field in BASE_FIELD_NAMES]
+                                 + [model.series if model else None, mr.model_id])
 
     if filtered_total > 0:
         FILTERED_EXTRA_COLS = ["命中关键词", "命中规则", "命中原因"]

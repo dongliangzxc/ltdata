@@ -12,7 +12,7 @@ export function compareModelOptions(a: ModelLabelSource, b: ModelLabelSource): n
     || collator.compare(a.brand_code?.trim() || '', b.brand_code?.trim() || '')
 }
 
-type SearchableModel = ModelLabelSource & { id: number; brand_name?: string | null }
+type SearchableModel = ModelLabelSource & { id: number; brand_name?: string | null; attributes_complete?: boolean }
 
 const GENERIC_BRAND_CODES = new Set([
   '无品牌', '其他品牌', '其他', '未知品牌', '未知', '未识别品牌', 'UNKNOWN', 'OTHER',
@@ -29,7 +29,7 @@ function displayLabel(model: SearchableModel): string {
 
 export function buildModelSelectOptions(models: SearchableModel[]) {
   return [...models].sort(compareModelOptions).map(model => {
-    const label = displayLabel(model)
+    const label = displayLabel(model) + (model.attributes_complete === false ? ' · 属性待补' : '')
     return {
       value: model.id,
       label,

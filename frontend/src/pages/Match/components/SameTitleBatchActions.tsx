@@ -113,7 +113,7 @@ export default function SameTitleBatchActions({ detail, selectedModelId, reason,
           model_id: modelId,
           include_statuses: includeStatuses,
         }).then(r => r.data)
-        message.success(`已批量确认 ${result.affected_count} 条`)
+        message.success(`已保存 ${result.affected_count} 条${result.model_pending ? `，其中 ${result.model_pending} 条属性待补` : '，已人工确认'}`)
         refresh()
         onDone()
       },

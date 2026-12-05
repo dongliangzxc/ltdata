@@ -14,6 +14,7 @@ from app.models.schemas import Country, User
 from app.api import upload, rawdata, clean, export, metadata, models_api, match_api, publish_api, auth, workbench_api, analytics_api, url_mapping_api
 from app.api import rules_api, historical_api, categories_api, correction_rules_api, users_api, stats_api
 from app.api import white_label_api
+from app.api import model_review_api
 from app.api.dispatch_api import router as dispatch_router
 from app.api.upload_templates_api import router as upload_templates_router
 from app.api.brands_api import router as brands_router
@@ -124,6 +125,7 @@ app.include_router(export.router)
 app.include_router(metadata.router)
 app.include_router(models_api.router)
 app.include_router(match_api.router)
+app.include_router(model_review_api.router)
 app.include_router(publish_api.router)
 app.include_router(workbench_api.router)
 app.include_router(analytics_api.router)

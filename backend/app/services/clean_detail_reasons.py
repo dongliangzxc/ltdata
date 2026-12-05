@@ -31,6 +31,10 @@ def match_detail_reason(result: MatchResult | None, model: ModelRecord | None) -
         reason += f"；忽略备注：{result.review_note}" if result.review_note else "；具体忽略原因未记录"
     elif status == "disputed":
         reason = f"存在争议，等待复核；争议原因：{result.dispute_reason or result.review_note or '未记录'}"
+    elif status == "model_pending":
+        reason = "已人工保存型号，属性未完整，等待导出核对型号对应关系"
+    elif status == "attrs_pending":
+        reason = "型号对应关系已核对通过，等待补齐型号公共属性并确认"
     elif status == "pending":
         reason = ("尚未识别品牌，未匹配到可用型号，等待人工处理"
                   if result.brand_identified == 0 else "尚未匹配到可用型号，等待人工确认")

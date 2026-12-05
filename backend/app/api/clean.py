@@ -25,6 +25,7 @@ from app.services.clean_task_queue import (
     BUSY_CLEAN_STATUSES, clean_heavy_slot, enqueue_clean_job, ensure_clean_job_idle,
 )
 from app.services.clean_accounting import clean_accounting
+from app.services.model_review import STAGED_STATUSES
 from app.services.clean_detail_reasons import match_detail_reason, filter_detail_reason, duplicate_detail_reason
 from app.services.clean_task_completion import missing_match_raw_ids
 from app.models.analytics_db import AnalyticsSession
@@ -313,7 +314,7 @@ def _clean_job_to_dict(
     category_names: dict[str, str] | None = None,
 ) -> dict:
     counts = match_counts if match_counts is not None else _match_status_counts(db, job.id)
-    pending_count = counts.get("pending", 0) + counts.get("text_only", 0)
+    pending_count = counts.get("pending", 0) + counts.get("text_only", 0) + sum(counts.get(s, 0) for s in STAGED_STATUSES)
     disputed_count = counts.get("disputed", 0)
     confirmed_count = counts.get("confirmed", 0)
     ignored_count = counts.get("ignored", 0)
@@ -544,7 +545,7 @@ def _manual_review_snapshot(db: Session, clean_job_id: int) -> dict[int, dict]:
             MatchResult.clean_job_id == clean_job_id,
             MatchResult.raw_data_id.isnot(None),
             MatchResult.matched_by == "manual",
-            MatchResult.match_status.in_(["confirmed", "excluded", "ignored"]),
+            MatchResult.match_status.in_(["confirmed", "excluded", "ignored", *STAGED_STATUSES]),
         )
         .all()
     )
@@ -603,7 +604,7 @@ def _restore_manual_reviews(db: Session, clean_job_id: int, snapshot: dict[int, 
         )
         .all()
     )
-    model_ids = {saved["model_id"] for saved in snapshot.values() if saved["match_status"] == "confirmed" and saved.get("model_id")}
+    model_ids = {saved["model_id"] for saved in snapshot.values() if saved["match_status"] in ("confirmed", *STAGED_STATUSES) and saved.get("model_id")}
     models = {model.id: model for model in db.query(ModelRecord).filter(ModelRecord.id.in_(model_ids)).all()} if model_ids else {}
     restored_confirmed_count = 0
     restored_review_count = 0
@@ -611,16 +612,17 @@ def _restore_manual_reviews(db: Session, clean_job_id: int, snapshot: dict[int, 
     now = datetime.utcnow()
     for mr, raw in rows:
         saved = snapshot[mr.raw_data_id]
-        if saved["match_status"] == "confirmed":
+        if saved["match_status"] in ("confirmed", *STAGED_STATUSES):
             model = models.get(saved["model_id"])
             if not model:
                 continue
             mr.model_id = saved["model_id"]
-            mr.match_status = "confirmed"
+            mr.match_status = saved["match_status"]
             mr.dispute_reason = None
-            _upsert_url_mapping_from_match(db, raw, model)
-            restored_confirmed_count += 1
-            restored_confirmed_ids.append(mr.id)
+            if mr.match_status == "confirmed":
+                _upsert_url_mapping_from_match(db, raw, model)
+                restored_confirmed_count += 1
+                restored_confirmed_ids.append(mr.id)
         elif saved["match_status"] == "excluded":
             mr.model_id = None
             mr.match_status = "excluded"
@@ -1411,7 +1413,7 @@ def supplement_clean_task(
             "match_status": "queued" if settings.CLEAN_BACKGROUND_ENABLED else "done",
             "status": job.status,
             "matched_count": counts.get("matched", 0) + counts.get("url_matched", 0) + counts.get("confirmed", 0),
-            "pending_count": counts.get("pending", 0) + counts.get("text_only", 0) + counts.get("disputed", 0),
+            "pending_count": counts.get("pending", 0) + counts.get("text_only", 0) + counts.get("disputed", 0) + sum(counts.get(s, 0) for s in STAGED_STATUSES),
             "row_in": job.row_in,
             "row_out": job.row_out,
             "row_filtered": job.row_filtered,
@@ -1478,7 +1480,7 @@ def rerun_clean_task_with_current_rules(
             "matched_count": counts.get("matched", 0) + counts.get("url_matched", 0) + counts.get("confirmed", 0),
             "restored_confirmed_count": restored_confirmed_count,
             "restored_review_count": restored_review_count,
-            "pending_count": counts.get("pending", 0) + counts.get("text_only", 0) + counts.get("disputed", 0),
+            "pending_count": counts.get("pending", 0) + counts.get("text_only", 0) + counts.get("disputed", 0) + sum(counts.get(s, 0) for s in STAGED_STATUSES),
         }
 
 

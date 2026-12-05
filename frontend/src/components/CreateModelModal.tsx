@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert, Button, Col, Divider, Form, Input, InputNumber,
-  Modal, Row, Select, Typography,
+  Modal, Row, Select, Typography, Checkbox,
 } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { useRequest } from 'ahooks'
@@ -55,6 +55,7 @@ type CreateModelModalProps = {
   productName?: string | null
   productBrand?: string | null
   productUrl?: string | null
+  allowDeferredSpecs?: boolean
 }
 
 const trimOrNull = (value?: string | null) => {
@@ -75,12 +76,15 @@ export default function CreateModelModal({
   productName,
   productBrand,
   productUrl,
+  allowDeferredSpecs = false,
 }: CreateModelModalProps) {
   const [form] = Form.useForm<CreateModelFormValues>()
   const [brands, setBrands] = useState<BrandItem[]>([])
   const [brandsLoading, setBrandsLoading] = useState(false)
   const brandSearchSeqRef = useRef(0)
   const [saving, setSaving] = useState(false)
+  const [fillSpecsNow, setFillSpecsNow] = useState(false)
+  const deferSpecs = allowDeferredSpecs && !fillSpecsNow
   const [brandModalOpen, setBrandModalOpen] = useState(false)
   const hasProductPreview = Boolean(productImage)
 
@@ -132,6 +136,7 @@ export default function CreateModelModal({
   useEffect(() => {
     if (!open) return
     form.resetFields()
+    setFillSpecsNow(false)
     form.setFieldsValue({ status: 'active', spec_values: {}, extra_values: {} })
     void loadBrands()
     return () => { brandSearchSeqRef.current += 1 }
@@ -152,7 +157,7 @@ export default function CreateModelModal({
     const values = await form.validateFields()
     setSaving(true)
     try {
-      const specs: ModelSpecPayload[] = Object.entries(values.spec_values ?? {})
+      const specs: ModelSpecPayload[] = Object.entries(deferSpecs ? {} : values.spec_values ?? {})
         .map(([specName, specValue]) => ({ spec_name: specName, spec_value: trimOrNull(specValue) }))
         .filter(spec => spec.spec_value)
 
@@ -189,7 +194,7 @@ export default function CreateModelModal({
         onOk={handleOk}
         confirmLoading={saving}
         onCancel={() => { form.resetFields(); onCancel() }}
-        okText="创建"
+        okText={deferSpecs ? '仅保存型号' : '创建'}
         cancelText="取消"
         width={hasProductPreview ? 960 : 720}
         style={hasProductPreview ? { top: 24 } : undefined}
@@ -301,6 +306,11 @@ export default function CreateModelModal({
           )}
 
           <Divider orientation="left" plain style={{ fontSize: 13, color: '#666' }}>品类属性 / 品类字段要求</Divider>
+          {allowDeferredSpecs && <div style={{ marginBottom: 12 }}>
+            <Checkbox checked={fillSpecsNow} onChange={event => setFillSpecsNow(event.target.checked)}>现在同时填写型号属性</Checkbox>
+            {deferSpecs && <div><Text type="secondary">可以先只保存型号基础信息，导出核对后再补属性。</Text></div>}
+          </div>}
+          {!deferSpecs && <>
           {metadataSpecs.length === 0 ? (
             <Text type="secondary">选择品类后可填写规格属性；当前没有可用字段定义。</Text>
           ) : (
@@ -344,6 +354,7 @@ export default function CreateModelModal({
             </>
           )}
 
+          </>}
           <Divider orientation="left" plain style={{ fontSize: 13, color: '#666' }}>上市信息</Divider>
           <Row gutter={12}>
             <Col span={6}><Form.Item label="上市年" name="launch_year"><InputNumber style={{ width: '100%' }} min={2000} max={2099} /></Form.Item></Col>

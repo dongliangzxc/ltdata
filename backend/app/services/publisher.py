@@ -132,7 +132,7 @@ def run_publish(luotu_db: Session, analytics_db: Session, clean_job_id: int) -> 
     # 统计本次被跳过的 pending 条目数
     pending_count_sql = text(
         "SELECT COUNT(*) FROM match_results "
-        "WHERE clean_job_id = :clean_job_id AND match_status = 'pending'"
+        "WHERE clean_job_id = :clean_job_id AND match_status IN ('pending', 'model_pending', 'attrs_pending')"
     )
     skipped_pending_count: int = luotu_db.execute(
         pending_count_sql, {"clean_job_id": clean_job_id}

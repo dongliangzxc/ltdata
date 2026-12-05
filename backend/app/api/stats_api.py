@@ -41,8 +41,8 @@ logger = logging.getLogger(__name__)
 
 # 与清洗任务列表口径一致（app/api/clean.py _serialize_job / 前端 Clean 页）
 PUBLISHABLE_STATUSES = ("url_matched", "matched", "confirmed")
-ACTIONABLE_STATUSES = ("pending", "text_only", "disputed")
-TASK_PENDING_STATUSES = ("pending", "text_only")
+ACTIONABLE_STATUSES = ("pending", "text_only", "disputed", "model_pending", "attrs_pending")
+TASK_PENDING_STATUSES = ("pending", "text_only", "model_pending", "attrs_pending")
 REVIEW_STATUSES = ("done", "reviewing")
 PROCESSING_STATUSES = ("created", "cleaning", "matching", "processing")
 FAILED_STATUSES = ("failed", "error")

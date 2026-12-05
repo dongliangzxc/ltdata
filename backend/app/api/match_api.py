@@ -51,6 +51,7 @@ from app.services.custom_fields import (
     set_manual_value,
 )
 from app.services.price_auditor import audit_price
+from app.services.model_review import selection_status, model_spec_states, STAGED_STATUSES
 from app.utils.text_utils import title_key
 from app.utils.time_utils import format_beijing_datetime
 
@@ -233,25 +234,27 @@ def _clean_job_category_code(db: Session, clean_job_id: int | None) -> str | Non
     return job.category_code or job.dispatch_category_code
 
 
-def confirm_single_review(db: Session, mr: MatchResult, model: ModelRecord) -> None:
+def confirm_single_review(db: Session, mr: MatchResult, model: ModelRecord) -> bool:
     """将一条 MatchResult 确认为指定型号；不做 commit，由调用方负责。"""
     mr.model_id = model.id
-    mr.match_status = "confirmed"
+    mr.match_status = selection_status(db, model, mr.clean_job_id)
     mr.matched_by = "manual"
     mr.match_source = "manual"
     mr.dispute_reason = None
     mr.review_note = None
     mr.reviewed_at = datetime.utcnow()
 
+    mapping_changed = False
     if mr.raw_data_id:
         rd_for_url = db.query(RawDataRecord).filter(RawDataRecord.id == mr.raw_data_id).first()
-        if rd_for_url:
-            _upsert_url_mapping_for_raw(db, rd_for_url, model, source="match_confirm")
+        if rd_for_url and mr.match_status == "confirmed":
+            mapping_changed = _upsert_url_mapping_for_raw(db, rd_for_url, model, source="match_confirm")
 
     db.query(MatchResultAttr).filter(MatchResultAttr.match_result_id == mr.id).delete()
+    return mapping_changed
 
 
-MANUAL_TERMINAL_STATUSES = {"confirmed", "excluded", "ignored", "disputed"}
+MANUAL_TERMINAL_STATUSES = {"confirmed", "excluded", "ignored", "disputed", *STAGED_STATUSES}
 
 
 def _snapshot_prev_state(mr: MatchResult) -> None:
@@ -304,6 +307,9 @@ def _is_revertible(mr: MatchResult) -> bool:
 
 
 def _run_post_confirm_hooks(db: Session, match_result_ids: list[int]) -> dict:
+    db.flush()
+    match_result_ids = [row.id for row in db.query(MatchResult.id).filter(
+        MatchResult.id.in_(match_result_ids), MatchResult.match_status == "confirmed")]
     if not match_result_ids:
         return {"matched_attrs": 0, "items_processed": 0}
     from app.services.attribute_matcher import run_attribute_matching
@@ -503,6 +509,8 @@ def get_match_summary(
             func.sum(case((MatchResult.match_status == "text_only", 1), else_=0)).label("text_only"),
             func.sum(case((MatchResult.match_status == "pending", 1), else_=0)).label("pending"),
             func.sum(case((MatchResult.match_status == "confirmed", 1), else_=0)).label("confirmed"),
+            func.sum(case((MatchResult.match_status == "model_pending", 1), else_=0)).label("model_pending"),
+            func.sum(case((MatchResult.match_status == "attrs_pending", 1), else_=0)).label("attrs_pending"),
             func.sum(case((MatchResult.match_status == "excluded", 1), else_=0)).label("excluded"),
             func.sum(case((MatchResult.match_status == "ignored", 1), else_=0)).label("ignored"),
             func.sum(case((MatchResult.match_status == "disputed", 1), else_=0)).label("disputed"),
@@ -565,6 +573,8 @@ def get_match_summary(
         text_only=count_value("text_only"),
         pending=count_value("pending"),
         confirmed=count_value("confirmed"),
+        model_pending=count_value("model_pending"),
+        attrs_pending=count_value("attrs_pending"),
         excluded=count_value("excluded"),
         ignored=count_value("ignored"),
         disputed=count_value("disputed"),
@@ -726,7 +736,7 @@ def list_pending(
     current_user: User = Depends(get_current_user),
 ):
     """分页查询复核队列条目。"""
-    allowed_statuses = {"pending", "text_only", "disputed", "matched", "url_matched", "confirmed", "excluded", "ignored", "invalid_model"}
+    allowed_statuses = {"pending", "text_only", "disputed", "matched", "url_matched", "confirmed", "excluded", "ignored", "invalid_model", *STAGED_STATUSES}
     if status not in allowed_statuses:
         status = "pending"
 
@@ -906,7 +916,9 @@ def preview_same_title_matches(match_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/items/{match_id}/same-title-confirm")
-def confirm_same_title_matches(match_id: int, payload: dict, db: Session = Depends(get_db)):
+def confirm_same_title_matches(match_id: int, payload: dict, db: Session = Depends(get_db),
+                               current_user: User = Depends(get_current_user)):
+    _get_visible_match_result_or_404(db, current_user, match_id)
     model_id = payload.get("model_id")
     if model_id is None:
         raise HTTPException(status_code=400, detail="model_id 不能为空")
@@ -923,15 +935,10 @@ def confirm_same_title_matches(match_id: int, payload: dict, db: Session = Depen
     for mr, rd, _old_model in rows:
         if mr.match_status not in include_statuses:
             continue
-        mr.model_id = model.id
-        mr.match_status = "confirmed"
-        mr.matched_by = "manual"
-        mr.match_source = "manual"
-        mr.dispute_reason = None
-        mr.review_note = None
-        mr.reviewed_at = now
+        _snapshot_prev_state(mr)
+        mapping_changed = confirm_single_review(db, mr, model)
         affected_ids.append(mr.id)
-        if _upsert_url_mapping_for_raw(db, rd, model):
+        if mapping_changed:
             url_mapping_count += 1
 
     attr_result = _run_post_confirm_hooks(db, affected_ids)
@@ -939,6 +946,7 @@ def confirm_same_title_matches(match_id: int, payload: dict, db: Session = Depen
     db.commit()
     return {
         "affected_count": len(affected_ids),
+        "model_pending": sum(mr.match_status == "model_pending" for mr, _, _ in rows),
         "url_mapping_count": url_mapping_count,
         "attr_result": attr_result,
     }
@@ -1076,6 +1084,7 @@ def get_match_review_detail(match_id: int, db: Session = Depends(get_db)):
         "category_name": cat.name if cat else None,
         "metadata_specs": metadata_specs,
         "model_specs": model_specs,
+        **(model_spec_states(db, [model])[model.id] if model else {}),
         "match_attrs": match_attrs,
         "custom_fields": custom_fields,
         "match_status": mr.match_status,
@@ -1419,7 +1428,7 @@ _INVALID_MODEL_CODES = {None, "", "-", "--"}
 # Ignoring is deliberately separate from ``excluded``.  It is a one-task
 # action and therefore never writes item_exclusions or changes another task.
 _BATCH_IGNORE_ALLOWED_STATUSES = {
-    "pending", "text_only", "disputed", "matched", "url_matched", "confirmed",
+    "pending", "text_only", "disputed", "matched", "url_matched", "confirmed", *STAGED_STATUSES,
 }
 _BATCH_IGNORE_MAX_IDS = 500
 
@@ -1516,22 +1525,25 @@ def _run_batch_confirm(
     ok_ids, failures = confirm_review_batches(
         db, clean_job_id, [mr.id for mr in targets], selected_model.id,
     )
+    confirmed_ids = [row.id for row in db.query(MatchResult.id).filter(
+        MatchResult.id.in_(ok_ids), MatchResult.match_status == "confirmed")]
 
     if ok_ids:
         try:
             from app.services.attribute_matcher import run_attribute_matching
-            run_attribute_matching(db, ok_ids)
+            run_attribute_matching(db, confirmed_ids)
         except Exception:
             logger.exception("post-batch attribute matching failed for ids=%s", ok_ids)
             db.rollback()
         try:
-            audit_price(db, ok_ids)
+            audit_price(db, confirmed_ids)
         except Exception:
             logger.exception("post-batch price audit failed for ids=%s", ok_ids)
             db.rollback()
 
     return {
         "success": len(ok_ids),
+        "model_pending": len(ok_ids) - len(confirmed_ids),
         "failed": len(failures),
         "failures": failures,
     }

@@ -1,5 +1,6 @@
 """Analytics dashboard query helpers."""
 from __future__ import annotations
+from app.services.brand_display import first_brand_text
 from app.services.data_period import filter_period
 
 import uuid
@@ -327,7 +328,7 @@ def get_analytics_summary(
         summary_rows.append(
             {
                 "dimension_key": row.dimension_key,
-                "dimension_name": row.dimension_name or row.dimension_key,
+                "dimension_name": first_brand_text(row.dimension_name, row.dimension_key),
                 "group_by": group_by,
                 "sales_qty": row_sales_qty,
                 "corrected_sales_qty": int(row.corrected_sales_qty or 0),
@@ -359,7 +360,7 @@ def get_analytics_detail_rows(db: Session, **filters: Any) -> list[dict[str, Any
             "shop_name": row.shop_name,
             "category_name": row.category_name,
             "brand_code": row.brand_code,
-            "brand_name": row.brand_name or row.brand_code,
+            "brand_name": first_brand_text(row.brand_name, row.brand_code),
             "model_code": row.model_code,
             "model_name": row.model_name or row.model_code,
             "sales_qty": row.sales_qty or 0,

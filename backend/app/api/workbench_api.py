@@ -17,6 +17,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import distinct
 from sqlalchemy.orm import Session
 
+from app.services.brand_display import first_brand_text
 from app.core.auth_deps import get_current_user
 from app.core.permissions import visible_category_codes
 from app.models.analytics_db import get_analytics_db, AnalyticsSession, PublishedItem, PublishedItemSpec
@@ -371,7 +372,7 @@ def _run_wb_export_thread(job_id: int, params: dict):
                     r.platform,
                     r.item_name,
                     r.brand_code,
-                    r.brand_name or r.brand_code,
+                    first_brand_text(r.brand_name, r.brand_code),
                     r.model_code,
                     series_index.get(r.match_result_id) or "",
                     r.model_name or r.model_code,
@@ -550,7 +551,7 @@ def query_data(
             "item_url": r.item_url,
             "brand_raw": raw_data.brand_raw if raw_data else None,
             "brand_code": r.brand_code,
-            "brand_name": r.brand_name,
+            "brand_name": first_brand_text(r.brand_name, r.brand_code),
             "model_code": r.model_code,
             "model_name": r.model_name,
             "series": series_index.get(r.match_result_id),

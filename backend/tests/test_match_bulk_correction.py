@@ -165,6 +165,61 @@ def test_export_reviewed_matches_includes_category(client):
     assert row["商品ID"] == "item-1"
 
 
+@pytest.mark.parametrize("brand_name,expected", [
+    (None, "明基"), ("", "明基"), (" \t", "明基"), ("明基（BenQ）", "明基（BenQ）"),
+])
+@pytest.mark.parametrize("category", ["projector", "headphone"])
+@pytest.mark.parametrize("status,tab", [
+    ("matched", "pending_review"), ("url_matched", "pending_review"), ("confirmed", "confirmed"),
+])
+def test_reviewed_export_brand_falls_back_to_model_brand_code(client, brand_name, expected, category, status, tab):
+    """存量型号可只有品牌码；三个匹配状态和各品类下载均不能漏掉已知品牌。"""
+    import io
+    from openpyxl import load_workbook
+
+    job_id, match_id = _seed(client)
+    with client.Session() as db:
+        model = db.query(ModelRecord).one()
+        model.category_code = category
+        model.brand_code = "明基"
+        model.brand_name = brand_name
+        match = db.get(MatchResult, match_id)
+        match.match_status = status
+        match.match_source = "manual" if status == "confirmed" else "s0"
+        db.commit()
+
+    res = client.get("/api/match/reviewed/export", params={
+        "clean_job_id": job_id, "category_code": category, "tab": tab,
+    })
+    assert res.status_code == 200, res.text
+    rows = list(load_workbook(io.BytesIO(res.content))["匹配结果"].values)
+    assert len(rows) == 2
+    row = dict(zip(rows[0], rows[1]))
+    assert row["入库品牌"] == expected
+    assert row["匹配型号"] == "SB900"
+    assert row["调整后价格"] == 110
+    with client.Session() as db:
+        assert db.query(ModelRecord).one().brand_name == brand_name
+
+
+def test_reviewed_export_without_model_does_not_guess_brand_from_raw(client):
+    import io
+    from openpyxl import load_workbook
+
+    job_id, match_id = _seed(client)
+    with client.Session() as db:
+        db.get(MatchResult, match_id).model_id = None
+        db.query(RawDataRecord).one().brand_raw = "未核实原品牌"
+        db.commit()
+    res = client.get("/api/match/reviewed/export", params={"clean_job_id": job_id})
+    assert res.status_code == 200, res.text
+    rows = list(load_workbook(io.BytesIO(res.content))["匹配结果"].values)
+    row = dict(zip(rows[0], rows[1]))
+    assert row["原品牌"] == "未核实原品牌"
+    assert row["入库品牌"] is None
+    assert row["匹配型号"] is None
+
+
 def test_bulk_update_by_url_recalculates_coefficients(client):
     job_id, match_id = _seed(client)
     content = _xlsx_bytes([

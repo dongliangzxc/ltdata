@@ -6,6 +6,7 @@ from sqlalchemy import func, tuple_
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from app.services.brand_display import first_brand_text
 from app.models.schemas import BrandCategory, BrandRecord, ItemUrlMapping, ModelRecord
 
 
@@ -132,7 +133,7 @@ class ImportModelLookup:
             brand_code=model.brand_code, model_code=model.model_code,
             model_name=model.model_code, category_code=self.category_code,
             series=model.series, status="active",
-            brand_name=brand_names.get(import_key(db, model.brand_code)[0], model.brand_code),
+            brand_name=first_brand_text(brand_names.get(import_key(db, model.brand_code)[0]), model.brand_code),
         ) for model in planned], ["brand_code", "category_code", "series", "model_code"])
         # Reload generated IDs in bounded queries, rather than one flush/SELECT
         # per new model. All writes still belong to the caller's transaction.

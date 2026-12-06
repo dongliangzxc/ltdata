@@ -1,3 +1,4 @@
+import { brandDisplay } from '../../utils/brandDisplay'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Card, Checkbox, Col, Form, Input, Modal, Row, Select, Segmented, Space, Statistic, Table, Typography, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
@@ -330,7 +331,7 @@ export default function DashboardPage() {
                   optionFilterProp="label"
                   placeholder="全部品牌"
                   options={filterOptions.brands.map(brand => ({
-                    label: brand.brand_name ? `${brand.brand_code} / ${brand.brand_name}` : brand.brand_code,
+                    label: brand.brand_name?.trim() ? `${brand.brand_code} / ${brandDisplay(brand.brand_name, brand.brand_code)}` : brandDisplay(null, brand.brand_code),
                     value: brand.brand_code,
                   }))}
                 />

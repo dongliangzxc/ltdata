@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text, tuple_
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from app.services.brand_display import first_brand_text
 from app.models.analytics_db import AnalyticsBase, analytics_engine, PublishedItem, PublishedItemSpec
 from app.models.schemas import ModelSpec, MatchResultAttr
 from app.services.correction_engine import apply_correction_rules
@@ -107,7 +108,7 @@ def _build_published_item_params(r, clean_job_id: int, published_at: datetime) -
         "sales_amount":            r["sales_amount"],
         "price":                   r["price"],
         "brand_code":              r["brand_code"],
-        "brand_name":              r["brand_name"],
+        "brand_name":              first_brand_text(r["brand_name"], r["brand_code"]),
         "model_code":              r["model_code"],
         "model_name":              r["model_name"],
         "category_name":           r["category_name"],

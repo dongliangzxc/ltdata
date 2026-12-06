@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import Response
 from openpyxl import Workbook
 from sqlalchemy.orm import Session
+from app.services.brand_display import first_brand_text
 from app.core.auth_deps import get_current_user
 from app.core.permissions import visible_category_codes
 from app.core.config import settings
@@ -3094,7 +3095,8 @@ def _reviewed_export_row(mr, rd, model, cleaned, job, cat_map) -> dict:
         "item_url": rd.item_url if rd else None,
         "item_name": rd.item_name if rd else None,
         "brand_raw": rd.brand_raw if rd else None,
-        "brand_name": model.brand_name if model else None,
+        # 存量/自动建号可能只保存品牌码，和页面显示及常规导出的兜底口径一致。
+        "brand_name": first_brand_text(model.brand_name, model.brand_code) if model else None,
         "model_code": model.model_code if model else None,
         "series": model.series if model else None,
         "price_flag_label": _REVIEWED_PRICE_FLAG_LABELS.get(mr.price_flag or "", "无预警"),

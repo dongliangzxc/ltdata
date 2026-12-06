@@ -1,3 +1,4 @@
+import { brandDisplay } from '../../utils/brandDisplay'
 import { useMemo, useState } from 'react'
 import {
   Card, Table, Button, Input, Space, Popconfirm, Modal, Form,
@@ -290,7 +291,7 @@ export default function ModelsPage() {
 
   const columns = [
     { title: '品类', dataIndex: 'category_name', width: 110, render: (v: string | null) => v || '-' },
-    { title: '品牌', dataIndex: 'brand_name', width: 120, render: (v: string | null) => v || '-' },
+    { title: '品牌', dataIndex: 'brand_name', width: 120, render: (v: string | null, record: ModelItem) => brandDisplay(v, record.brand_code) },
     { title: '型号码', dataIndex: 'model_code', width: 130, render: (v: string | null) => v || <Tag color="warning">待补</Tag> },
     { title: '型号别名', dataIndex: 'model_name', ellipsis: true, render: (v: string | null) => v || '-' },
     ...visibleExtraFields.map(f => ({

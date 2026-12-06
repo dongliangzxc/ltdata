@@ -16,6 +16,7 @@ from openpyxl import Workbook
 from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
+from app.services.brand_display import first_brand_text
 from app.models.schemas import (
     MatchResult, RawDataRecord, ModelRecord,
     ModelSpec, MetadataSpec,
@@ -145,13 +146,13 @@ def _base_row(
             row[field] = model.model_code if model else ""
         elif field == "brand_name":
             if brand_name_override is not None:
-                row[field] = brand_name_override
+                row[field] = first_brand_text(brand_name_override) or ""
             elif model:
                 # 型号品牌名称可能为空（如自动建号只写了品牌码），回退品牌码，
                 # 再退回清洗品牌，避免已匹配数据「入库品牌」为空。
-                row[field] = model.brand_name or model.brand_code or brand_name_fallback or ""
+                row[field] = first_brand_text(model.brand_name, model.brand_code, brand_name_fallback) or ""
             else:
-                row[field] = brand_name_fallback or ""
+                row[field] = first_brand_text(brand_name_fallback) or ""
         elif field == "model_name":
             # 型号名称可能为空（如 URL 映射导入自动建号、历史数据未补别名），
             # 此时回退到型号码，避免已匹配数据导出时「型号」整列为空。
@@ -252,7 +253,7 @@ def _cleaned_brand_info(
         if not cd_std:
             continue
         key = (job_id, raw_id)
-        fallback[key] = brand_names.get(cd_std) or cd_std
+        fallback[key] = first_brand_text(brand_names.get(cd_std), cd_std)
         auto = rd_std
         if rd_raw:
             hit = alias_map.get(rd_raw.upper())
@@ -517,7 +518,7 @@ def _export_match_jobs(
         code = manual_brands.get((job_id, raw_id))
         if not code:
             return None
-        return brand_names.get(code) or code
+        return first_brand_text(brand_names.get(code), code)
 
     for matched_rows in _iter_keyset(matched_query, MatchResult.id):
         spec_map = _spec_map_for_models(db, list({mr.model_id for mr, _, _, _ in matched_rows}))

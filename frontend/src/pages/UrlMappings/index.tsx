@@ -1,3 +1,4 @@
+import { brandDisplay } from '../../utils/brandDisplay'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Card, Table, Button, Input, Select, Space, Typography,
@@ -370,7 +371,7 @@ export default function UrlMappingsPage() {
     },
     {
       title: '品牌', width: 120,
-      render: (_: unknown, record: UrlMapping) => record.brand_name || record.brand_code || '-'
+      render: (_: unknown, record: UrlMapping) => brandDisplay(record.brand_name, record.brand_code)
     },
     {
       title: '商品ID / 链接', width: 180,

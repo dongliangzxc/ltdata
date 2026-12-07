@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Drawer, Empty, Form, Input, Modal, Select, Space, Switch, Table, Tabs, Tag, Typography, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useRequest } from 'ahooks'
+import SpecValueInput from './SpecValueInput'
 import CreateModelModal from '../../components/CreateModelModal'
 import {
   approveModelReview, assignModelReview, exportModelReview, getModelReviewItems,
@@ -216,13 +217,12 @@ export default function ModelReviewPanel({ job, initialStatus = 'all', onChanged
       extra={editing?.status === 'attrs_pending' && <Space><Button loading={busy} disabled={!detail} onClick={() => void saveSpecs(false)}>暂存属性</Button><Button type="primary" loading={busy} disabled={!detail} onClick={() => void saveSpecs(true)}>保存并确认本组</Button></Space>}>
       {detailLoading ? <Text>正在加载型号属性…</Text> : !detail ? <Empty description="未能加载详情，请关闭后重试" /> : <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <Alert type="info" message={editing?.status === 'attrs_pending'
-          ? `修改的是型号公共属性；本任务本组已核对商品共 ${detail.total} 条。其他任务可读取属性，但不会自动人工确认。`
+          ? `修改的是型号公共属性；本任务本组已核对商品共 ${detail.total} 条。其他任务可读取属性，但不会自动人工确认。文本和数值输入可搜索已有取值，也可手填；选择提示后仍需保存。`
           : editing?.status === 'model_pending' ? '请先导出核对型号；核对通过后，属性完整的直接人工确认，缺属性的继续补属性。' : '当前为只读属性。'} />
         {detail.definitions.length === 0 ? <Empty description="当前品类未配置属性字段" /> : <Form form={specForm} layout="vertical" disabled={editing?.status !== 'attrs_pending'}>
           {detail.definitions.map(def => <Form.Item key={def.spec_name} name={def.spec_name} label={`${def.spec_name}${def.required ? '（必填）' : '（选填）'}`}>
-            {['枚举型', 'enum'].includes(def.spec_type) && def.spec_values && def.single_select ? <Select allowClear
-              options={def.spec_values.split(/[,，;；\n]/).map(s => s.trim()).filter(Boolean).map(value => ({ value, label: value }))} />
-              : <Input placeholder={def.spec_type === '数值型' ? '请输入数值' : `填写${def.spec_name}`} />}
+            <SpecValueInput key={`${job}:${editing?.model?.id}:${detail.version}:${def.spec_name}:${editing?.status}`}
+              job={job} model={editing?.model?.id ?? 0} definition={def} disabled={editing?.status !== 'attrs_pending'} />
           </Form.Item>)}
         </Form>}
         {editing && <RelatedItems job={job} group={selectionOf(editing)} keyword={keyword} />}

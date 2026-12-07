@@ -21,6 +21,7 @@ from app.models.database import get_db
 from app.models.schemas import (
     MatchResult, ModelRecord, ModelReviewBatch, ModelSpec, MetadataSpec, RawDataRecord, User,
 )
+from app.services.spec_suggestions import spec_suggestions
 from app.services.clean_task_queue import guard_queued_match_mutation
 from app.services.clean_task_snapshot import touch_clean_job
 from app.services.exclusion_store import remove_exclusion_for_raw
@@ -175,6 +176,25 @@ def group_items(clean_job_id: int, key: int,
                              "spec_values": s.spec_values, "single_select": bool(s.single_select),
                              "decimal_places": s.decimal_places}
                             for s in db.query(MetadataSpec).filter_by(category_code=model.category_code).order_by(MetadataSpec.id)] if model else []}
+
+
+@router.get("/spec-suggestions")
+def suggest_specs(clean_job_id: int, model_id: int = Query(..., gt=0),
+                  spec_name: str = Query(..., min_length=1, max_length=200),
+                  keyword: str = Query("", max_length=200), db: Session = Depends(get_db),
+                  current_user: User = Depends(get_current_user)):
+    job = visible_job(db, current_user, clean_job_id)
+    category = job.category_code or job.dispatch_category_code
+    model = db.query(ModelRecord).filter_by(id=model_id, category_code=category, status='active').first()
+    if not model:
+        raise HTTPException(404, "当前品类的有效型号不存在")
+    if not db.query(MatchResult.id).filter_by(clean_job_id=clean_job_id, model_id=model_id,
+                                            match_status=ATTRS_PENDING, is_disabled=0).first():
+        raise HTTPException(409, "当前型号没有待补属性商品，请刷新")
+    definition = db.query(MetadataSpec).filter_by(category_code=category, spec_name=spec_name).first()
+    if not definition:
+        raise HTTPException(422, "当前品类未定义此属性")
+    return {"items": spec_suggestions(db, model, definition, keyword)}
 
 
 @router.post("/assign")

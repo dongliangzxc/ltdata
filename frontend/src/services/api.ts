@@ -1270,6 +1270,8 @@ export const listModelReviewGroups = (job: number, params: Record<string, unknow
   api.get<{ items: ModelReviewGroup[]; total: number; counts: Record<string, number>; category_code: string }>(modelReviewPath(job), { params })
 export const getModelReviewItems = (job: number, selection: ModelReviewSelection, page = 1, keyword = '') =>
   api.get<ModelReviewItemDetail>(`${modelReviewPath(job)}/items`, { params: { ...selection, page, keyword } })
+export const getSpecSuggestions = (job: number, model_id: number, spec_name: string, keyword: string) =>
+  api.get<{ items: string[] }>(`${modelReviewPath(job)}/spec-suggestions`, { params: { model_id, spec_name, keyword } })
 export const assignModelReview = (job: number, groups: ModelReviewSelection[], model_id: number, keyword = '', auto_confirm_complete = false) =>
   api.post<{ updated: number; confirmed: number; model_pending: number }>(`${modelReviewPath(job)}/assign`, { groups, model_id, keyword, auto_confirm_complete })
 export const exportModelReview = (job: number, groups: ModelReviewSelection[], keyword = '') =>

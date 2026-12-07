@@ -311,6 +311,9 @@ def _run_wb_export_thread(job_id: int, params: dict):
             "参考价格", "销量", "计算价格", "修正销量", "修正销售额", "一级类目", "二级类目", "三级类目", "宝贝链接",
         ]
         custom_export_fields = load_all_export_fields(db)
+        include_price_raw = q.filter(PublishedItem.price_raw.isnot(None)).first() is not None
+        if include_price_raw:
+            base_columns.append("商品价格原文")
         custom_fields_by_category = load_fields_by_category(db, export_only=True)
         cat_code_by_name: dict[str, str] = {}
         for cat in db.query(Category).order_by(Category.sort_order, Category.id).all():
@@ -387,6 +390,8 @@ def _run_wb_export_thread(job_id: int, params: dict):
                     r.category_lv3,
                     r.item_url,
                 ]
+                if include_price_raw:
+                    base_values.append(r.price_raw)
                 if custom_columns:
                     values = page_custom_values.get(r.match_result_id, {}) if r.match_result_id else {}
                     custom_values = [
@@ -562,6 +567,7 @@ def query_data(
             "shop_name": r.shop_name,
             "ref_price": float(r.ref_price) if r.ref_price is not None else None,
             "sales_qty": r.sales_qty,
+            "price_raw": r.price_raw,
             "calc_price":             float(r.calc_price) if r.calc_price is not None else None,
             "corrected_sales_qty":    r.corrected_sales_qty,
             "corrected_sales_amount": float(r.corrected_sales_amount) if r.corrected_sales_amount is not None else None,

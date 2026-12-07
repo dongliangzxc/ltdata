@@ -41,6 +41,7 @@ from app.services.export_guards import (
     reserve_async_export_capacity,
 )
 from app.services.dispatch_scope import latest_done_batch_subquery
+from app.services.price_values import display_price
 from app.services.data_period import filter_period, normalize_week
 
 router = APIRouter(prefix="/api/dispatch", tags=["dispatch"])
@@ -207,7 +208,7 @@ def _build_export_row(raw: RawDataRecord, file_record: UploadFileRecord, templat
             row[original_column] = _excel_value(extra.get(original_column))
             included_extra_columns.add(original_column)
         elif hasattr(raw, target_field):
-            row[original_column] = _excel_value(getattr(raw, target_field))
+            row[original_column] = _excel_value(display_price(raw) if target_field == "price" else getattr(raw, target_field))
         else:
             row[original_column] = _excel_value(extra.get(original_column))
             included_extra_columns.add(original_column)
@@ -225,6 +226,7 @@ def _build_export_row(raw: RawDataRecord, file_record: UploadFileRecord, templat
 
 def _build_fallback_row(raw: RawDataRecord, file_record: UploadFileRecord) -> dict:
     row = {label: _excel_value(getattr(raw, field, None)) for field, label in FALLBACK_EXPORT_COLUMNS}
+    row["价格"] = _excel_value(display_price(raw))
     extra = raw.extra_data if isinstance(raw.extra_data, dict) else {}
     for key, value in extra.items():
         if key not in row:
@@ -598,7 +600,12 @@ def _execute_category_dispatch(
         .all()
     )
     if category_code and not rules:
-        raise HTTPException(status_code=400, detail="该品类没有可用分发规则")
+        source_target = db.query(RawDataRecord.id).filter(
+            RawDataRecord.file_id.in_(file_ids), RawDataRecord.platform == "kuaishou",
+            RawDataRecord.source_category_code == category_code,
+        ).first() if "kuaishou" in platforms else None
+        if source_target is None:
+            raise HTTPException(status_code=400, detail="该品类没有可用分发规则")
 
     # 1. 创建 batch（多文件批次仍记录首个 file_id 兼容旧逻辑）
     batch = DispatchBatch(file_id=file_ids[0], batch_key=batch_key, status="running")
@@ -685,7 +692,12 @@ def _execute_category_dispatch(
             insert_rows = []
             for row in rows:
                 matched_by_category = {}
+                if row.platform == "kuaishou" and row.source_category_code:
+                    if category_code is None or category_code == row.source_category_code:
+                        matched_by_category[row.source_category_code] = None
                 for rule in rules:
+                    if row.platform == "kuaishou":
+                        continue
                     if not _rule_matches(row, rule):
                         continue
                     if rule.category_code not in matched_by_category:
@@ -697,7 +709,7 @@ def _execute_category_dispatch(
                             "batch_id": batch_id,
                             "raw_data_id": row.id,
                             "category_code": matched_category_code,
-                            "matched_rule_id": rule.id,
+                            "matched_rule_id": rule.id if rule else None,
                         })
                     dispatched_rows += len(matched_by_category)
                 elif not category_code:
@@ -926,7 +938,17 @@ def create_redispatch_job(
     if platforms:
         rule_filters.append(or_(DispatchRule.platform.is_(None), DispatchRule.platform.in_(list(platforms))))
     if not db.query(DispatchRule.id).filter(*rule_filters).first():
-        raise HTTPException(status_code=400, detail="该品类没有可用分发规则")
+        scope_file_ids = []
+        if "kuaishou" in platforms:
+            for batch in batches:
+                file_ids, _platforms, _key = _resolve_dispatch_files(db, batch.file_id, batch.batch_key)
+                scope_file_ids.extend(file_ids)
+        source_target = db.query(RawDataRecord.id).filter(
+            RawDataRecord.file_id.in_(scope_file_ids), RawDataRecord.platform == "kuaishou",
+            RawDataRecord.source_category_code == category_code,
+        ).first() if scope_file_ids else None
+        if source_target is None:
+            raise HTTPException(status_code=400, detail="该品类没有可用分发规则")
 
     job = DispatchRedispatchJob(
         category_code=category_code,
@@ -1093,6 +1115,7 @@ def get_batch_unmatched(
                 "brand_raw": row.brand_raw,
                 "shop_name": row.shop_name,
                 "price": float(row.price) if row.price is not None else None,
+                **({"price_raw": row.price_raw} if row.price_raw else {}),
                 "sales_qty": row.sales_qty,
                 "sales_amount": float(row.sales_amount) if row.sales_amount is not None else None,
             }

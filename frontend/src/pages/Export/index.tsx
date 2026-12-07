@@ -33,7 +33,7 @@ const platformLabelMap: Record<string, string> = {
   jd: '京东',
   tmall: '天猫',
   taobao: '淘宝',
-  douyin: '抖音',
+  douyin: '抖音', kuaishou: '快手',
   amazon: '亚马逊',
   shopee: '虾皮',
 }

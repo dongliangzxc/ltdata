@@ -50,6 +50,7 @@ class PublishedItem(AnalyticsBase):
     sales_qty         = Column(Integer)
     sales_amount      = Column(Numeric(14, 2))
     price             = Column(Numeric(12, 2))
+    price_raw         = Column(Text, nullable=True)
     brand_code        = Column(String(100))
     brand_name        = Column(String(200))
     model_code        = Column(String(100))

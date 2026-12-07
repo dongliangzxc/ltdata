@@ -876,6 +876,7 @@ def list_filtered_items(
             "country_code": rd.country_code,
             "currency_code": (rates.get(rd.country_code or "") or {}).get("currency_code"),
             "price": float(rd.price) if rd.price is not None else None,
+            "price_raw": rd.price_raw,
             "price_cny": amount_to_cny(rd.price, (rates.get(rd.country_code or "") or {}).get("rate_to_cny")),
             "sales_qty": rd.sales_qty,
             "sales_amount": float(rd.sales_amount) if rd.sales_amount is not None else None,

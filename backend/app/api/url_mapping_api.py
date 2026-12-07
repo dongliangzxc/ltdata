@@ -38,6 +38,7 @@ _PLATFORM_MAP = {
     "TMALL": "tmall", "天猫": "tmall", "TM": "tmall", "天猫全部": "tmall",
     "TAOBAO": "taobao", "淘宝": "taobao", "TB": "taobao",
     "SUNING": "suning", "苏宁": "suning",
+    "快手": "kuaishou", "KUAISHOU": "kuaishou", "kuaishou": "kuaishou",
     "DOUYIN": "douyin", "抖音": "douyin", "DY": "douyin",
     "AMAZON": "amazon", "亚马逊": "amazon", "AMZ": "amazon",
     "SHOPEE": "shopee", "虾皮": "shopee", "西皮": "shopee",

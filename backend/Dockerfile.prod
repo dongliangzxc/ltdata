@@ -16,6 +16,7 @@ RUN uv pip install --system \
     "alembic>=1.13.0" \
     "pandas>=2.2.0" \
     "openpyxl>=3.1.0" \
+    "xlrd==2.0.2" \
     "python-multipart>=0.0.9" \
     "python-dotenv>=1.0.0" \
     "pydantic>=2.7.0" \

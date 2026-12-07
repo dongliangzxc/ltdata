@@ -17,6 +17,7 @@ from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
 from app.services.brand_display import first_brand_text
+from app.services.price_values import display_price
 from app.models.schemas import (
     MatchResult, RawDataRecord, ModelRecord,
     ModelSpec, MetadataSpec,
@@ -140,7 +141,9 @@ def _base_row(
 ) -> dict:
     row = {}
     for field in BASE_FIELD_NAMES + MATCHED_EXTRA_FIELD_NAMES + MATCHED_ADJUSTMENT_FIELD_NAMES:
-        if field == "brand_std":
+        if field == "price":
+            row[field] = display_price(rd)
+        elif field == "brand_std":
             row[field] = rd.brand_std or rd.brand_raw or ""
         elif field == "model_code":
             row[field] = model.model_code if model else ""

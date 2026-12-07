@@ -36,7 +36,7 @@ def _upsert_published_items(db, items):
         # Keep the existing duplicate-publication field/overwrite policy.
         fields = (
             "publish_job_id", "clean_job_id", "match_result_id", "item_name", "item_image",
-            "item_url", "ref_price", "shop_name", "sales_qty", "sales_amount", "price",
+            "item_url", "ref_price", "shop_name", "sales_qty", "sales_amount", "price", "price_raw",
             "brand_code", "brand_name", "model_code", "model_name", "category_name",
             "category_lv0", "calc_price", "corrected_sales_qty", "corrected_sales_amount", "published_at",
         )
@@ -107,6 +107,7 @@ def _build_published_item_params(r, clean_job_id: int, published_at: datetime) -
         "sales_qty":               r["sales_qty"],
         "sales_amount":            r["sales_amount"],
         "price":                   r["price"],
+        "price_raw":               r.get("price_raw"),
         "brand_code":              r["brand_code"],
         "brand_name":              first_brand_text(r["brand_name"], r["brand_code"]),
         "model_code":              r["model_code"],
@@ -161,6 +162,7 @@ def run_publish(luotu_db: Session, analytics_db: Session, clean_job_id: int) -> 
             rd.sales_qty,
             rd.sales_amount,
             rd.price,
+            rd.price_raw,
             m.brand_code,
             COALESCE(NULLIF(m.brand_name, ''), m.brand_code) AS brand_name,
             m.model_code,

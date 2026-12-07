@@ -157,6 +157,7 @@ class RawDataRecord(Base):
     sales_qty = Column(Integer)
     sales_amount = Column(Numeric(14, 2))
     price = Column(Numeric(12, 2))
+    price_raw = Column(Text, nullable=True, comment="快手商品价格原文，兼容具体价格及区间")
     brand_std = Column(String(100))
     model_std = Column(String(100))
     extra_data = Column(JSON)
@@ -448,6 +449,7 @@ class UploadDownloadJobOut(BaseModel):
 
 
 class RawDataOut(BaseModel):
+    price_raw: Optional[str] = None
     id: int
     file_id: int
     country_code: Optional[str] = None
@@ -1418,6 +1420,7 @@ class MatchCandidateOut(BaseModel):
 
 
 class MatchResultOut(BaseModel):
+    price_raw: Optional[str] = None
     id:           int
     clean_job_id: int
     raw_data_id:  int

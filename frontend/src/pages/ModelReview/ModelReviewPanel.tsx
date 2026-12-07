@@ -29,7 +29,7 @@ function RelatedItems({ job, group, keyword }: { job: number; group: ModelReview
       { title: '商品ID', dataIndex: 'item_id', width: 130 },
       { title: '商品名称', dataIndex: 'item_name', render: (name, item) => item.item_url
         ? <a href={item.item_url} target="_blank" rel="noreferrer">{name}</a> : name },
-      { title: '价格', dataIndex: 'price', width: 100 }, { title: '销量', dataIndex: 'sales_qty', width: 90 },
+      { title: '价格', dataIndex: 'price', width: 140, render: (value, item) => item.price_raw || value }, { title: '销量', dataIndex: 'sales_qty', width: 90 },
     ]} pagination={{ current: page, pageSize: 20, total: data?.total, onChange: setPage, showSizeChanger: false }} />
 }
 

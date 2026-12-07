@@ -1,6 +1,7 @@
 import { Tag, Tooltip, Typography, Button, InputNumber, Space } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import type { ReviewedMatchResultOut, PriceFlag } from '../../services/api'
+import { productPriceText } from '../../utils/productPrice'
 
 const { Text, Link } = Typography
 
@@ -95,6 +96,7 @@ export function buildMatchResultsColumns(
       title: '价格预警', width: 100,
       render: (_: unknown, row: ReviewedMatchResultOut) => {
         const flag = row.price_flag
+        if (row.price_raw && row.price == null) return <Tag>区间价，未预警</Tag>
         if (!flag) return <Tag>无历史</Tag>
         const meta = priceFlagMeta[flag]
         return <Tag color={meta.color}>{meta.label}</Tag>
@@ -104,13 +106,16 @@ export function buildMatchResultsColumns(
       title: '原价格', dataIndex: 'price', width: 100,
       render: (_: unknown, row: ReviewedMatchResultOut) => {
         const value = getOriginalPrice(row)
-        return value != null ? value.toFixed(2) : '-'
+        return row.price_raw
+          ? <Tooltip title={productPriceText(row.price_raw)}>{row.price_raw}</Tooltip>
+          : (value != null ? value.toFixed(2) : '-')
       },
     },
     {
       title: '调整系数', width: 190,
       render: (_: unknown, row: ReviewedMatchResultOut) => {
         const value = getPriceCoefficient(row, options)
+        if (row.price_raw && row.price == null) return <Text type="secondary">区间价，不参与单价计算</Text>
         if (!options.onPriceCoefficientChange || !options.onSavePrice) {
           return value != null ? formatCoefficient(value) : <Text type="secondary">不调整</Text>
         }

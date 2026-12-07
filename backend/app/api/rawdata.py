@@ -144,6 +144,9 @@ def export_raw_data(
          for field, label in EXPORT_COLUMNS}
         for r in rows
     ]
+    for row, record in zip(data, rows):
+        if record.price_raw:
+            row["价格"] = record.price_raw
     df = pd.DataFrame(data, columns=[label for _, label in EXPORT_COLUMNS])
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:

@@ -74,6 +74,7 @@ _DETAIL_EXPORT_COLUMNS = [
     ("published_at", "发布时间"),
 ]
 _DETAIL_EXPORT_LABELS = dict(_DETAIL_EXPORT_COLUMNS)
+_DETAIL_EXPORT_LABELS["price_raw"] = "商品价格原文"
 
 
 def _like(value: str) -> str:
@@ -367,6 +368,7 @@ def get_analytics_detail_rows(db: Session, **filters: Any) -> list[dict[str, Any
             "corrected_sales_qty": row.corrected_sales_qty if row.corrected_sales_qty is not None else (row.sales_qty or 0),
             "sales_amount": float(row.sales_amount or 0),
             "price": float(row.price) if row.price is not None else None,
+            **({"price_raw": row.price_raw} if row.price_raw else {}),
             "published_at": row.published_at,
         }
         for row in rows
@@ -419,7 +421,11 @@ def write_summary_export_file(rows: list[dict[str, Any]]) -> tuple[str, str, Pat
 
 def write_detail_export_file(rows: list[dict[str, Any]], fields: Optional[str] = None) -> tuple[str, str, Path]:
     """Write analytics detail rows with selected Chinese export headers."""
-    return write_export_file(rows, "analytics_detail", selected_detail_export_columns(fields))
+    columns = list(selected_detail_export_columns(fields))
+    keys = {key for key, _label in columns}
+    if "price" in keys and "price_raw" not in keys and any(row.get("price_raw") for row in rows):
+        columns.append(("price_raw", "商品价格原文"))
+    return write_export_file(rows, "analytics_detail", columns)
 
 
 def mark_export_job_done(db: Session, job: WorkbenchExportJob, token: str, filename: str) -> None:

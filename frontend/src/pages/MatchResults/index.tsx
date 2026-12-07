@@ -32,7 +32,7 @@ const MATCH_SOURCE_OPTIONS = [
 ]
 
 const PLATFORM_LABELS: Record<string, string> = {
-  jd: '京东', tmall: '天猫', taobao: '淘宝', douyin: '抖音',
+  jd: '京东', tmall: '天猫', taobao: '淘宝', douyin: '抖音', kuaishou: '快手',
   amazon: '亚马逊', shopee: '虾皮',
   JD: '京东', TMALL: '天猫', TAOBAO: '淘宝', DOUYIN: '抖音',
   AMAZON: '亚马逊', SHOPEE: '虾皮',
@@ -285,6 +285,7 @@ export default function MatchResultsPage() {
         exclude_ids: [...excludedIds],
       })
       message.success(`已批量更新 ${res.data.updated_count} 条`)
+      if (res.data.skipped_range_count) message.info(`已跳过 ${res.data.skipped_range_count} 条区间价格，未参与单价计算`)
       setBulkOpen(false)
       refresh()
     } finally {
@@ -566,6 +567,9 @@ export default function MatchResultsPage() {
               <Text strong>价格</Text>
               <Text type="secondary">原价格 {formatSummaryMoney(summary?.original_price)}</Text>
               <Text type="secondary">调整后价格 {formatSummaryMoney(summary?.adjusted_price)}</Text>
+              {data?.items?.some(item => item.price_raw && item.price == null) && (
+                <Text type="secondary">区间价不计入价格及价格×销量合计，原始销额仍保留。</Text>
+              )}
             </Space>
           </Col>
           <Col xs={24} md={8}>

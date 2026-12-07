@@ -680,6 +680,7 @@ export type CleanMatchedItem = {
   country_code?: string | null
   currency_code?: string | null
   price: number | null
+  price_raw?: string | null
   price_cny?: number | null
   sales_qty: number | null
   sales_amount: number | null
@@ -894,6 +895,7 @@ export interface DispatchUnmatchedRow {
   brand_raw: string | null
   shop_name: string | null
   price: number | null
+  price_raw?: string | null
   sales_qty: number | null
   sales_amount: number | null
 }
@@ -1256,7 +1258,7 @@ export type ModelReviewGroup = ModelReviewSelection & {
   model: Pick<ModelItem, 'id' | 'brand_code' | 'series' | 'model_code' | 'model_name' | 'attributes_complete' | 'missing_required_specs'> | null
 }
 export type ModelReviewItemDetail = {
-  items: { id: number; item_id: string; item_name: string; item_url: string | null; price: number | null; sales_qty: number | null }[]
+  items: { id: number; item_id: string; item_name: string; item_url: string | null; price: number | null; price_raw?: string | null; sales_qty: number | null }[]
   total: number
   model: ModelReviewGroup['model']
   version: string | null
@@ -1688,6 +1690,7 @@ export type FilteredItemOut = {
   country_code: string | null
   currency_code: string | null
   price: number | null
+  price_raw?: string | null
   price_cny: number | null
   sales_qty: number | null
   sales_amount: number | null
@@ -1928,6 +1931,7 @@ export interface HistoricalMappingItem {
   week: string | null
   sales_qty: number | null
   price: number | null
+  price_raw?: string | null
   sales_amount: number | null
   import_batch: string | null
   match_key_type: string
@@ -2098,6 +2102,7 @@ export type SameTitleBatchResult = {
 }
 
 export interface MatchResultOut {
+  price_raw?: string | null
   id: number
   clean_job_id: number
   raw_data_id: number
@@ -2591,7 +2596,7 @@ export type BulkCoefficientPayload = Omit<MatchResultsQuery, 'page' | 'page_size
 }
 
 export const bulkUpdateReviewedCoefficient = (payload: BulkCoefficientPayload) =>
-  api.post<{ updated_count: number }>('/match/reviewed/bulk-coefficient', payload)
+  api.post<{ updated_count: number; skipped_range_count?: number }>('/match/reviewed/bulk-coefficient', payload)
 
 export const exportReviewedMatches = (params: Omit<MatchResultsQuery, 'page' | 'page_size'>) =>
   api.get('/match/reviewed/export', {
@@ -2610,6 +2615,7 @@ export interface BulkUrlUpdateItem {
   item_url: string | null
   item_name: string | null
   price: number | null
+  price_raw?: string | null
   adjusted_price: number | null
   original_sales_qty: number | null
   base_sales_qty: number | null

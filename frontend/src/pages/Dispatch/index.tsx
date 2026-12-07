@@ -62,6 +62,7 @@ const PLATFORM_OPTIONS = [
   { value: 'jd', label: '京东' },
   { value: 'tmall', label: '天猫' },
   { value: 'taobao', label: '淘宝' },
+  { value: 'kuaishou', label: '快手' },
   { value: 'douyin', label: '抖音' },
   { value: 'amazon', label: '亚马逊' },
   { value: 'shopee', label: '虾皮' },
@@ -75,7 +76,7 @@ const formatRuleDescription = (rule: Pick<DispatchRuleStat, 'field' | 'match_typ
 }
 
 const formatPlatform = (platform: string | null) => (
-  platform ? (PLATFORM_OPTIONS.find(o => o.value === platform)?.label ?? platform) : '不限'
+  platform ? (PLATFORM_OPTIONS.find(o => o.value === (platform.toLowerCase() === 'kuaishou' ? 'kuaishou' : platform))?.label ?? platform) : '不限'
 )
 
 const formatMonth = (value: number) => `${String(value).slice(0, 4)}-${String(value).slice(4)}`
@@ -86,7 +87,7 @@ const formatMonths = (values?: number[] | null, fallback?: number | null) => {
 }
 
 const formatDataPlatform = (platform: string | null) => (
-  platform ? (PLATFORM_OPTIONS.find(o => o.value === platform)?.label ?? platform) : '未知平台'
+  platform ? (PLATFORM_OPTIONS.find(o => o.value === (platform.toLowerCase() === 'kuaishou' ? 'kuaishou' : platform))?.label ?? platform) : '未知平台'
 )
 
 const splitItemNameKeywords = (keyword: string | null) => (

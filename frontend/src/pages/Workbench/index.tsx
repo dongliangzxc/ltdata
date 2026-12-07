@@ -63,6 +63,7 @@ type DataRow = {
   model_aliases: string[]
   judgement_type: string | null
   sales_qty: number | null
+  price_raw?: string | null
   ref_price: number | null
   operator: string | null
   operated_at: string | null
@@ -365,6 +366,7 @@ export default function WorkbenchPage({ mode = 'default' }: WorkbenchPageProps) 
       title: '平均价格', dataIndex: 'ref_price', width: 100,
       render: (v: number | null) => v != null ? `¥${v.toFixed(2)}` : '-',
     },
+    ...(dataSource.some(row => row.price_raw) ? [{ title: '商品价格原文', dataIndex: 'price_raw', width: 140, render: (v: string | null) => v || '-' }] : []),
     { title: '操作人', dataIndex: 'operator', width: 90, render: (v: string | null) => v || '-' },
     { title: '操作时间', dataIndex: 'operated_at', width: 160, render: (v: string | null) => v || '-' },
   ]

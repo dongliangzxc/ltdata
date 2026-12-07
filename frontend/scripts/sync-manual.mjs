@@ -15,3 +15,6 @@ if (process.argv.includes('--check')) {
   writeFileSync(output, markdown)
   console.log(`已同步 ${fileURLToPath(output)}`)
 }
+
+// Keep the standalone operator guide on the same source and sync command.
+await import('./sync-kuaishou-guide.mjs')

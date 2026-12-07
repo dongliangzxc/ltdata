@@ -17,6 +17,9 @@ PLATFORM_ALIASES = {
     "shopee": "shopee",
     "虾皮": "shopee",
     "西皮": "shopee",
+    "快手": "kuaishou",
+    "飞瓜快手": "kuaishou",
+    "kuaishou": "kuaishou",
 }
 
 _MONTH_RE = re.compile(r"(?<!\d)(20\d{2})-?(0[1-9]|1[0-2])(?!\d)")
@@ -163,4 +166,19 @@ def parse_filename_metadata(filename: str | None, db: Session) -> FilenameMetada
                 result.category_code = category.code
                 result.category_name = category.name
 
+    # Feigua exports put the category before the final month token.
+    if result.platform == "kuaishou":
+        result.country_code = result.country_code or "CN"
+        result.country_name = result.country_name or "中国"
+        match = re.fullmatch(r"(?:飞瓜快手|快手|kuaishou)_热门商品榜_月榜_(.+)_(20\d{4})", stem, re.I)
+        if match and not result.category_ambiguous:
+            value = match.group(1).strip()
+            category = _match_category(categories, value)
+            # Explicit Feigua alias; never use substring guesses.
+            if category is None and value == "智能摄像头":
+                category = next((c for c in categories if c.code == "camera"), None)
+            if category:
+                result.category_code, result.category_name = category.code, category.name
+            else:
+                result.warnings.append(f"文件名品类「{value}」未匹配到系统品类，请核对文件名")
     return result

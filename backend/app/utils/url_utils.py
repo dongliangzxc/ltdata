@@ -24,6 +24,12 @@ def extract_item_id(url: str | None) -> tuple[str, str] | None:
         parsed = urlparse(url)
         host = parsed.netloc.lower()
 
+        if parsed.hostname == "app.kwaixiaodian.com" and parsed.path == "/merchant/shop/detail":
+            values = parse_qs(parsed.query).get("id", [])
+            if len(values) == 1 and re.fullmatch(r"\d{1,100}", values[0]):
+                return "kuaishou", values[0]
+            return None
+
         # JD: item.jd.com/{item_id}.html
         if "item.jd.com" in host:
             path = parsed.path.rstrip("/")

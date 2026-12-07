@@ -4,6 +4,9 @@ from pathlib import Path
 import pandas as pd
 
 from app.services.excel_parser import iter_source_chunks, upload_numeric_values
+from app.services.kuaishou import is_kuaishou_mapping
+from app.services.price_values import price_range
+from app.utils.url_utils import extract_item_id
 
 
 FIELD_LABELS = {
@@ -35,6 +38,7 @@ def inspect_upload_values(
         "samples": [], "truncated": False,
     }
     ignored = set(ignore_columns)
+    kuaishou = filename_platform == "kuaishou" and is_kuaishou_mapping({k: v for k, v in mapping.items() if k not in ignored})
     from app.services.data_period import normalize_week, normalize_week_selection
     from app.services.excel_parser import _clean
     selected = normalize_week_selection(selected_weeks)
@@ -79,6 +83,9 @@ def inspect_upload_values(
                 continue
             column = sources.get(field)
             values = frame[column] if column is not None else pd.Series(None, index=frame.index, dtype=object)
+            if kuaishou and field == "item_id":
+                column = next((c for c, target in mapping.items() if target == "item_url" and c not in ignored), None)
+                values = frame[column].map(lambda v: (extract_item_id(str(v)) or (None, None))[1])
             missing = values.isna() | values.fillna("").astype(str).str.strip().eq("")
             if field in REQUIRED_FIELDS:
                 add_warning(missing, "missing_required", field, column, values, f"{label}为空")
@@ -89,7 +96,10 @@ def inspect_upload_values(
                     add_warning(~missing & ~valid, "invalid_month", field, column, values, "月份无效，应为 YYYYMM，如 202610")
                 else:
                     description = "销量应为整数，且不能超出可保存范围" if field == "sales_qty" else f"{label}格式无效或超出可保存范围"
-                    add_warning(~missing & numbers.isna(), "invalid_number", field, column, values, description)
+                    valid = numbers.notna()
+                    if kuaishou and field == "price":
+                        valid |= values.map(lambda v: price_range(v) is not None)
+                    add_warning(~missing & ~valid, "invalid_number", field, column, values, description)
         result["affected_rows"] += int(affected.sum())
         candidates.sort(key=lambda sample: (sample["row"], sample["field"]))
         result["samples"].extend(candidates[:MAX_WARNING_SAMPLES - len(result["samples"])])

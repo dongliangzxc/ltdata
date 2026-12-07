@@ -133,6 +133,7 @@ def normalize_platform(platform) -> str:
         "jd": "jd", "JD": "jd", "京东": "jd",
         "淘宝": "taobao", "taobao": "taobao",
         "天猫": "tmall", "tmall": "tmall", "天猫全部": "tmall",
+        "快手": "kuaishou", "KUAISHOU": "kuaishou", "kuaishou": "kuaishou",
         "抖音": "douyin", "douyin": "douyin", "DY": "douyin", "dy": "douyin",
         "亚马逊": "amazon", "amazon": "amazon", "AMAZON": "amazon",
         "西皮": "shopee", "虾皮": "shopee", "shopee": "shopee", "SHOPEE": "shopee",

@@ -62,10 +62,11 @@ const REQUIRED_FIELDS = new Set(['item_id', 'month', 'platform', 'item_name', 's
 
 const PLATFORM_LABEL: Record<string, string> = {
   JD: '京东', TM: '天猫', TB: '淘宝',
-  jd: '京东', tmall: '天猫', taobao: '淘宝', suning: '苏宁', douyin: '抖音',
+  jd: '京东', tmall: '天猫', taobao: '淘宝', suning: '苏宁', douyin: '抖音', kuaishou: '快手',
   AMAZON: '亚马逊', SHOPEE: '虾皮',
   amazon: '亚马逊', shopee: '虾皮',
   UNKNOWN: '未知平台',
+  KUAISHOU: '快手',
 }
 
 const renderVal = (v: unknown) =>
@@ -289,6 +290,7 @@ const inferredFieldSet = (headersResult: HeadersResult): Set<string> => {
   const inferred = new Set<string>()
   if (headersResult.filename_hints?.month != null) inferred.add('month')
   if (headersResult.filename_hints?.platform) inferred.add('platform')
+  if (headersResult.filename_hints?.platform === 'kuaishou' && headersResult.columns.includes('商品链接')) inferred.add('item_id')
   return inferred
 }
 
@@ -1264,8 +1266,8 @@ export default function UploadPage() {
     },
     {
       title: '价格', dataIndex: 'price', width: 90,
-      render: (v: number) =>
-        v != null ? `¥${Number(v).toFixed(2)}` : <Text type="secondary">-</Text>,
+      render: (v: number, row: { price_raw?: string | null }) =>
+        row.price_raw || (v != null ? `¥${Number(v).toFixed(2)}` : <Text type="secondary">-</Text>),
     },
   ]
 

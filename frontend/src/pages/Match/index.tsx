@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect, useRef } from 'react'
+import { productPriceText } from '../../utils/productPrice'
 import {
   Card, Select, Button, Table, Tag, Space, Typography, Input,
   message, Row, Col, Statistic, Tooltip, Progress, Alert, Popconfirm, InputNumber, Tabs,
@@ -148,6 +149,7 @@ type PendingItem = {
   country_code?: string | null
   currency_code?: string | null
   price_cny?: number | null
+  price_raw?: string | null
   ref_price_cny?: number | null
   sales_amount_cny?: number | null
 }
@@ -2592,7 +2594,7 @@ export default function MatchPage() {
                         <Descriptions.Item label="平台">{filteredDetail.platform || '-'}</Descriptions.Item>
                         <Descriptions.Item label="商品ID">{filteredDetail.item_id || '-'}</Descriptions.Item>
                         <Descriptions.Item label="国家">{filteredDetail.country_code || '-'}</Descriptions.Item>
-                        <Descriptions.Item label="价格">{formatConverted(filteredDetail.price, filteredDetail.price_cny, filteredDetail.country_code)}</Descriptions.Item>
+                        <Descriptions.Item label="价格">{productPriceText(filteredDetail.price_raw) || formatConverted(filteredDetail.price, filteredDetail.price_cny, filteredDetail.country_code)}</Descriptions.Item>
                         <Descriptions.Item label="销量">{formatNumber(filteredDetail.sales_qty)}</Descriptions.Item>
                         <Descriptions.Item label="销售额">{formatConverted(filteredDetail.sales_amount, filteredDetail.sales_amount_cny, filteredDetail.country_code)}</Descriptions.Item>
                         <Descriptions.Item label="过滤时间">{filteredDetail.created_at || '-'}</Descriptions.Item>
@@ -2702,7 +2704,7 @@ export default function MatchPage() {
                         </Space>
                       </Descriptions.Item>
                       <Descriptions.Item label="国家">{reviewDetail.country_code || '-'}</Descriptions.Item>
-                      <Descriptions.Item label="价格">{formatConverted(reviewDetail.price, reviewDetail.price_cny, reviewDetail.country_code)}</Descriptions.Item>
+                      <Descriptions.Item label="价格">{productPriceText(reviewDetail.price_raw) || formatConverted(reviewDetail.price, reviewDetail.price_cny, reviewDetail.country_code)}</Descriptions.Item>
                       <Descriptions.Item label="销量">{formatNumber(reviewDetail.sales_qty)}</Descriptions.Item>
                       {(reviewDetail.custom_fields ?? []).map(field => (
                         <Descriptions.Item key={field.field_key} label={field.field_label}>
@@ -2788,7 +2790,7 @@ export default function MatchPage() {
               <Descriptions.Item label="原品牌">{reviewDetail.brand_raw || '-'}</Descriptions.Item>
               <Descriptions.Item label="国家">{reviewDetail.country_code || '-'}</Descriptions.Item>
               <Descriptions.Item label="价格">
-                {formatConverted(reviewDetail.price, reviewDetail.price_cny, reviewDetail.country_code)}
+                {productPriceText(reviewDetail.price_raw) || formatConverted(reviewDetail.price, reviewDetail.price_cny, reviewDetail.country_code)}
               </Descriptions.Item>
               <Descriptions.Item label="商品ID">{reviewDetail.item_id || '-'}</Descriptions.Item>
               <Descriptions.Item label="当前任务">

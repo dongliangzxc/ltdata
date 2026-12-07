@@ -16,6 +16,9 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 import pandas as pd
+from app.services.kuaishou import is_kuaishou_mapping
+from app.services.price_values import price_range
+from app.utils.url_utils import extract_item_id
 
 
 # 京东原始数据列映射
@@ -84,6 +87,7 @@ _PLATFORM_NORM = {
     "西皮": "shopee", "虾皮": "shopee", "shopee": "shopee",
 }
 _PLATFORM_NORM.update({code: code for code in tuple(_PLATFORM_NORM.values())})
+_PLATFORM_NORM.update({"快手": "kuaishou", "kuaishou": "kuaishou"})
 
 DEFAULT_CHUNK_SIZE = 5000
 
@@ -386,6 +390,7 @@ def _normalize_mapped_df(
     mapping: dict,
     ignore_columns: list,
     tolerate_invalid_numbers: bool = False,
+    source_platform: str | None = None,
 ) -> tuple[list[dict], Optional[str], list[int]]:
     std_rename, ext_cols = _prepare_mapped_columns(df, mapping, ignore_columns)
 
@@ -400,6 +405,16 @@ def _normalize_mapped_df(
 
     if tolerate_invalid_numbers:
         df_std = df_std.replace(r"^\s*$", None, regex=True)
+
+    kuaishou = source_platform == "kuaishou" and is_kuaishou_mapping({k: v for k, v in mapping.items() if k not in ignore_columns})
+    if kuaishou:
+        df_std["price_raw"] = df_std["price"].map(lambda v: str(v).strip() if _clean(v) is not None else None)
+        # Range prices remain NULL in the numeric column; never invent a midpoint.
+        df_std["item_id"] = df_std["item_url"].map(
+            lambda value: (extract_item_id(value) or (None, None))[1]
+            if (extract_item_id(value) or (None,))[0] == "kuaishou" else None
+        )
+        df_std["platform"] = "kuaishou"
 
     for num_col in ["sales_qty"]:
         values = (
@@ -472,6 +487,7 @@ def iter_mapped_chunks(
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     *,
     tolerate_invalid_numbers: bool = False,
+    source_platform: str | None = None,
 ) -> Iterator[tuple[list[dict], str, list[int]]]:
     """流式解析 mapping 上传：逐块返回 (records, platform, months)。"""
     platform_label = "UNKNOWN"
@@ -479,7 +495,7 @@ def iter_mapped_chunks(
 
     for df in iter_source_chunks(file_path, chunk_size, preserve_values=tolerate_invalid_numbers, typed_columns={col for col, field in mapping.items() if field == "week"}):
         records, first_platform, months = _normalize_mapped_df(
-            df, mapping, ignore_columns, tolerate_invalid_numbers=tolerate_invalid_numbers
+            df, mapping, ignore_columns, tolerate_invalid_numbers=tolerate_invalid_numbers, source_platform=source_platform
         )
         if not label_locked and first_platform is not None:
             first_str = str(first_platform).lower()

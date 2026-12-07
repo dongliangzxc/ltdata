@@ -52,6 +52,7 @@ from app.services.custom_fields import (
     set_manual_value,
 )
 from app.services.price_auditor import audit_price
+from app.services.price_values import price_range, display_price
 from app.services.model_review import selection_status, model_spec_states, STAGED_STATUSES
 from app.utils.text_utils import title_key
 from app.utils.time_utils import format_beijing_datetime
@@ -892,6 +893,7 @@ def list_pending(
             category_name=cat.name if cat else None,
             country_code=rd.country_code,
             currency_code=rate_info["currency_code"] if rate_info else None,
+            price_raw=rd.price_raw,
             price_cny=amount_to_cny(rd.price, rate),
             ref_price_cny=amount_to_cny(rd.ref_price, rate),
             sales_amount_cny=amount_to_cny(rd.sales_amount, rate),
@@ -1113,6 +1115,7 @@ def get_match_review_detail(match_id: int, db: Session = Depends(get_db)):
         "ref_price": float(rd.ref_price) if rd.ref_price is not None else None,
         "ref_price_cny": amount_to_cny(rd.ref_price, rate),
         "price": float(rd.price) if rd.price is not None else None,
+        "price_raw": rd.price_raw,
         "price_cny": amount_to_cny(rd.price, rate),
         "adjusted_price_cny": amount_to_cny(mr.adjusted_price, rate),
         "sales_qty": rd.sales_qty,
@@ -2161,6 +2164,7 @@ def revert_match(match_id: int, db: Session = Depends(get_db)):
         price_flag=mr.price_flag,
         price_ref=float(mr.price_ref) if mr.price_ref is not None else None,
         price=float(rd.price) if rd and rd.price is not None else None,
+        price_raw=getattr(rd, "price_raw", None),
         adjusted_price=float(mr.adjusted_price) if mr.adjusted_price is not None else None,
         sales_coefficient=float(mr.sales_coefficient) if mr.sales_coefficient is not None else None,
         dispute_reason=mr.dispute_reason,
@@ -2272,6 +2276,7 @@ def _reviewed_row_payload(mr, rd, model=None, cat=None, attr_count: int = 0, cle
         price_flag=mr.price_flag,
         price_ref=float(mr.price_ref) if mr.price_ref is not None else None,
         price=float(rd.price) if rd and rd.price is not None else None,
+        price_raw=getattr(rd, "price_raw", None),
         adjusted_price=float(mr.adjusted_price) if mr.adjusted_price is not None else None,
         sales_coefficient=float(mr.sales_coefficient) if mr.sales_coefficient is not None else None,
         dispute_reason=mr.dispute_reason,
@@ -2646,6 +2651,7 @@ def list_reviewed_global(
             price_flag=mr.price_flag,
             price_ref=float(mr.price_ref) if mr.price_ref is not None else None,
             price=float(rd.price) if rd.price is not None else None,
+            price_raw=rd.price_raw,
             adjusted_price=float(mr.adjusted_price) if mr.adjusted_price is not None else None,
             sales_coefficient=float(mr.sales_coefficient) if mr.sales_coefficient is not None else None,
             reviewed_at=mr.reviewed_at,
@@ -2965,8 +2971,12 @@ def bulk_update_reviewed_coefficient(
         q = q.filter(~MatchResult.id.in_(payload.exclude_ids))
     q = _apply_reviewed_tab_filter(q, payload.tab)
     rows = q.all()
+    skipped_range_count = 0
+    if payload.target == "price":
+        skipped_range_count = sum(price_range(rd.price_raw) is not None for _mr, rd, _model in rows)
+        rows = [(mr, rd, model) for mr, rd, model in rows if price_range(rd.price_raw) is None]
     if not rows:
-        return {"updated_count": 0}
+        return {"updated_count": 0, "skipped_range_count": skipped_range_count}
 
     job_ids = {mr.clean_job_id for mr, _rd, _model in rows}
     if payload.target == "sales":
@@ -2990,7 +3000,7 @@ def bulk_update_reviewed_coefficient(
     for job_id in job_ids:
         touch_clean_job(db, job_id)
     db.commit()
-    return {"updated_count": len(rows)}
+    return {"updated_count": len(rows), "skipped_range_count": skipped_range_count}
 
 
 # ─────────────────────────── 匹配结果导出 / 按 URL 批量改量价 ───────────────────────────
@@ -3100,7 +3110,7 @@ def _reviewed_export_row(mr, rd, model, cleaned, job, cat_map) -> dict:
         "model_code": model.model_code if model else None,
         "series": model.series if model else None,
         "price_flag_label": _REVIEWED_PRICE_FLAG_LABELS.get(mr.price_flag or "", "无预警"),
-        "price": price,
+        "price": display_price(rd) if rd else None,
         "price_coefficient": price_coefficient,
         "adjusted_price": effective_price,
         "sales_qty": rd.sales_qty if rd else None,

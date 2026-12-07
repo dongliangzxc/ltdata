@@ -167,7 +167,7 @@ def group_items(clean_job_id: int, key: int,
         raise HTTPException(404, "当前型号组不存在，请刷新")
     model = db.get(ModelRecord, rows[0][0].model_id) if rows[0][0].model_id else None
     return {"items": [{"id": mr.id, "item_id": raw.item_id, "item_name": raw.item_name,
-                       "item_url": raw.item_url, "price": raw.price, "sales_qty": raw.sales_qty}
+                       "item_url": raw.item_url, "price": raw.price, "price_raw": raw.price_raw, "sales_qty": raw.sales_qty}
                       for mr, raw in rows], "total": q.count(), "model": model_payload(db, model),
             "version": spec_version(db, model) if model else None,
             "specs": {s.spec_name: s.spec_value for s in db.query(ModelSpec).filter_by(model_id=model.id)} if model else {},
@@ -224,7 +224,7 @@ def export_review(clean_job_id: int, payload: SelectionIn, db: Session = Depends
     for mr, raw in rows:
         m = models[mr.model_id]
         sheet.append([excel_text(v) for v in [mr.id, raw.item_id, raw.item_name, raw.item_url, raw.platform,
-                     raw.month, raw.week_of_month, m.brand_code, m.series, m.model_code, m.model_name, raw.sales_qty, raw.price]])
+                     raw.month, raw.week_of_month, m.brand_code, m.series, m.model_code, m.model_name, raw.sales_qty, raw.price_raw or raw.price]])
     summary = book.create_sheet("机型汇总")
     summary.append(["型号ID", "入库品牌", "产品系列", "型号", "关联商品条数", "销量", "缺失必填属性"])
     states = model_spec_states(db, list(models.values()))

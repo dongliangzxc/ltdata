@@ -93,6 +93,7 @@ const platformOptions = [
   { value: 'jd', label: '京东' },
   { value: 'tmall', label: '天猫' },
   { value: 'taobao', label: '淘宝' },
+  { value: 'kuaishou', label: '快手' },
   { value: 'douyin', label: '抖音' },
   { value: 'amazon', label: '亚马逊' },
   { value: 'shopee', label: '虾皮' },

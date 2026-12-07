@@ -34,6 +34,7 @@ from app.core.config import settings
 from app.services.currency_service import get_country
 from app.services.rawdata_cache import invalidate_rawdata_cache
 from app.services.filename_metadata import parse_filename_metadata
+from app.services.kuaishou import MAPPING as KUAISHOU_MAPPING, is_kuaishou_columns, is_kuaishou_mapping
 from app.services.upload_validation import inspect_upload_values
 from app.services.data_period import apply_record_period, inspect_upload_periods, normalize_week, normalize_week_selection
 from app.services.import_helper import (
@@ -150,6 +151,7 @@ def _mark_interrupted_upload_jobs(db: Session) -> None:
 
 
 DOMESTIC_UPLOAD_PLATFORMS = {
+    "kuaishou", "快手",
     "jd", "tm", "tb", "tmall", "taobao", "douyin",
     "京东", "天猫", "淘宝", "抖音",
 }
@@ -311,6 +313,7 @@ def _raw_data_record(file_id: int, record: dict) -> RawDataRecord:
         sales_qty=record.get("sales_qty"),
         sales_amount=record.get("sales_amount"),
         price=record.get("price"),
+        price_raw=record.get("price_raw"),
         brand_std=record.get("brand_std"),
         model_std=record.get("model_std"),
     )
@@ -342,6 +345,7 @@ def _raw_insert_row(file_id: int, country_code: Optional[str], record: dict) -> 
         "sales_qty": record.get("sales_qty"),
         "sales_amount": record.get("sales_amount"),
         "price": record.get("price"),
+        "price_raw": record.get("price_raw"),
         "brand_std": record.get("brand_std"),
         "model_std": record.get("model_std"),
         "extra_data": record.get("extra_data"),
@@ -838,6 +842,7 @@ def _run_upload_confirm_thread(
         file_record.period_type = period_summary["period_type"]
         file_record.weeks = period_summary["weeks"]
         seen_upload_keys: set = set()
+        seen_kuaishou_values: dict = {}
         preview: list[dict] = []
         total_rows = 0
         inserted_total = 0
@@ -846,7 +851,8 @@ def _run_upload_confirm_thread(
         months: set[int] = set()
 
         for chunk_records, chunk_platform, chunk_months in iter_mapped_chunks(
-            tmp_path, mapping, ignore_columns, tolerate_invalid_numbers=True
+            tmp_path, mapping, ignore_columns, tolerate_invalid_numbers=True,
+            **({"source_platform": "kuaishou"} if filename_platform == "kuaishou" else {}),
         ):
             if _is_upload_job_cancelled(job_id):
                 db.rollback()
@@ -863,6 +869,8 @@ def _run_upload_confirm_thread(
                 apply_record_period(record, period_type=period_summary["period_type"], default_week=default_week)
                 record["source_category_code"] = filename_category_code
                 record["source_category_name"] = filename_category_name
+                if filename_platform == "kuaishou" and not record.get("item_id"):
+                    raise ValueError("快手商品链接缺少有效商品ID，请修正后重新上传")
                 included_records.append(record)
 
             chunk_records = included_records
@@ -882,6 +890,11 @@ def _run_upload_confirm_thread(
                     candidate_records.append(record)
                     continue
                 key = (country_code, str(item_id), record.get("month"), record.get("platform"), record.get("week_of_month", 0))
+                if filename_platform == "kuaishou":
+                    values = (record.get("source_category_code"), record.get("price_raw"), record.get("sales_qty"), record.get("sales_amount"))
+                    if key in seen_kuaishou_values and seen_kuaishou_values[key] != values:
+                        raise ValueError(f"快手商品{item_id}在文件内存在品类或量价冲突，请核对后重新上传")
+                    seen_kuaishou_values[key] = values
                 if key in seen_upload_keys:
                     continue
                 seen_upload_keys.add(key)
@@ -891,6 +904,17 @@ def _run_upload_confirm_thread(
             existing_set = _existing_upload_keys(
                 db, candidate_records, country_code, filter_country=True
             )
+            if filename_platform == "kuaishou" and existing_set:
+                existing_rows = db.query(RawDataRecord).filter(
+                    RawDataRecord.country_code == country_code,
+                    RawDataRecord.platform == "kuaishou",
+                    RawDataRecord.item_id.in_([str(r.get("item_id")) for r in candidate_records]),
+                ).all()
+                for old in existing_rows:
+                    key = (country_code, old.item_id, old.month, old.platform, old.week_of_month)
+                    old_values = (old.source_category_code, old.price_raw, old.sales_qty, float(old.sales_amount) if old.sales_amount is not None else None)
+                    if key in seen_kuaishou_values and seen_kuaishou_values[key] != old_values:
+                        raise ValueError(f"快手商品{old.item_id}与已上传数据存在品类或量价冲突，本文件未入库")
             to_insert = [
                 record for record in candidate_records
                 if (country_code, str(record.get("item_id")), record.get("month"), record.get("platform"), record.get("week_of_month", 0))
@@ -1143,6 +1167,14 @@ def upload_headers(
         }
 
     filename_hints = parse_filename_metadata(safe_filename, db).to_dict()
+    if filename_hints["platform"] == "kuaishou" and is_kuaishou_columns(columns):
+        suggested = {
+            "id": best_tmpl.id if best_tmpl and best_tmpl.platform == "kuaishou" else None,
+            "name": "快手飞瓜月榜", "platform": "kuaishou",
+            "mapping": {column: KUAISHOU_MAPPING.get(column, "__ext__") for column in columns},
+            "ignore_columns": [],
+        }
+        score = 100
 
     return {
         "temp_file_id": temp_file_id,
@@ -1168,6 +1200,8 @@ def validate_upload(payload: dict, db: Session = Depends(get_db)):
     tmp_path = matches[0]
     original_filename = tmp_path.name[len(temp_file_id) + 1:]
     hints = parse_filename_metadata(original_filename, db)
+    if hints.platform == "kuaishou" and (not hints.month or not hints.category_code):
+        raise HTTPException(status_code=422, detail="快手文件名须包含唯一月份和可识别的系统品类，请核对文件名及品类对应关系")
     # Release the metadata read connection while scanning a large source file.
     db.rollback()
     try:
@@ -1242,6 +1276,12 @@ def upload_confirm(payload: dict, db: Session = Depends(get_db)):
         inferred_fields.add("month")
     if filename_hints.platform is not None:
         inferred_fields.add("platform")
+    if filename_hints.platform == "kuaishou":
+        if not filename_hints.month or not filename_hints.category_code:
+            raise HTTPException(status_code=422, detail="快手文件名须包含唯一月份和可识别的系统品类")
+        if not is_kuaishou_mapping({k: v for k, v in mapping.items() if k not in ignore_columns}):
+            raise HTTPException(status_code=422, detail="请使用快手飞瓜字段映射：商品价格、预估直播销量、预估直播销售额、商品链接")
+        inferred_fields.add("item_id")
     missing = REQUIRED_FIELDS - mapped_targets - inferred_fields
     if missing:
         raise HTTPException(

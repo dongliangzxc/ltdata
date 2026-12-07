@@ -27,6 +27,7 @@ import { useCategoryOptions } from '../../hooks/useCategoryOptions'
 import ProgressModal from '../../components/ProgressModal'
 import AttributeInsightCard from './components/AttributeInsightCard'
 import SameTitleBatchActions from './components/SameTitleBatchActions'
+import AiConfirmAction from './components/AiConfirmAction'
 import HoverZoomImage from '../../components/HoverZoomImage'
 import InterventionRuleModal from './components/InterventionRuleModal'
 import CreateModelModal from '../../components/CreateModelModal'
@@ -62,6 +63,7 @@ const matchSourceMeta = (source?: string | null) => {
     s4: { label: '型号码兜底匹配', color: 'orange' },
     white_label: { label: '白牌归类', color: 'gold' },
     manual: { label: '人工确认', color: 'blue' },
+    llm: { label: '模型确认', color: 'cyan' },
     exclude_reuse: { label: '沿用历史排除', color: 'default' },
   }
   return source ? map[source] : undefined
@@ -117,6 +119,7 @@ type MatchSummary = {
   text_only: number
   pending: number
   confirmed: number
+  ai_confirmed?: number
   excluded: number
   disputed: number
   disabled: number
@@ -200,7 +203,7 @@ type MatchProgress = {
   error?: string
 }
 
-type ReviewTabKey = 'text_only' | 'pending' | 'unidentified_brand' | 'disputed' | 'matched' | 'confirmed' | 'invalid_model' | 'excluded' | 'ignored' | 'filtered' | 'model_pending' | 'attrs_pending'
+type ReviewTabKey = 'text_only' | 'pending' | 'unidentified_brand' | 'disputed' | 'matched' | 'confirmed' | 'invalid_model' | 'excluded' | 'ignored' | 'filtered' | 'model_pending' | 'attrs_pending' | 'ai_confirmed'
 
 type SearchBy = 'item_name' | 'brand_raw' | 'brand_code' | 'shop_name' | 'model_code'
 
@@ -532,8 +535,8 @@ export default function MatchPage() {
   }, [transferCategoryFilter, transferPlatformFilter, transferMonthFilter])
   const preciseMatchedCount = summaryView?.precise_matched ?? summaryView?.url_matched ?? 0
   const otherAutoMatchedCount = summaryView ? Math.max(summaryView.matched - Math.max(preciseMatchedCount - (summaryView.url_matched ?? 0), 0), 0) : 0
-  const taskReadyCount = summary ? (summary.url_matched ?? 0) + summary.matched + summary.confirmed : 0
-  const readyCount = summaryView ? (summaryView.url_matched ?? 0) + summaryView.matched + summaryView.confirmed : 0
+  const taskReadyCount = summary ? (summary.url_matched ?? 0) + summary.matched + summary.confirmed + (summary.ai_confirmed ?? 0) : 0
+  const readyCount = summaryView ? (summaryView.url_matched ?? 0) + summaryView.matched + summaryView.confirmed + (summaryView.ai_confirmed ?? 0) : 0
 
   useEffect(() => {
     modelSearchSeqRef.current += 1
@@ -824,6 +827,7 @@ export default function MatchPage() {
       disputed: summary.disputed ?? 0,
       matched: (summary.matched ?? 0) + (summary.url_matched ?? 0),
       confirmed: summary.confirmed ?? 0,
+      ai_confirmed: summary.ai_confirmed ?? 0,
       model_pending: summary.model_pending ?? 0,
       attrs_pending: summary.attrs_pending ?? 0,
       invalid_model: summary.invalid_model ?? 0,
@@ -1766,6 +1770,7 @@ export default function MatchPage() {
     { key: 'matched', label: '已匹配', count: (summaryView?.matched ?? 0) + (summaryView?.url_matched ?? 0), color: '#389e0d' },
     { key: 'invalid_model', label: '型号失效', count: summaryView?.invalid_model ?? 0, color: '#fa541c' },
     { key: 'confirmed', label: '已人工确认', count: summaryView?.confirmed ?? 0, color: '#1677ff' },
+    { key: 'ai_confirmed', label: '模型确认', count: summaryView?.ai_confirmed ?? 0, color: '#08979c' },
     { key: 'model_pending', label: '机型待核对', count: summaryView?.model_pending ?? 0, color: '#d48806' },
     { key: 'attrs_pending', label: '待补属性', count: summaryView?.attrs_pending ?? 0, color: '#1677ff' },
     { key: 'excluded', label: '已排除', count: summaryView?.excluded ?? 0, color: '#8c8c8c' },
@@ -2049,7 +2054,7 @@ export default function MatchPage() {
               <Statistic
                 title="匹配率"
                 value={summaryView?.total ? Math.round(
-                  ((summaryView.url_matched ?? 0) + summaryView.matched + summaryView.confirmed) / summaryView.total * 100
+                  ((summaryView.url_matched ?? 0) + summaryView.matched + summaryView.confirmed + (summaryView.ai_confirmed ?? 0)) / summaryView.total * 100
                 ) : 0}
                 suffix="%"
                 valueStyle={{ color: '#3f8600' }}
@@ -2219,6 +2224,11 @@ export default function MatchPage() {
               children: null,
             }))}
           />
+          {selectedJobId && <AiConfirmAction visible={['pending', 'text_only', 'disputed'].includes(activeTab)}
+            key={selectedJobId} jobId={selectedJobId} ids={[...selectedBatchIds]} crossPage={batchAllPages}
+            selectPage={() => { setBatchAllPages(false); setSelectedBatchIds(new Set((pendingData?.items ?? []).map((item: PendingItem) => item.id))) }}
+            onDone={job => { void handleModelReviewChanged(job) }}
+          />}
           {(activeTab === 'text_only' || activeTab === 'pending' || activeTab === 'ignored' || activeTab === 'unidentified_brand') && (() => {
             const items: PendingItem[] = pendingData?.items ?? []
             const pageIds = items.map((item: PendingItem) => item.id)
@@ -2429,7 +2439,7 @@ export default function MatchPage() {
                       showSizeChanger: false,
                     }}
                     renderItem={(item: PendingItem) => {
-                      const showCheckbox = activeTab === 'text_only' || activeTab === 'pending' || activeTab === 'ignored' || activeTab === 'unidentified_brand'
+                      const showCheckbox = activeTab === 'text_only' || activeTab === 'pending' || activeTab === 'disputed' || activeTab === 'ignored' || activeTab === 'unidentified_brand'
                       const candValidation = isCandidateValidForBatch(item)
                       const checked = selectedBatchIds.has(item.id)
                       const checkboxTip = activeTab === 'unidentified_brand'
@@ -2628,6 +2638,8 @@ export default function MatchPage() {
                   <Empty description="请选择左侧复核商品" />
                 ) : (
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                    {reviewDetail.matched_by === 'llm' && reviewDetail.review_note && <Alert
+                      type="info" showIcon message="模型确认依据" description={reviewDetail.review_note} />}
                     {isModelReviewCategory(reviewDetail.category_code) && <Alert showIcon type={reviewDetail.attributes_complete === false ? 'warning' : 'info'}
                       message={reviewDetail.attributes_complete === false ? `型号属性待补：${reviewDetail.missing_required_specs?.join('、')}` : '选用属性完整的型号后可直接人工确认'}
                       action={<Button size="small" onClick={() => selectedJobId && navigate(modelReviewUrl(selectedJobId,

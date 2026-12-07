@@ -5,6 +5,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.match_api import router as match_router
+from app.core.auth_deps import get_current_user
+from types import SimpleNamespace
 from app.models.database import get_db
 from app.models.schemas import (
     CleanJobRecord,
@@ -24,6 +26,7 @@ def match_client(db):
         yield db
 
     app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(is_admin=1,category_permissions=[])
     return TestClient(app)
 
 

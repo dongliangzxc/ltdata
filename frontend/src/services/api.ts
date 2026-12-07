@@ -1249,7 +1249,7 @@ export const getMatchProgress = (clean_job_id: number) =>
 export const getMatchSummary = (clean_job_id: number, params?: Record<string, unknown>) =>
   api.get(`/match/${clean_job_id}/summary`, { params })
 
-export type ModelReviewStatus = 'pending' | 'text_only' | 'disputed' | 'model_pending' | 'attrs_pending' | 'confirmed'
+export type ModelReviewStatus = 'pending' | 'text_only' | 'disputed' | 'model_pending' | 'attrs_pending' | 'confirmed' | 'ai_confirmed'
 export type ModelReviewSelection = { key: number; status: ModelReviewStatus; count?: number }
 export type ModelReviewGroup = ModelReviewSelection & {
   item_count: number
@@ -1291,6 +1291,16 @@ export const updateMatchCoefficient = (match_id: number, coefficient: number | n
   api.patch<ReviewedMatchResultOut>(`/match/${match_id}/coefficient`, { coefficient })
 export const updateMatchPrice = (match_id: number, adjusted_price: number | null) =>
   api.patch<ReviewedMatchResultOut>(`/match/${match_id}/price`, { adjusted_price })
+export interface AiMatchConfirmation {
+  id: number
+  outcome: 'ai_confirmed' | 'attrs_pending' | 'uncertain' | 'error'
+  model_id?: number
+  confidence?: number
+  reason: string
+}
+export const confirmMatchByModel = (matchId: number) =>
+  api.post<AiMatchConfirmation>(`/match/ai/confirm/${matchId}`)
+
 export const confirmMatch = (
   match_id: number,
   data: { model_id?: number; excluded?: boolean; ignored?: boolean; disputed?: boolean; reason?: string }
@@ -2546,7 +2556,7 @@ export const confirmUrlMappingImport = (payload: {
 )
 
 // —— /match-results 页面用 ——
-export type MatchResultsTab = 'all' | 'pending_review' | 'confirmed'
+export type MatchResultsTab = 'all' | 'pending_review' | 'confirmed' | 'ai_confirmed'
 export type PriceFlagFilter = 'below' | 'above' | 'normal' | 'none'
 export type CoefficientFilter = 'with' | 'without'
 export interface MatchResultsQuery {
@@ -2580,7 +2590,7 @@ export interface MatchResultsResponse {
   page: number
   page_size: number
   items: ReviewedMatchResultOut[]
-  counts: { all: number; pending_review: number; confirmed: number }
+  counts: { all: number; pending_review: number; confirmed: number; ai_confirmed: number }
   summary: MatchResultsSummary
 }
 export const listMatchResults = (params: MatchResultsQuery) =>

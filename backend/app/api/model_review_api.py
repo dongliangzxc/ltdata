@@ -32,13 +32,13 @@ from app.services.model_review import (
 
 router = APIRouter(prefix="/api/match/{clean_job_id}/model-review", tags=["model-review"],
                    dependencies=[Depends(guard_queued_match_mutation)])
-ALL_STATES = ("pending", "text_only", "disputed", MODEL_PENDING, ATTRS_PENDING, "confirmed")
+ALL_STATES = ("pending", "text_only", "disputed", MODEL_PENDING, ATTRS_PENDING, "confirmed", "ai_confirmed")
 LIMIT = 5000
 
 
 class GroupSelection(BaseModel):
     key: int
-    status: Literal["pending", "text_only", "disputed", "model_pending", "attrs_pending", "confirmed"]
+    status: Literal["pending", "text_only", "disputed", "model_pending", "attrs_pending", "confirmed", "ai_confirmed"]
     count: int | None = Field(default=None, ge=1, le=LIMIT)
 
 
@@ -71,7 +71,7 @@ def visible_job(db, user, job_id):
 
 
 def group_key():
-    return case((MatchResult.match_status.in_((*STAGED_STATUSES, "confirmed")),
+    return case((MatchResult.match_status.in_((*STAGED_STATUSES, "confirmed", "ai_confirmed")),
                  func.coalesce(MatchResult.model_id, -MatchResult.id)), else_=-MatchResult.id)
 
 
@@ -103,14 +103,14 @@ def targets(db, job_id, groups, allowed, keyword=""):
     rows = selected_query(db, job_id, groups, keyword).order_by(MatchResult.id).limit(LIMIT + 1).with_for_update().all()
     if len(rows) > LIMIT:
         raise HTTPException(422, f"单次最多处理 {LIMIT} 条商品，请缩小选择范围")
-    actual = {(mr.model_id or -mr.id, mr.match_status) if mr.match_status in (*STAGED_STATUSES, "confirmed")
+    actual = {(mr.model_id or -mr.id, mr.match_status) if mr.match_status in (*STAGED_STATUSES, "confirmed", "ai_confirmed")
               else (-mr.id, mr.match_status) for mr, _ in rows}
     if not rows or any((group.key, group.status) not in actual for group in groups):
         raise HTTPException(409, "所选记录已变化或不存在，请刷新后重试")
     for group in groups:
         if group.count is not None:
             count = sum(1 for mr, _ in rows if mr.match_status == group.status and
-                        (mr.model_id or -mr.id if mr.match_status in (*STAGED_STATUSES, "confirmed") else -mr.id) == group.key)
+                        (mr.model_id or -mr.id if mr.match_status in (*STAGED_STATUSES, "confirmed", "ai_confirmed") else -mr.id) == group.key)
             if count != group.count:
                 raise HTTPException(409, "所选组的商品数量已变化，请刷新后重试")
     return rows
@@ -157,7 +157,7 @@ def groups(clean_job_id: int, status: str = "all", keyword: str = "", page: int 
 
 @router.get("/items")
 def group_items(clean_job_id: int, key: int,
-                status: Literal["pending", "text_only", "disputed", "model_pending", "attrs_pending", "confirmed"],
+                status: Literal["pending", "text_only", "disputed", "model_pending", "attrs_pending", "confirmed", "ai_confirmed"],
                 keyword: str = "", page: int = Query(1, ge=1),
                 db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     visible_job(db, current_user, clean_job_id)

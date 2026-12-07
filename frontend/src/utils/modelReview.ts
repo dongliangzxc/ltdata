@@ -1,6 +1,6 @@
 export const isModelReviewCategory = (category?: string | null) => Boolean(category?.trim())
 
-const modelReviewStatuses = ['all', 'pending', 'text_only', 'disputed', 'model_pending', 'attrs_pending', 'confirmed'] as const
+const modelReviewStatuses = ['all', 'pending', 'text_only', 'disputed', 'model_pending', 'attrs_pending', 'confirmed', 'ai_confirmed'] as const
 
 export const modelReviewStatusFromParam = (value: string | null) => modelReviewStatuses.find(status => status === value) ?? 'all'
 

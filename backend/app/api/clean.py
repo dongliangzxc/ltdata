@@ -89,7 +89,7 @@ router = APIRouter(prefix="/api/clean", tags=["clean"])
 logger = logging.getLogger(__name__)
 
 # 「只清洗品牌」默认范围排除的匹配状态：已匹配/已人工确认/已排除/已忽略
-BRAND_CLEAN_RESOLVED_STATUSES = ("matched", "url_matched", "confirmed", "excluded", "ignored")
+BRAND_CLEAN_RESOLVED_STATUSES = ("matched", "url_matched", "confirmed", "ai_confirmed", "excluded", "ignored")
 # 可人工补充/覆盖品牌的匹配状态
 BRAND_CLEAN_ACTIONABLE_STATUSES = ("pending", "text_only", "disputed")
 
@@ -316,7 +316,7 @@ def _clean_job_to_dict(
     counts = match_counts if match_counts is not None else _match_status_counts(db, job.id)
     pending_count = counts.get("pending", 0) + counts.get("text_only", 0) + sum(counts.get(s, 0) for s in STAGED_STATUSES)
     disputed_count = counts.get("disputed", 0)
-    confirmed_count = counts.get("confirmed", 0)
+    confirmed_count = counts.get("confirmed", 0) + counts.get("ai_confirmed", 0)
     ignored_count = counts.get("ignored", 0)
     publishable_count = (
         counts.get("url_matched", 0)
@@ -544,17 +544,18 @@ def _manual_review_snapshot(db: Session, clean_job_id: int) -> dict[int, dict]:
         .filter(
             MatchResult.clean_job_id == clean_job_id,
             MatchResult.raw_data_id.isnot(None),
-            MatchResult.matched_by == "manual",
-            MatchResult.match_status.in_(["confirmed", "excluded", "ignored", *STAGED_STATUSES]),
+            MatchResult.matched_by.in_(["manual", "llm"]),
+            MatchResult.match_status.in_(["ai_confirmed", "confirmed", "excluded", "ignored", *STAGED_STATUSES]),
         )
         .all()
     )
     snapshot = {}
     for row in rows:
-        if row.match_status == "confirmed" and row.model_id is None:
+        if row.match_status in {"confirmed", "ai_confirmed"} and row.model_id is None:
             continue
         snapshot[row.raw_data_id] = {
             "match_status": row.match_status,
+            "matched_by": row.matched_by, "match_source": row.match_source,
             "model_id": row.model_id,
             "reviewed_at": row.reviewed_at,
             "review_note": row.review_note,
@@ -604,7 +605,7 @@ def _restore_manual_reviews(db: Session, clean_job_id: int, snapshot: dict[int, 
         )
         .all()
     )
-    model_ids = {saved["model_id"] for saved in snapshot.values() if saved["match_status"] in ("confirmed", *STAGED_STATUSES) and saved.get("model_id")}
+    model_ids = {saved["model_id"] for saved in snapshot.values() if saved["match_status"] in ("confirmed", "ai_confirmed", *STAGED_STATUSES) and saved.get("model_id")}
     models = {model.id: model for model in db.query(ModelRecord).filter(ModelRecord.id.in_(model_ids)).all()} if model_ids else {}
     restored_confirmed_count = 0
     restored_review_count = 0
@@ -612,15 +613,16 @@ def _restore_manual_reviews(db: Session, clean_job_id: int, snapshot: dict[int, 
     now = datetime.utcnow()
     for mr, raw in rows:
         saved = snapshot[mr.raw_data_id]
-        if saved["match_status"] in ("confirmed", *STAGED_STATUSES):
+        if saved["match_status"] in ("confirmed", "ai_confirmed", *STAGED_STATUSES):
             model = models.get(saved["model_id"])
             if not model:
                 continue
             mr.model_id = saved["model_id"]
             mr.match_status = saved["match_status"]
             mr.dispute_reason = None
-            if mr.match_status == "confirmed":
-                _upsert_url_mapping_from_match(db, raw, model)
+            if mr.match_status in {"confirmed", "ai_confirmed"}:
+                if mr.match_status == "confirmed":
+                    _upsert_url_mapping_from_match(db, raw, model)
                 restored_confirmed_count += 1
                 restored_confirmed_ids.append(mr.id)
         elif saved["match_status"] == "excluded":
@@ -635,8 +637,8 @@ def _restore_manual_reviews(db: Session, clean_job_id: int, snapshot: dict[int, 
             mr.dispute_reason = None
         else:
             continue
-        mr.matched_by = "manual"
-        mr.match_source = "manual"
+        mr.matched_by = saved.get("matched_by") or "manual"
+        mr.match_source = saved.get("match_source") or "manual"
         mr.review_note = saved.get("review_note")
         mr.reviewed_at = saved.get("reviewed_at") or now
         mr.prev_match_status = saved.get("prev_match_status")
@@ -656,7 +658,7 @@ def _finalize_rerun_metadata(db: Session, clean_job_id: int, restored_ids: list[
         for row in db.query(MatchResult.id)
         .filter(
             MatchResult.clean_job_id == clean_job_id,
-            MatchResult.match_status.in_(["matched", "url_matched", "confirmed"]),
+            MatchResult.match_status.in_(["matched", "url_matched", "confirmed", "ai_confirmed"]),
         )
         .all()
     ]
@@ -1412,7 +1414,7 @@ def supplement_clean_task(
             "appended_items": append_count,
             "match_status": "queued" if settings.CLEAN_BACKGROUND_ENABLED else "done",
             "status": job.status,
-            "matched_count": counts.get("matched", 0) + counts.get("url_matched", 0) + counts.get("confirmed", 0),
+            "matched_count": counts.get("matched", 0) + counts.get("url_matched", 0) + counts.get("confirmed", 0) + counts.get("ai_confirmed", 0),
             "pending_count": counts.get("pending", 0) + counts.get("text_only", 0) + counts.get("disputed", 0) + sum(counts.get(s, 0) for s in STAGED_STATUSES),
             "row_in": job.row_in,
             "row_out": job.row_out,
@@ -1477,7 +1479,7 @@ def rerun_clean_task_with_current_rules(
             "clean_job_id": job.id,
             "row_out": job.row_out or 0,
             "filtered_count": filtered_count,
-            "matched_count": counts.get("matched", 0) + counts.get("url_matched", 0) + counts.get("confirmed", 0),
+            "matched_count": counts.get("matched", 0) + counts.get("url_matched", 0) + counts.get("confirmed", 0) + counts.get("ai_confirmed", 0),
             "restored_confirmed_count": restored_confirmed_count,
             "restored_review_count": restored_review_count,
             "pending_count": counts.get("pending", 0) + counts.get("text_only", 0) + counts.get("disputed", 0) + sum(counts.get(s, 0) for s in STAGED_STATUSES),
@@ -1777,7 +1779,7 @@ def list_clean_job_matched(
         db.query(func.count(MatchResult.id))
         .filter(
             MatchResult.clean_job_id == job_id,
-            MatchResult.match_status.in_(["matched", "url_matched", "confirmed"]),
+            MatchResult.match_status.in_(["matched", "url_matched", "confirmed", "ai_confirmed"]),
         )
         .scalar()
         or 0
@@ -1812,7 +1814,7 @@ def list_clean_job_matched(
         .outerjoin(ModelRecord, MatchResult.model_id == ModelRecord.id)
         .filter(CleanedDataRecord.clean_job_id == job_id, or_(
             MatchResult.match_status.is_(None),
-            MatchResult.match_status.notin_(["matched", "url_matched", "confirmed"]),
+            MatchResult.match_status.notin_(["matched", "url_matched", "confirmed", "ai_confirmed"]),
         ))
     )
     counts = {
@@ -1839,7 +1841,7 @@ def list_clean_job_matched(
             .outerjoin(ModelRecord, MatchResult.model_id == ModelRecord.id)
             .filter(
                 MatchResult.clean_job_id == job_id,
-                MatchResult.match_status.in_(["matched", "url_matched", "confirmed"]),
+                MatchResult.match_status.in_(["matched", "url_matched", "confirmed", "ai_confirmed"]),
             )
         )
         if group == "other":

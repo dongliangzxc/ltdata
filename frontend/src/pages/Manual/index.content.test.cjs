@@ -50,7 +50,7 @@ const { pathToFileURL } = require('node:url')
   for (const phrase of ['没有出现联想提示', '选择了已有属性值']) assert(faqText.includes(phrase))
   const review = content.sections.find(section => section.id === 'review')
   const queueTable = review.blocks.find(block => block.type === 'table')
-  assert.equal(queueTable.rows.length, 12, 'Review instructions include the two additional queues for enabled categories')
+  assert.equal(queueTable.rows.length, 13, 'Review instructions include the model-confirmed and staged queues for enabled categories')
   for (const name of ['机型待核对', '待补属性']) {
     assert(queueTable.rows.some(row => row[0] === name), `Missing staged queue: ${name}`)
   }

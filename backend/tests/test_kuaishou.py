@@ -231,6 +231,9 @@ def test_global_reviewed_endpoint_returns_original_interval(db):
     db.add(MatchResult(clean_job_id=job.id, raw_data_id=raw.id, model_id=model.id, match_status="matched", matched_by="auto"))
     db.commit()
     app = FastAPI(); app.include_router(router); app.dependency_overrides[get_db] = lambda: db
+    from app.core.auth_deps import get_current_user
+    from types import SimpleNamespace
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(is_admin=1, category_permissions=[])
     with TestClient(app) as client:
         response = client.get(f"/api/match/reviewed?clean_job_id={job.id}")
     assert response.status_code == 200

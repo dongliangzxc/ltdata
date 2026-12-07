@@ -19,6 +19,8 @@ from app.api.dispatch_api import router as dispatch_router
 from app.api.upload_templates_api import router as upload_templates_router
 from app.api.brands_api import router as brands_router
 from app.api.countries_api import router as countries_router
+from app.api.llm_api import router as llm_router
+from app.api.ai_match_api import router as ai_match_router
 from app.api.translation_api import router as translation_router
 
 
@@ -142,6 +144,8 @@ app.include_router(upload_templates_router)
 app.include_router(brands_router)
 app.include_router(countries_router)
 app.include_router(translation_router)
+app.include_router(llm_router)
+app.include_router(ai_match_router)
 
 
 @app.get("/health")

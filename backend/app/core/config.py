@@ -1,5 +1,6 @@
 from pydantic_settings import BaseSettings
 from pathlib import Path
+from pydantic import Field, SecretStr
 
 
 class Settings(BaseSettings):
@@ -23,6 +24,10 @@ class Settings(BaseSettings):
     AZURE_TRANSLATOR_KEY: str = ""
     AZURE_TRANSLATOR_REGION: str = ""
     AZURE_TRANSLATOR_ENDPOINT: str = "https://api.cognitive.microsofttranslator.com"
+    LLM_ENABLED: bool = False
+    OPENCODE_API_KEY: SecretStr = SecretStr("")
+    LLM_TIMEOUT_SECONDS: float = Field(default=60, ge=1, le=300)
+    LLM_MAX_OUTPUT_TOKENS: int = Field(default=4096, ge=1, le=16384)
 
     model_config = {"env_file": ".env"}
 

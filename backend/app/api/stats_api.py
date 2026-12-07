@@ -40,7 +40,7 @@ router = APIRouter(prefix="/api/stats", tags=["stats"])
 logger = logging.getLogger(__name__)
 
 # 与清洗任务列表口径一致（app/api/clean.py _serialize_job / 前端 Clean 页）
-PUBLISHABLE_STATUSES = ("url_matched", "matched", "confirmed")
+PUBLISHABLE_STATUSES = ("url_matched", "matched", "confirmed", "ai_confirmed")
 ACTIONABLE_STATUSES = ("pending", "text_only", "disputed", "model_pending", "attrs_pending")
 TASK_PENDING_STATUSES = ("pending", "text_only", "model_pending", "attrs_pending")
 REVIEW_STATUSES = ("done", "reviewing")
@@ -48,7 +48,7 @@ PROCESSING_STATUSES = ("created", "cleaning", "matching", "processing")
 FAILED_STATUSES = ("failed", "error")
 ARCHIVED_STATUS = "archived"
 # 已清理 = 人工/系统已给出结论的状态；disputed 仍算待处理
-RESOLVED_STATUSES = ("url_matched", "matched", "confirmed", "excluded", "ignored")
+RESOLVED_STATUSES = ("url_matched", "matched", "confirmed", "ai_confirmed", "excluded", "ignored")
 EXCLUDED_STATUSES = ("excluded", "ignored")
 
 
@@ -297,7 +297,7 @@ def _match_stats(db: Session) -> dict:
         "total": total,
         "url_matched": counts.get("url_matched", 0),
         "matched": counts.get("matched", 0),
-        "confirmed": counts.get("confirmed", 0),
+        "confirmed": counts.get("confirmed", 0) + counts.get("ai_confirmed", 0),
         "publishable": sum(counts.get(s, 0) for s in PUBLISHABLE_STATUSES),
         "publishable_distinct": _int(publishable_distinct),
         "excluded": counts.get("excluded", 0),
@@ -392,7 +392,7 @@ def _progress_stats(db: Session) -> dict:
                 func.count(func.distinct(case((status.in_(PUBLISHABLE_STATUSES), DispatchItem.raw_data_id)))).label("matched"),
                 func.count(func.distinct(case((status == "url_matched", DispatchItem.raw_data_id)))).label("url_matched"),
                 func.count(func.distinct(case((status == "matched", DispatchItem.raw_data_id)))).label("auto_matched"),
-                func.count(func.distinct(case((status == "confirmed", DispatchItem.raw_data_id)))).label("confirmed"),
+                func.count(func.distinct(case((status.in_(["confirmed", "ai_confirmed"]), DispatchItem.raw_data_id)))).label("confirmed"),
                 func.count(func.distinct(case((status.in_(EXCLUDED_STATUSES), DispatchItem.raw_data_id)))).label("excluded_ignored"),
                 func.count(func.distinct(case((and_(status.in_(EXCLUDED_STATUSES), exclusion_origin == "manual"), DispatchItem.raw_data_id)))).label("manual_excluded_ignored"),
                 func.count(func.distinct(case((and_(status.in_(EXCLUDED_STATUSES), exclusion_origin == "auto"), DispatchItem.raw_data_id)))).label("auto_excluded_ignored"),

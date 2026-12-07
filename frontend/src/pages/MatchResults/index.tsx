@@ -29,6 +29,7 @@ const MATCH_SOURCE_OPTIONS = [
   { value: 's3',         label: '标题品牌名匹配' },
   { value: 's4',         label: '型号码兜底' },
   { value: 'manual',     label: '人工确认' },
+  { value: 'llm', label: '模型确认' },
 ]
 
 const PLATFORM_LABELS: Record<string, string> = {
@@ -380,7 +381,7 @@ export default function MatchResultsPage() {
     }
   }
 
-  const counts = data?.counts ?? { all: 0, pending_review: 0, confirmed: 0 }
+  const counts = data?.counts ?? { all: 0, pending_review: 0, confirmed: 0, ai_confirmed: 0 }
   const items: ReviewedMatchResultOut[] = data?.items ?? []
   const total = data?.total ?? 0
   const selectedCount = Math.max(0, total - excludedIds.size)
@@ -393,6 +394,7 @@ export default function MatchResultsPage() {
     { key: 'all',            label: <span>全部 <Badge count={counts.all} showZero style={{ backgroundColor: '#8c8c8c' }} /></span> },
     { key: 'pending_review', label: <span>待复核·自动匹配 <Badge count={counts.pending_review} showZero style={{ backgroundColor: '#fa8c16' }} /></span> },
     { key: 'confirmed',      label: <span>已人工确认 <Badge count={counts.confirmed} showZero style={{ backgroundColor: '#1677ff' }} /></span> },
+    { key: 'ai_confirmed', label: <span>模型确认 <Badge count={counts.ai_confirmed ?? 0} showZero style={{ backgroundColor: '#08979c' }} /></span> },
   ]
 
   return (

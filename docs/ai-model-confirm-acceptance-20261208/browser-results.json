@@ -1,0 +1,195 @@
+{
+  "checks": [
+    {
+      "name": "01 实际勾选并批量调用真实DS4.1：明确型号确认，含糊标题保留",
+      "status": "passed",
+      "evidence": {
+        "evidence": "initial-audit_admin-trace.zip / 01-ai-batch.png; first real batch completed, resumed after close-selector correction",
+        "rows": [
+          {
+            "id": 62,
+            "clean_job_id": 9,
+            "raw_data_id": 62,
+            "model_id": 56,
+            "match_status": "ai_confirmed",
+            "matched_by": "llm",
+            "match_source": "llm",
+            "review_note": "DS4.1模型确认；置信度0.98；证据：Nova A1 8+256；商品标题中的品牌“模型验收品牌”和型号“Nova A1 8+256”与候选 56 的品牌及 model_code 完全一致；候选 57 的型号为 Nova A2 8+128，不匹配。",
+            "prev_match_status": "pending",
+            "is_disabled": 0
+          },
+          {
+            "id": 63,
+            "clean_job_id": 9,
+            "raw_data_id": 63,
+            "model_id": null,
+            "match_status": "pending",
+            "matched_by": "auto",
+            "match_source": null,
+            "review_note": null,
+            "prev_match_status": null,
+            "is_disabled": 0
+          },
+          {
+            "id": 64,
+            "clean_job_id": 9,
+            "raw_data_id": 64,
+            "model_id": 56,
+            "match_status": "ai_confirmed",
+            "matched_by": "llm",
+            "match_source": "llm",
+            "review_note": "DS4.1模型确认；置信度0.99；证据：模型验收品牌 Nova A1 8+256；商品标题明确包含品牌“模型验收品牌”及候选型号代码“Nova A1 8+256”，与候选56唯一精确匹配；候选57为Nova A2 8+128，不匹配。",
+            "prev_match_status": "pending",
+            "is_disabled": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "02 模型确认独立分组、来源、理由和型号视图一致",
+      "status": "passed",
+      "evidence": {
+        "clean_job_id": 9,
+        "total": 3,
+        "url_matched": 0,
+        "precise_matched": 0,
+        "matched": 0,
+        "text_only": 0,
+        "pending": 1,
+        "confirmed": 0,
+        "ai_confirmed": 2,
+        "excluded": 0,
+        "ignored": 0,
+        "disputed": 0,
+        "disabled": 0,
+        "unidentified_brand": 0,
+        "missing_attrs": 2,
+        "invalid_model": 0,
+        "total_sales_qty": 21,
+        "model_pending": 0,
+        "attrs_pending": 0
+      }
+    },
+    {
+      "name": "03 从真实页面发布到分析库，并重复发布不重复",
+      "status": "passed",
+      "evidence": {
+        "code": 0,
+        "data": {
+          "publish_job_id": 2,
+          "published_count": 2,
+          "skipped_pending_count": 1
+        }
+      }
+    },
+    {
+      "name": "04 当前任务真实下载包含模型确认和待处理分Sheet",
+      "status": "passed",
+      "evidence": {
+        "sheets": [
+          "智能平板-已处理",
+          "待确认"
+        ],
+        "file": "匹配结果.xlsx"
+      }
+    },
+    {
+      "name": "05 匹配结果模型确认筛选及实际下载",
+      "status": "passed",
+      "evidence": {
+        "total": 2,
+        "filename": "匹配结果_清洗数据.xlsx"
+      }
+    },
+    {
+      "name": "06 撤销真实模型确认后恢复待处理，发布数据须显式重新发布",
+      "status": "passed",
+      "evidence": {
+        "id": 64,
+        "clean_job_id": 9,
+        "raw_data_id": 64,
+        "model_id": null,
+        "match_status": "pending",
+        "matched_by": "auto",
+        "match_source": null,
+        "review_note": null,
+        "prev_match_status": null,
+        "is_disabled": 0
+      }
+    },
+    {
+      "name": "07 真实上游响应晚到：期间人工改选，模型不得覆盖",
+      "status": "passed",
+      "evidence": {
+        "late": {
+          "status": 409,
+          "body": {
+            "detail": "当前记录不支持模型确认，请刷新后重试"
+          }
+        },
+        "manual": {
+          "id": 64,
+          "clean_job_id": 9,
+          "raw_data_id": 64,
+          "model_id": 57,
+          "match_status": "confirmed",
+          "matched_by": "manual",
+          "match_source": "manual",
+          "review_note": null,
+          "prev_match_status": "pending",
+          "is_disabled": 0
+        }
+      }
+    },
+    {
+      "name": "08 必填属性未齐：真实模型仅进入待补属性，发布跳过",
+      "status": "passed",
+      "evidence": {
+        "row": {
+          "id": 65,
+          "clean_job_id": 10,
+          "raw_data_id": 65,
+          "model_id": 58,
+          "match_status": "attrs_pending",
+          "matched_by": "llm",
+          "match_source": "llm",
+          "review_note": "DS4.1模型确认；置信度0.99；证据：模型验收品牌 Beam P9；商品标题明确包含候选品牌“模型验收品牌”及具体型号“Beam P9”，与唯一候选完全匹配。",
+          "prev_match_status": "pending",
+          "is_disabled": 0
+        },
+        "publish": {
+          "code": 0,
+          "data": {
+            "publish_job_id": 3,
+            "published_count": 0,
+            "skipped_pending_count": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "09 模块和品类权限、匿名、重复提交边界",
+      "status": "passed",
+      "evidence": {
+        "repeated": 409,
+        "crossCategory": 404,
+        "module": 403,
+        "publish": 403,
+        "anonymous": 401
+      }
+    },
+    {
+      "name": "10 手册新旧搜索、实际下载逐字一致及1024展示",
+      "status": "passed",
+      "evidence": {
+        "exactDownload": true,
+        "layout": [
+          1024,
+          1024
+        ]
+      }
+    }
+  ],
+  "pageErrors": [],
+  "server500": []
+}

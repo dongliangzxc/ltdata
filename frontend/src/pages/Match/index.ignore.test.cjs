@@ -26,4 +26,4 @@ assert.match(source, /disabled=\{!selectedJobId \|\| modelReviewBusy \|\| !summa
 assert.match(source, /if \(taskReadyCount === 0\) \{[\s\S]*确认清空本任务的已发布结果？[\s\S]*if \(!confirmed\) return/, 'empty republish requires explicit confirmation')
 assert.match(source, /忽略不会自动修改已发布数据/, 'published task review must explain how analytics is updated')
 
-assert.match(source, /taskReadyCount = summary \? \(summary.url_matched \?\? 0\) \+ summary.matched \+ summary.confirmed : 0/, 'publishing the whole task must use its unfiltered summary')
+assert.match(source, /taskReadyCount = summary \? \(summary.url_matched \?\? 0\) \+ summary.matched \+ summary.confirmed \+ \(summary.ai_confirmed \?\? 0\) : 0/, 'publishing the whole task must use its unfiltered summary')

@@ -8,7 +8,7 @@ from app.models.analytics_db import AnalyticsSession, PublishedItem
 from app.models.schemas import MatchResult, ModelRecord, RawDataRecord
 
 
-AUDIT_STATUSES = ("url_matched", "matched", "confirmed")
+AUDIT_STATUSES = ("url_matched", "matched", "confirmed", "ai_confirmed")
 
 
 def _previous_months(month: int, count: int = 6) -> list[int]:

@@ -180,7 +180,7 @@ def run_publish(luotu_db: Session, analytics_db: Session, clean_job_id: int) -> 
         LEFT JOIN cleaned_data cd ON cd.raw_data_id = rd.id
                                   AND cd.clean_job_id = :clean_job_id
         WHERE mr.clean_job_id = :clean_job_id
-          AND mr.match_status IN ('url_matched', 'matched', 'confirmed')
+          AND mr.match_status IN ('url_matched', 'matched', 'confirmed', 'ai_confirmed')
           AND mr.is_disabled = 0
     """)
     rows = luotu_db.execute(sql, {"clean_job_id": clean_job_id}).mappings().all()

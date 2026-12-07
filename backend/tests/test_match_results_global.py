@@ -3,6 +3,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.core.auth_deps import get_current_user
+from types import SimpleNamespace
 from app.models.database import get_db
 from app.models.schemas import (
     ModelRecord, UploadFileRecord, RawDataRecord,
@@ -20,6 +22,7 @@ def match_client(db):
         yield db
 
     app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(is_admin=1,category_permissions=[])
     return TestClient(app)
 
 
@@ -93,7 +96,7 @@ def test_all_tab_returns_all_reviewable_rows_cross_jobs(match_client, seeded):
     body = r.json()
     # 5 条 (pending 排除): a1/a2/a3/a4/b1/b2 = 6 条
     assert body["total"] == 6
-    assert body["counts"] == {"all": 6, "pending_review": 3, "confirmed": 2}
+    assert body["counts"] == {"all": 6, "pending_review": 3, "confirmed": 2, "ai_confirmed": 0}
 
 
 def test_pending_review_tab_excludes_manual_source(match_client, seeded):
@@ -126,7 +129,7 @@ def test_filter_by_clean_job_id(match_client, seeded):
     })
     body = r.json()
     assert body["total"] == 4
-    assert body["counts"] == {"all": 4, "pending_review": 2, "confirmed": 1}
+    assert body["counts"] == {"all": 4, "pending_review": 2, "confirmed": 1, "ai_confirmed": 0}
 
 
 def test_filter_by_match_source_multi(match_client, seeded):
@@ -165,7 +168,7 @@ def test_counts_reflect_current_filters_not_tab(match_client, seeded):
         "tab": "confirmed", "clean_job_id": seeded["job_a"].id,
     })
     body = r.json()
-    assert body["counts"] == {"all": 4, "pending_review": 2, "confirmed": 1}
+    assert body["counts"] == {"all": 4, "pending_review": 2, "confirmed": 1, "ai_confirmed": 0}
     # items 只是 confirmed tab 的
     assert body["total"] == 1
 
@@ -197,7 +200,7 @@ def test_filter_by_platform(match_client, db, seeded):
     body = r.json()
     assert body["total"] == 1
     assert body["items"][0]["item_name"] == "TMALL-ONLY"
-    assert body["counts"] == {"all": 1, "pending_review": 1, "confirmed": 0}
+    assert body["counts"] == {"all": 1, "pending_review": 1, "confirmed": 0, "ai_confirmed": 0}
 
 
 def test_filter_by_brand_keyword(match_client, db, seeded):
@@ -242,7 +245,7 @@ def test_filter_by_coefficient_presence(match_client, db, seeded):
 
     with_coeff = match_client.get("/api/match/reviewed", params={"coefficient_filter": "with"})
     assert {item["item_name"] for item in with_coeff.json()["items"]} == {"COEFF-WITH"}
-    assert with_coeff.json()["counts"] == {"all": 1, "pending_review": 1, "confirmed": 0}
+    assert with_coeff.json()["counts"] == {"all": 1, "pending_review": 1, "confirmed": 0, "ai_confirmed": 0}
 
     without_coeff = match_client.get("/api/match/reviewed", params={"coefficient_filter": "without"})
     names = {item["item_name"] for item in without_coeff.json()["items"]}

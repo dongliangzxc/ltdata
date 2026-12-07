@@ -1,0 +1,30 @@
+{
+  "completed_on": "2026-12-08",
+  "backend_new_tests_passed": 49,
+  "related_tests_runs": {
+    "model_publish_export_snapshot": 147,
+    "final_global_permission_and_compatibility": 133
+  },
+  "full_backend": {
+    "baseline_passed": 1696,
+    "candidate_passed": 1745,
+    "failures_each": 80,
+    "errors_each": 6,
+    "same_failure_types": true,
+    "new_failures": []
+  },
+  "frontend_test_files_passed": 67,
+  "typecheck": "passed",
+  "build": "passed_with_existing_chunk_warning",
+  "manual_source_document_actual_download": "identical",
+  "browser_groups_passed": 17,
+  "real_provider": "OpenCode Go deepseek-v4.1-flash",
+  "business_database": "not_used",
+  "deployed": false,
+  "uncovered": [
+    "production MySQL lock/load/worker process tests",
+    "real business matching accuracy",
+    "provider commercial applicability for non-coding Go usage",
+    "legacy global bulk correction endpoint category audit outside the query/download scope"
+  ]
+}

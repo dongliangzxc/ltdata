@@ -65,7 +65,7 @@ const sourceLabelMap: Record<string, string> = {
 const statusLabelMap: Record<string, { label: string; color: string }> = {
   url_matched: { label: '精准匹配', color: 'green' },
   matched: { label: '自动匹配', color: 'cyan' },
-  confirmed: { label: '人工确认', color: 'blue' },
+  confirmed: { label: '人工/模型确认', color: 'blue' },
   excluded: { label: '已排除', color: 'default' },
   ignored: { label: '已忽略', color: 'default' },
   pending: { label: '待匹配', color: 'orange' },
@@ -87,7 +87,7 @@ const unprocessed = (row: ProgressRow) => Math.max(row.dispatched - row.processe
 const notTaskCreated = (row: ProgressRow) => Math.max(row.dispatched - row.task_created, 0)
 const taskPercent = (row: ProgressRow) => progressPercent(row.processed, row.task_created)
 const overallPercent = (row: ProgressRow) => progressPercent(row.processed, row.dispatched)
-// 匹配进度只统计自动处理；人工确认、人工排除及来源未明均不计入。
+// 匹配进度只统计自动处理；人工/模型确认、人工排除及来源未明均不计入。
 type AutomaticProgress = Pick<ProgressRow, 'url_matched' | 'auto_matched' | 'auto_excluded_ignored' | 'system_filtered'>
 const automaticallyProcessed = (row: AutomaticProgress) => row.url_matched + row.auto_matched
   + (row.auto_excluded_ignored ?? 0) + (row.system_filtered ?? 0)
@@ -196,7 +196,7 @@ const progressColumns: ColumnsType<ProgressRow> = [
     render: (_: unknown, row) => autoMatched(row).toLocaleString(),
   },
   {
-    title: '人工确认', dataIndex: 'confirmed', width: 110,
+    title: '人工/模型确认', dataIndex: 'confirmed', width: 110,
     sorter: (a, b) => a.confirmed - b.confirmed,
     render: (v: number) => v.toLocaleString(),
   },
@@ -611,7 +611,7 @@ export default function PlatformStatsPage() {
         type="info"
         showIcon
         message="口径说明"
-        description="总览与明细均按「分发条目」统计（同一商品分发到多个品类会分别计数）：值得分发 = 最新一次已完成分发批次中命中规则的条目；已清理 = 自动匹配 + 人工确认 + 已排除/忽略 + 系统过滤。系统过滤表示已按清洗规则或干扰链接库排除，计入处理进度和自动匹配进度；已恢复或已有匹配结果的条目不重复计入系统过滤，重复数据不按差额推算为过滤。自动匹配 = URL 精准匹配 + 其他自动匹配，人工确认单独计数。匹配进度（自动）=（自动匹配 + 自动排除/忽略 + 系统自动过滤）÷ 所选品类分发条数；人工确认、人工排除/忽略、来源未明和已转出不计入。对账关系：值得分发 = 已入任务条数 + 未入任务条数 = 已清理 + 未清理；已入任务条数 = 已清理 + 当前待处理 + 已入任务未出结果。任务相关数字按数据条目计数，清洗页「任务总数」按清洗任务个数计数。已发布为任务级发布行数，不与条目相加。明细可切换平台聚合或拆分；最后处理时间包括匹配结果更新时间和系统过滤时间。时间按北京时间统计；处理进度后台定时刷新，最多延迟约 5 分钟。"
+        description="总览与明细均按「分发条目」统计（同一商品分发到多个品类会分别计数）：值得分发 = 最新一次已完成分发批次中命中规则的条目；已清理 = 自动匹配 + 人工/模型确认 + 已排除/忽略 + 系统过滤。系统过滤表示已按清洗规则或干扰链接库排除，计入处理进度和自动匹配进度；已恢复或已有匹配结果的条目不重复计入系统过滤，重复数据不按差额推算为过滤。自动匹配 = URL 精准匹配 + 其他自动匹配，人工/模型确认单独计数。匹配进度（自动）=（自动匹配 + 自动排除/忽略 + 系统自动过滤）÷ 所选品类分发条数；人工/模型确认、人工排除/忽略、来源未明和已转出不计入。对账关系：值得分发 = 已入任务条数 + 未入任务条数 = 已清理 + 未清理；已入任务条数 = 已清理 + 当前待处理 + 已入任务未出结果。任务相关数字按数据条目计数，清洗页「任务总数」按清洗任务个数计数。已发布为任务级发布行数，不与条目相加。明细可切换平台聚合或拆分；最后处理时间包括匹配结果更新时间和系统过滤时间。时间按北京时间统计；处理进度后台定时刷新，最多延迟约 5 分钟。"
         action={
           <Space direction="vertical" align="end">
             <Button icon={<ReloadOutlined />} loading={loading} onClick={refresh}>刷新</Button>
@@ -695,7 +695,7 @@ export default function PlatformStatsPage() {
             </Text>
           </Col>
           <Col span={6}>
-            <Statistic title="人工确认" value={overview.confirmed} />
+            <Statistic title="人工/模型确认" value={overview.confirmed} />
             <Text type="secondary">人工选定型号，单独计数</Text>
           </Col>
         </Row>
@@ -708,7 +708,7 @@ export default function PlatformStatsPage() {
           <Col flex="1"><Statistic title="未清理" value={overview.not_processed} valueStyle={{ color: '#d48806' }} /></Col>
         </Row>
         <Text type="secondary" style={{ display: 'block', marginTop: 12 }}>
-          对账关系：值得分发 = 已入任务条数 + 未入任务条数 = 已清理 + 未清理；已入任务条数 = 已清理 + 当前待处理 + 已入任务未出结果；已清理 = 自动匹配 + 人工确认 + 已排除 / 忽略 + 系统过滤 + 已转出。已转出表示已移交其他任务，后续在目标任务继续处理。
+          对账关系：值得分发 = 已入任务条数 + 未入任务条数 = 已清理 + 未清理；已入任务条数 = 已清理 + 当前待处理 + 已入任务未出结果；已清理 = 自动匹配 + 人工/模型确认 + 已排除 / 忽略 + 系统过滤 + 已转出。已转出表示已移交其他任务，后续在目标任务继续处理。
         </Text>
         <Text type="secondary" style={{ display: 'block', marginTop: 4 }}>
           已发布到分析库：{overview.published.toLocaleString()} 行（任务级发布行数，不参与上方条目对账）。
@@ -778,7 +778,7 @@ export default function PlatformStatsPage() {
           showIcon
           style={{ marginBottom: 16 }}
           message="口径提示"
-          description="匹配进度（自动）=（URL 精准匹配 + 其他自动匹配 + 自动排除/忽略 + 系统自动过滤）÷ 所选品类分发条数；人工确认、人工排除/忽略、来源未明和已转出均不计入。排除/忽略按当前记录的人工、自动来源拆分，旧记录来源缺失或冲突时显示「来源未明」；系统过滤由清洗规则或干扰链接自动产生。此处「已入任务条数 / 未入任务条数」按分发条目计数；清洗页的「任务总数」按清洗任务个数计数，两者不是同一口径。对照清洗页时请选择相同品类 + 月份 + 平台范围。"
+          description="匹配进度（自动）=（URL 精准匹配 + 其他自动匹配 + 自动排除/忽略 + 系统自动过滤）÷ 所选品类分发条数；人工/模型确认、人工排除/忽略、来源未明和已转出均不计入。排除/忽略按当前记录的人工、自动来源拆分，旧记录来源缺失或冲突时显示「来源未明」；系统过滤由清洗规则或干扰链接自动产生。此处「已入任务条数 / 未入任务条数」按分发条目计数；清洗页的「任务总数」按清洗任务个数计数，两者不是同一口径。对照清洗页时请选择相同品类 + 月份 + 平台范围。"
         />
         <Table
           dataSource={filteredProgress}
@@ -847,7 +847,7 @@ export default function PlatformStatsPage() {
                   <Row gutter={16} style={{ marginTop: 16 }}>
                     <Col span={4}><Statistic title="URL 精准匹配" value={match.url_matched} /></Col>
                     <Col span={4}><Statistic title="自动匹配" value={match.matched} /></Col>
-                    <Col span={4}><Statistic title="人工确认" value={match.confirmed} /></Col>
+                    <Col span={4}><Statistic title="人工/模型确认" value={match.confirmed} /></Col>
                     <Col span={4}><Statistic title="排除 / 忽略" value={match.excluded + match.ignored} /></Col>
                     <Col span={4}><Statistic title="待匹配" value={match.pending} valueStyle={{ color: '#d48806' }} /></Col>
                     <Col span={4}><Statistic title="URL 待确认 / 争议" value={`${match.text_only.toLocaleString()} / ${match.disputed.toLocaleString()}`} valueStyle={{ color: '#d48806' }} /></Col>

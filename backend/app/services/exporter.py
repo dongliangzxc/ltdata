@@ -395,7 +395,7 @@ def _export_match_jobs(
         )
         .filter(
             MatchResult.clean_job_id.in_(clean_job_ids),
-            MatchResult.match_status.in_(["url_matched", "matched", "confirmed"]),
+            MatchResult.match_status.in_(["url_matched", "matched", "confirmed", "ai_confirmed"]),
             MatchResult.is_disabled == 0,
         )
     )

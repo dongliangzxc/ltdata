@@ -15,7 +15,7 @@ import { formatModelLabel } from '../../utils/modelLabel'
 const { Text } = Typography
 const statusNames: Record<string, string> = {
   pending: '待补型号', text_only: 'URL映射待确认', disputed: '争议复核',
-  model_pending: '机型待核对', attrs_pending: '待补属性', confirmed: '已人工确认',
+  model_pending: '机型待核对', attrs_pending: '待补属性', confirmed: '已人工确认', ai_confirmed: '模型确认',
 }
 const selectionOf = ({ key, status, item_count }: ModelReviewGroup): ModelReviewSelection => ({ key, status, count: item_count })
 const rowKey = (group: ModelReviewSelection) => `${group.key}:${group.status}`

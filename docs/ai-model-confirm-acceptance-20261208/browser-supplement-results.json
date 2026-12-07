@@ -1,0 +1,127 @@
+{
+  "checks": [
+    {
+      "name": "11 停止后续请求：当前真实模型响应完成，其余不请求",
+      "status": "passed",
+      "evidence": {
+        "requests": 1,
+        "rows": [
+          {
+            "id": 68,
+            "clean_job_id": 12,
+            "raw_data_id": 68,
+            "model_id": 56,
+            "match_status": "ai_confirmed",
+            "matched_by": "llm",
+            "match_source": "llm",
+            "review_note": "DS4.1模型确认；置信度1.00；证据：模型验收品牌 Nova A1 8+256；商品标题中的品牌和型号规格“Nova A1 8+256”与候选型号56的model_code完全一致，且候选57为不同型号，因此唯一明确匹配。",
+            "prev_match_status": "pending",
+            "is_disabled": 0
+          },
+          {
+            "id": 69,
+            "clean_job_id": 12,
+            "raw_data_id": 69,
+            "model_id": null,
+            "match_status": "pending",
+            "matched_by": "auto",
+            "match_source": null,
+            "review_note": null,
+            "prev_match_status": null,
+            "is_disabled": 0
+          },
+          {
+            "id": 70,
+            "clean_job_id": 12,
+            "raw_data_id": 70,
+            "model_id": null,
+            "match_status": "pending",
+            "matched_by": "auto",
+            "match_source": null,
+            "review_note": null,
+            "prev_match_status": null,
+            "is_disabled": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "12 浏览器网络失败：原记录不改，显示错误且不重试",
+      "status": "passed",
+      "evidence": {
+        "requests": 2,
+        "upstreamCalls": 0,
+        "noRetries": true
+      }
+    },
+    {
+      "name": "13 切换任务：旧批次结果不串到新任务，不再请求后续记录",
+      "status": "passed",
+      "evidence": {
+        "requests": 1,
+        "oldResult": {
+          "id": 69,
+          "clean_job_id": 12,
+          "raw_data_id": 69,
+          "model_id": 56,
+          "match_status": "ai_confirmed",
+          "matched_by": "llm",
+          "match_source": "llm",
+          "review_note": "DS4.1模型确认；置信度0.99；证据：Nova A1 8+256；商品标题明确包含候选型号代码“Nova A1 8+256”，品牌也与候选一致，且无其他候选匹配。",
+          "prev_match_status": "pending",
+          "is_disabled": 0
+        },
+        "remaining": {
+          "id": 70,
+          "clean_job_id": 12,
+          "raw_data_id": 70,
+          "model_id": null,
+          "match_status": "pending",
+          "matched_by": "auto",
+          "match_source": null,
+          "review_note": null,
+          "prev_match_status": null,
+          "is_disabled": 0
+        }
+      }
+    },
+    {
+      "name": "14 平台统计包含模型确认且显示合并口径，页面正常",
+      "status": "passed",
+      "evidence": {
+        "confirmed": 5,
+        "match": {
+          "total": 70,
+          "url_matched": 0,
+          "matched": 2,
+          "confirmed": 5,
+          "publishable": 7,
+          "publishable_distinct": 7,
+          "excluded": 0,
+          "ignored": 1,
+          "pending": 55,
+          "text_only": 1,
+          "disputed": 0,
+          "actionable": 62,
+          "auto_matched": 2
+        }
+      }
+    },
+    {
+      "name": "15 1024宽度新批量入口及结果弹窗可操作",
+      "status": "passed",
+      "evidence": {
+        "dialog": {
+          "x": 152,
+          "y": 100,
+          "width": 720,
+          "height": 313.140625
+        },
+        "inferenceNotStarted": true
+      }
+    }
+  ],
+  "errors": [],
+  "server500": [],
+  "expectedAbortedRequests": 2
+}

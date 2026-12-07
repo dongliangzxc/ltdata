@@ -1478,6 +1478,7 @@ class MatchSummary(BaseModel):
     text_only:   int = 0
     pending:     int
     confirmed:   int
+    ai_confirmed: int = 0
     excluded:    int
     ignored:     int = 0
     disputed:    int = 0

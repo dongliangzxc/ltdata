@@ -1,0 +1,21 @@
+const {chromium}=require('/Users/linli04/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const out=__dirname,root=path.resolve(out,'../..'),env=JSON.parse(fs.readFileSync(path.join(out,'environment.json'))),base='http://127.0.0.1:8058',report={checks:[],errors:[],server500:[]};let browser,contexts=[];
+async function login(name){const c=await browser.newContext({acceptDownloads:true});contexts.push({c,name});await c.tracing.start({snapshots:true,screenshots:true});const p=await c.newPage();p.on('pageerror',e=>report.errors.push(e.message));p.on('response',r=>{if(r.status()===500)report.server500.push(r.url());});await p.goto(base+'/login');await p.getByPlaceholder('用户名').fill(name);await p.getByPlaceholder('密码').fill('LocalAudit123!');await p.getByRole('button',{name:'登 录'}).click();await p.waitForURL(u=>u.pathname!='/login');return p;}
+const api=(p,url)=>p.evaluate(async url=>{const r=await fetch(url,{headers:{Authorization:'Bearer '+localStorage.getItem('token')}});return {status:r.status,body:r.headers.get('content-type')?.includes('json')?await r.json():{bytes:(await r.arrayBuffer()).byteLength}};},url);
+async function check(name,fn){try{report.checks.push({name,status:'passed',evidence:await fn()});console.log('PASS',name);}catch(e){report.checks.push({name,status:'failed',error:e.stack});throw e;}finally{fs.writeFileSync(path.join(out,'browser-permission-results.json'),JSON.stringify(report,null,2));}}
+(async()=>{browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});try{
+ await check('16 最新代码全局模型确认查询/导出按品类隔离，授权账号仍可真实下载',async()=>{
+  const allowed=await login('audit_tablet'),restricted=await login('audit_projector');const url=`/api/match/reviewed?tab=ai_confirmed&clean_job_id=${env.ids.ai.job}`;
+  const yes=await api(allowed,url),no=await api(restricted,url);assert.equal(yes.status,200);assert.equal(yes.body.total,1);assert.equal(no.status,200);assert.equal(no.body.total,0);
+  const denied=await api(restricted,`/api/match/reviewed/export?tab=ai_confirmed&clean_job_id=${env.ids.ai.job}`);assert.equal(denied.status,400);
+  await allowed.goto(base+`/match-results?job_id=${env.ids.ai.job}`);await allowed.getByRole('tab',{name:/^模型确认/}).click();const wait=allowed.waitForEvent('download');await allowed.getByRole('button',{name:/下\s*载$/}).click();const d=await wait;await d.saveAs(path.join(out,'permission-allowed-export.xlsx'));
+  await restricted.goto(base+`/match-results?job_id=${env.ids.ai.job}`);await restricted.getByRole('tab',{name:/^模型确认/}).click();await restricted.locator('.ant-table-placeholder').waitFor();assert.equal(await restricted.getByRole('row').filter({hasText:'Nova A1 8+256'}).count(),0);
+  await restricted.screenshot({path:path.join(out,'16-category-empty.png')});return {allowed:yes.body.total,restricted:no.body.total,deniedExport:denied.status,actualDownload:d.suggestedFilename()};
+ });
+ await check('17 匿名查询/导出拒绝，最新手册仍可搜索下载且逐字一致',async()=>{
+  const c=await browser.newContext(),p=await c.newPage();await p.goto(base+'/login');const statuses=await p.evaluate(async()=>{const a=await fetch('/api/match/reviewed?tab=ai_confirmed'),b=await fetch('/api/match/reviewed/export?tab=ai_confirmed');return[a.status,b.status]});assert.deepEqual(statuses,[401,401]);await c.close();
+  const admin=await login('audit_admin');await admin.goto(base+'/manual');await admin.getByRole('textbox',{name:'搜索使用手册'}).fill('模型确认');await admin.locator('#ai-model-confirm-title').waitFor();const wait=admin.waitForEvent('download');await admin.getByRole('button',{name:'下载完整手册'}).click();const d=await wait,file=path.join(out,'final-manual.md');await d.saveAs(file);assert.equal(fs.readFileSync(file,'utf8'),fs.readFileSync(path.join(root,'docs/使用手册.md'),'utf8'));return {anonymous:statuses,manualExact:true};
+ });
+ assert.deepEqual(report.errors,[]);assert.deepEqual(report.server500,[]);
+}finally{for(const{c,name}of contexts){await c.tracing.stop({path:path.join(out,`permission-${name}-trace.zip`)});await c.close();}await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

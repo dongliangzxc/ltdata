@@ -27,7 +27,7 @@ const DEFAULT_STATE: MatchResultsState = {
   page: 1, tab: 'all', matchSource: [], keyword: '', idKeyword: '', brandKeyword: '', modelKeyword: '',
 }
 
-const VALID_TABS: MatchResultsTab[] = ['all', 'pending_review', 'confirmed']
+const VALID_TABS: MatchResultsTab[] = ['all', 'pending_review', 'confirmed', 'ai_confirmed']
 const VALID_PRICE: PriceFlagFilter[] = ['below', 'above', 'normal', 'none']
 const VALID_COEFFICIENT_FILTER: CoefficientFilter[] = ['with', 'without']
 

@@ -63,7 +63,7 @@ router = APIRouter(prefix="/api/match", tags=["match"], dependencies=[Depends(gu
 logger = logging.getLogger(__name__)
 
 # 可发布/可复核的匹配状态（发布与复核队列共用口径）
-REVIEWABLE_MATCH_STATUSES = ("url_matched", "matched", "confirmed")
+REVIEWABLE_MATCH_STATUSES = ("url_matched", "matched", "confirmed", "ai_confirmed")
 
 
 def _visible_match_category_codes(db: Session, current_user: User) -> set[str] | None:
@@ -86,6 +86,13 @@ def _filter_match_clean_job_visible_categories(query, db: Session, current_user:
         CleanJobRecord.dispatch_category_code.in_(visible_codes),
         and_(CleanJobRecord.category_code.is_(None), CleanJobRecord.dispatch_category_code.is_(None)),
     ))
+
+
+def _filter_reviewed_visible_categories(query, db: Session, current_user: User):
+    if _visible_match_category_codes(db, current_user) is None:
+        return query
+    visible_jobs = _filter_match_clean_job_visible_categories(db.query(CleanJobRecord.id), db, current_user)
+    return query.filter(MatchResult.clean_job_id.in_(visible_jobs))
 
 
 def _get_visible_match_clean_job_or_404(db: Session, current_user: User, clean_job_id: int) -> CleanJobRecord:
@@ -256,7 +263,7 @@ def confirm_single_review(db: Session, mr: MatchResult, model: ModelRecord, *, a
     return mapping_changed
 
 
-MANUAL_TERMINAL_STATUSES = {"confirmed", "excluded", "ignored", "disputed", *STAGED_STATUSES}
+MANUAL_TERMINAL_STATUSES = {"ai_confirmed", "confirmed", "excluded", "ignored", "disputed", *STAGED_STATUSES}
 
 
 def _snapshot_prev_state(mr: MatchResult) -> None:
@@ -311,7 +318,7 @@ def _is_revertible(mr: MatchResult) -> bool:
 def _run_post_confirm_hooks(db: Session, match_result_ids: list[int]) -> dict:
     db.flush()
     match_result_ids = [row.id for row in db.query(MatchResult.id).filter(
-        MatchResult.id.in_(match_result_ids), MatchResult.match_status == "confirmed")]
+        MatchResult.id.in_(match_result_ids), MatchResult.match_status.in_(["confirmed", "ai_confirmed"]))]
     if not match_result_ids:
         return {"matched_attrs": 0, "items_processed": 0}
     from app.services.attribute_matcher import run_attribute_matching
@@ -511,6 +518,7 @@ def get_match_summary(
             func.sum(case((MatchResult.match_status == "text_only", 1), else_=0)).label("text_only"),
             func.sum(case((MatchResult.match_status == "pending", 1), else_=0)).label("pending"),
             func.sum(case((MatchResult.match_status == "confirmed", 1), else_=0)).label("confirmed"),
+            func.sum(case((MatchResult.match_status == "ai_confirmed", 1), else_=0)).label("ai_confirmed"),
             func.sum(case((MatchResult.match_status == "model_pending", 1), else_=0)).label("model_pending"),
             func.sum(case((MatchResult.match_status == "attrs_pending", 1), else_=0)).label("attrs_pending"),
             func.sum(case((MatchResult.match_status == "excluded", 1), else_=0)).label("excluded"),
@@ -575,6 +583,7 @@ def get_match_summary(
         text_only=count_value("text_only"),
         pending=count_value("pending"),
         confirmed=count_value("confirmed"),
+        ai_confirmed=count_value("ai_confirmed"),
         model_pending=count_value("model_pending"),
         attrs_pending=count_value("attrs_pending"),
         excluded=count_value("excluded"),
@@ -738,7 +747,7 @@ def list_pending(
     current_user: User = Depends(get_current_user),
 ):
     """分页查询复核队列条目。"""
-    allowed_statuses = {"pending", "text_only", "disputed", "matched", "url_matched", "confirmed", "excluded", "ignored", "invalid_model", *STAGED_STATUSES}
+    allowed_statuses = {"pending", "text_only", "disputed", "matched", "url_matched", "confirmed", "ai_confirmed", "excluded", "ignored", "invalid_model", *STAGED_STATUSES}
     if status not in allowed_statuses:
         status = "pending"
 
@@ -1204,7 +1213,7 @@ def list_missing_attrs(
         .outerjoin(Category, ModelRecord.category_code == Category.code)
         .filter(
             MatchResult.clean_job_id == clean_job_id,
-            MatchResult.match_status.in_(["matched", "confirmed", "url_matched"]),
+            MatchResult.match_status.in_(["matched", "confirmed", "url_matched", "ai_confirmed"]),
             MatchResult.is_disabled == 0,
             ~subq,
         )
@@ -1432,14 +1441,14 @@ _INVALID_MODEL_CODES = {None, "", "-", "--"}
 # Ignoring is deliberately separate from ``excluded``.  It is a one-task
 # action and therefore never writes item_exclusions or changes another task.
 _BATCH_IGNORE_ALLOWED_STATUSES = {
-    "pending", "text_only", "disputed", "matched", "url_matched", "confirmed", *STAGED_STATUSES,
+    "pending", "text_only", "disputed", "matched", "url_matched", "confirmed", "ai_confirmed", *STAGED_STATUSES,
 }
 _BATCH_IGNORE_MAX_IDS = 500
 
 # 一键排除会把行写入排除沉淀库（item_exclusions），与单条「排除」一致。
 # 已排除 / 已忽略的行不再参与，避免重复覆盖人工状态。
 _BATCH_EXCLUDE_ALLOWED_STATUSES = {
-    "pending", "text_only", "disputed", "matched", "url_matched", "confirmed",
+    "pending", "text_only", "disputed", "matched", "url_matched", "confirmed", "ai_confirmed",
 }
 
 
@@ -1530,7 +1539,7 @@ def _run_batch_confirm(
         db, clean_job_id, [mr.id for mr in targets], selected_model.id,
     )
     confirmed_ids = [row.id for row in db.query(MatchResult.id).filter(
-        MatchResult.id.in_(ok_ids), MatchResult.match_status == "confirmed")]
+        MatchResult.id.in_(ok_ids), MatchResult.match_status.in_(["confirmed", "ai_confirmed"]))]
 
     if ok_ids:
         try:
@@ -2124,15 +2133,13 @@ def batch_restore(
 # ── 单条撤销：回到操作前的原状态 ─────────────────────────────────────────
 
 @router.post("/items/{match_id}/revert", response_model=MatchResultOut)
-def revert_match(match_id: int, db: Session = Depends(get_db)):
+def revert_match(match_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """撤销最近一次人工操作，把该条记录还原到操作前的 status/model_id/review 字段。
 
     只有 status 为 confirmed/excluded/disputed 且有 prev_* 快照的记录支持撤销；
     执行成功后 prev_* 快照会清空（暂不支持多级撤销）。
     """
-    mr = db.query(MatchResult).filter(MatchResult.id == match_id).first()
-    if not mr:
-        raise HTTPException(status_code=404, detail="匹配记录不存在")
+    mr = _get_visible_match_result_or_404(db, current_user, match_id)
     if mr.match_status not in MANUAL_TERMINAL_STATUSES:
         raise HTTPException(status_code=400, detail="当前记录没有可撤销的历史操作")
 
@@ -2143,7 +2150,15 @@ def revert_match(match_id: int, db: Session = Depends(get_db)):
 
     # 已确认的记录如果之前把 URL 映射写成新型号，撤销时不动 URL 映射库——
     # 避免误伤后来同链接的匹配；如需一并回滚需要单独在页面上处理。
+    was_model_confirmation = mr.matched_by == "llm"
     _restore_prev_state(mr)
+    if was_model_confirmation:
+        db.query(MatchResultAttr).filter_by(match_result_id=mr.id).delete(synchronize_session=False)
+        mr.price_ref = mr.price_flag = None
+        if mr.model_id:
+            from app.services.attribute_matcher import run_attribute_matching
+            run_attribute_matching(db, [mr.id], commit=False)
+            audit_price(db, [mr.id], commit=False)
 
     # 撤销后如果又回到有 model_id 的 matched/confirmed，可以重新跑属性匹配；
     # 但为了避免撤销引起额外副作用，这里保持简单：不重跑属性/价格审核。
@@ -2341,7 +2356,7 @@ def list_reviewed(
         )
         .filter(
             MatchResult.clean_job_id == clean_job_id,
-            MatchResult.match_status.in_(["matched", "url_matched", "confirmed"]),
+            MatchResult.match_status.in_(["matched", "url_matched", "confirmed", "ai_confirmed"]),
         )
         .group_by(MatchResult.id, RawDataRecord.id, ModelRecord.id, Category.id)
     )
@@ -2455,7 +2470,7 @@ def avg_price_disable(
         .join(RawDataRecord, MatchResult.raw_data_id == RawDataRecord.id)
         .filter(
             MatchResult.clean_job_id == clean_job_id,
-            MatchResult.match_status.in_(["url_matched", "matched", "confirmed"]),
+            MatchResult.match_status.in_(["url_matched", "matched", "confirmed", "ai_confirmed"]),
             MatchResult.is_disabled == 0,
             RawDataRecord.price < payload.threshold,
         )
@@ -2518,7 +2533,7 @@ def list_reviewed_series(
 def list_reviewed_global(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    tab: Literal["all", "pending_review", "confirmed"] = "all",
+    tab: Literal["all", "pending_review", "confirmed", "ai_confirmed"] = "all",
     clean_job_id: Optional[int] = None,
     month: Optional[int] = None,
     match_source: Optional[list[str]] = Query(None),
@@ -2532,13 +2547,15 @@ def list_reviewed_global(
     series: Optional[str] = None,
     coefficient_filter: Optional[Literal["with", "without"]] = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """跨任务的匹配结果查询，支持三 Tab 语义与筛选叠加。返回 counts 供 Tab 徽标。"""
-    reviewable_statuses = ["matched", "url_matched", "confirmed"]
+    reviewable_statuses = ["matched", "url_matched", "confirmed", "ai_confirmed"]
 
     price_flag_map = {"below": "low", "above": "high", "normal": "ok"}
 
     def apply_common_filters(q, *, join_raw=False, join_model=False):
+        q = _filter_reviewed_visible_categories(q, db, current_user)
         if join_raw:
             q = q.join(RawDataRecord, MatchResult.raw_data_id == RawDataRecord.id)
         q = q.filter(MatchResult.match_status.in_(reviewable_statuses))
@@ -2595,14 +2612,14 @@ def list_reviewed_global(
             # NULL 也算 pending_review（没经过人工过目）
             q = q.filter((MatchResult.match_source == None) |  # noqa: E711
                          (MatchResult.match_source != "manual"))
-        elif which == "confirmed":
-            q = q.filter(MatchResult.match_status == "confirmed")
+        elif which in {"confirmed", "ai_confirmed"}:
+            q = q.filter(MatchResult.match_status == which)
         return q
 
     # counts：先建 base，再按 tab 分别 count
     counts = {}
     needs_raw_join = bool(keyword or id_keyword or platform or brand_keyword or model_keyword or month is not None)
-    for which in ("all", "pending_review", "confirmed"):
+    for which in ("all", "pending_review", "confirmed", "ai_confirmed"):
         q_count = apply_common_filters(db.query(MatchResult.id), join_raw=needs_raw_join, join_model=True)
         q_count = apply_tab(q_count, which)
         counts[which] = q_count.distinct().count()
@@ -2839,7 +2856,7 @@ def transfer_match(match_id: int, payload: TransferPayload, db: Session = Depend
 
 # ─────────────────────────── 匹配结果批量调数与修正 ───────────────────────────
 
-_BULK_REVIEWABLE_STATUSES = ("matched", "url_matched", "confirmed")
+_BULK_REVIEWABLE_STATUSES = ("matched", "url_matched", "confirmed", "ai_confirmed")
 _BULK_PRICE_FLAG_MAP = {"below": "low", "above": "high", "normal": "ok"}
 
 
@@ -2909,8 +2926,8 @@ def _apply_reviewed_tab_filter(q, tab: str):
     if tab == "pending_review":
         q = q.filter(MatchResult.match_status.in_(["matched", "url_matched"]))
         q = q.filter((MatchResult.match_source == None) | (MatchResult.match_source != "manual"))  # noqa: E711
-    elif tab == "confirmed":
-        q = q.filter(MatchResult.match_status == "confirmed")
+    elif tab in {"confirmed", "ai_confirmed"}:
+        q = q.filter(MatchResult.match_status == tab)
     return q
 
 
@@ -2925,7 +2942,7 @@ def _reviewed_correction_base_query(db: Session):
 class _BulkCoefficientIn(_PydanticBase):
     clean_job_id: Optional[int] = None
     month: Optional[int] = None
-    tab: Literal["all", "pending_review", "confirmed"] = "all"
+    tab: Literal["all", "pending_review", "confirmed", "ai_confirmed"] = "all"
     match_source: Optional[list[str]] = None
     price_flag: Optional[Literal["below", "above", "normal", "none"]] = None
     keyword: Optional[str] = None
@@ -3124,7 +3141,7 @@ def _reviewed_export_row(mr, rd, model, cleaned, job, cat_map) -> dict:
 
 @router.get("/reviewed/export")
 def export_reviewed_matches(
-    tab: Literal["all", "pending_review", "confirmed"] = Query("all"),
+    tab: Literal["all", "pending_review", "confirmed", "ai_confirmed"] = Query("all"),
     clean_job_id: Optional[int] = Query(None),
     month: Optional[int] = Query(None),
     match_source: Optional[list[str]] = Query(None),
@@ -3138,9 +3155,10 @@ def export_reviewed_matches(
     series: Optional[str] = Query(None),
     coefficient_filter: Optional[Literal["with", "without"]] = Query(None),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """按匹配结果页当前筛选条件导出清洗后的数据，包含品类列。"""
-    q = _reviewed_export_base_query(db)
+    q = _filter_reviewed_visible_categories(_reviewed_export_base_query(db), db, current_user)
     q = _apply_reviewed_filters(
         q,
         clean_job_id=clean_job_id,

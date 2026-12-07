@@ -174,7 +174,7 @@ assert.ok(!textContent(reported).includes('55.7'), 'do not retain the old manual
 assert.ok(textContent(reported).includes('68.4% · 自动已处理 96,771 / 分发 141,454'),
   'matching bar text must use the same success numerator and percentage as its fill')
 assert.equal(statistic(reported, '自动匹配'), 60318, 'manual confirmations remain a separate statistic')
-assert.equal(statistic(reported, '人工确认'), 18462)
+assert.equal(statistic(reported, '人工/模型确认'), 18462)
 progress.confirmed += 1000
 progress.matched += 1000
 progress.processed += 1000
@@ -234,7 +234,7 @@ assert.equal(statistic(render(), '未入任务条数'), 7)
 assert.equal(statistic(render(), '未清理'), 17)
 assert.equal(statistic(render(), '已入任务未出结果'), 4)
 assert.equal(statistic(render(), '自动匹配'), 11)
-assert.equal(statistic(render(), '人工确认'), 2)
+assert.equal(statistic(render(), '人工/模型确认'), 2)
 assert.equal(statistic(render(), '已转出'), 2)
 assert.equal(statistic(render(), '系统过滤'), 1)
 assert.ok(textContent(render()).includes('人工 1 · 自动 1'), 'source counts sum across selected platforms and months')

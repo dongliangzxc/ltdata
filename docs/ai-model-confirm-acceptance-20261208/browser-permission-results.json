@@ -1,0 +1,27 @@
+{
+  "checks": [
+    {
+      "name": "16 最新代码全局模型确认查询/导出按品类隔离，授权账号仍可真实下载",
+      "status": "passed",
+      "evidence": {
+        "allowed": 1,
+        "restricted": 0,
+        "deniedExport": 400,
+        "actualDownload": "匹配结果_清洗数据.xlsx"
+      }
+    },
+    {
+      "name": "17 匿名查询/导出拒绝，最新手册仍可搜索下载且逐字一致",
+      "status": "passed",
+      "evidence": {
+        "anonymous": [
+          401,
+          401
+        ],
+        "manualExact": true
+      }
+    }
+  ],
+  "errors": [],
+  "server500": []
+}

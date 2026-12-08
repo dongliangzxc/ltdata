@@ -1,0 +1,9 @@
+{
+  "backend": "1745 passed, 80 failed, 6 errors, 1 skipped, 7 xfailed, 2 xpassed",
+  "sameFailureNamesAndTypes": true,
+  "failureCount": 86,
+  "newFailures": 0,
+  "frontend": "67 files passed",
+  "typecheck": "passed",
+  "build": "passed"
+}

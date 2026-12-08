@@ -1,0 +1,80 @@
+{
+  "checks": [
+    {
+      "name": "01 正式耳机定义与新建字段一致，wearing_type仍必填",
+      "status": "passed",
+      "evidence": {
+        "fields": 17,
+        "wearingTypeRequired": true
+      }
+    },
+    {
+      "name": "02 正式必填空值和纯空格阻止提交，不创建型号",
+      "status": "passed",
+      "evidence": {
+        "createCalls": 0
+      }
+    },
+    {
+      "name": "03 正式切类及取消重开清除旧规格，字段重新加载",
+      "status": "passed",
+      "evidence": {
+        "headphoneFields": 17,
+        "tabletFields": 50,
+        "staleValues": 0
+      }
+    },
+    {
+      "name": "04 正式清洗型号分组新建显示字段并保留延后开关",
+      "status": "passed",
+      "evidence": {
+        "job": 312,
+        "fields": 17,
+        "submitted": false
+      }
+    },
+    {
+      "name": "05 正式商品单条及批量新建字段入口可用，只查看取消",
+      "status": "passed",
+      "evidence": {
+        "job": 312,
+        "single": true,
+        "batch": true,
+        "submitted": false
+      }
+    },
+    {
+      "name": "06 正式手册搜索显示和完整下载一致，1024布局可用",
+      "status": "passed",
+      "evidence": {
+        "exactDownload": true,
+        "viewport": 1024,
+        "filename": "洛图数据平台使用手册_2026-12-08.md"
+      }
+    },
+    {
+      "name": "07 正式受限品类及匿名边界保持",
+      "status": "passed",
+      "evidence": {
+        "restrictedCategoryBoundary": true,
+        "hiddenDefinitions": 0,
+        "anonymous": [
+          401,
+          401
+        ]
+      }
+    },
+    {
+      "name": "08 正式写入及页面异常审计",
+      "status": "passed",
+      "evidence": {
+        "businessWriteRequests": 0,
+        "pageErrors": 0,
+        "server500": 0
+      }
+    }
+  ],
+  "pageErrors": [],
+  "serverErrors": [],
+  "blockedWrites": []
+}

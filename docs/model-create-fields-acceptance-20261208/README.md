@@ -1,6 +1,6 @@
 # 新建型号字段回归验收
 
-详细影响范围、前置/步骤/预期及未覆盖项见[验收报告](../model-create-fields-20261208.md)。结果：15组真实隔离浏览器、67个前端测试文件/类型/构建通过。后端全量1745通过，既有80失败/6错误逐项一致，无新增；本次未提交或上线。
+详细影响范围、前置/步骤/预期及未覆盖项见[验收报告](../model-create-fields-20261208.md)。结果：15组真实隔离浏览器、67个前端测试文件/类型/构建通过。后端全量1745通过，既有80失败/6错误逐项一致，无新增；修复已于2026-12-08以f29ec1a上线，正式8组检查通过，详见../model-create-fields-release-20261208.md。
 
 从仓库根目录运行。先用本机Node执行`frontend/scripts/sync-manual.mjs`，在frontend目录执行TypeScript类型检查及Vite构建。当前环境Node位于`/Users/linli04/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node`；browser.cjs中的Playwright/Chrome路径可按本机安装调整。
 
@@ -8,7 +8,7 @@
 2. 使用上述Node运行`docs/model-create-fields-acceptance-20261208/browser.cjs`：真实登录、点击、输入、创建、查询、权限和下载；产生截图/trace/逐项结果。只有独立样本会被修改。RESUME_FROM用于脚本排查续跑，完整验收应启动全新的server并从01重跑。
 3. `backend/.venv/bin/python docs/model-create-fields-acceptance-20261208/db-snapshot.py`：读取此脚本目录environment.json所指向的临时库，只读核对；预期变更见data-verification.json。server启动时保存data-before.json，验收后保存该命令输出为data-after.json。
 
-本目录保存可复跑源和小型结果；首次重新运行会更新同名结果。原始日志、前后快照、下载手册、截图与trace保留在本机`outputs/model-create-fields-20261208/`。不得将正式账号/密钥或业务数据库配置用于这些脚本。执行完后停止该临时server进程，不影响正式服务。临时账号PBKDF2、SQLite差异及权限fixture修正详见报告。
+本目录保存可复跑源和小型结果；首次重新运行会更新同名结果。data-verification.json中的deployed=false为原隔离验收阶段记录；当前上线状态见发布报告。原始日志、前后快照、下载手册、截图与trace保留在本机`outputs/model-create-fields-20261208/`。不得将正式账号/密钥或业务数据库配置用于这些脚本。执行完后停止该临时server进程，不影响正式服务。临时账号PBKDF2、SQLite差异及权限fixture修正详见报告。
 
 
 ## 正式只读验收

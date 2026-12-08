@@ -6,8 +6,8 @@ import SpecValueInput from './SpecValueInput'
 import CreateModelModal from '../../components/CreateModelModal'
 import {
   approveModelReview, assignModelReview, exportModelReview, getModelReviewItems,
-  listMetadata, listModelReviewBatches, listModelReviewGroups, listModels, saveModelReviewSpecs,
-  type MatchMetadataSpec, type ModelItem, type ModelReviewGroup, type ModelReviewItemDetail,
+  listModelReviewBatches, listModelReviewGroups, listModels, saveModelReviewSpecs,
+  type ModelItem, type ModelReviewGroup, type ModelReviewItemDetail,
   type ModelReviewSelection, type ModelReviewStatus,
 } from '../../services/api'
 import { formatModelLabel } from '../../utils/modelLabel'
@@ -66,17 +66,6 @@ export default function ModelReviewPanel({ job, initialStatus = 'all', onChanged
   })
   const { data: batches, refreshAsync: refreshBatches } = useRequest(() => listModelReviewBatches(job).then(r => r.data), { ready, refreshDeps: [job] })
   const category = data?.category_code
-  const { data: metadata } = useRequest(async () => {
-    const fields: MatchMetadataSpec[] = []
-    let current = 1
-    while (true) {
-      const { data: response } = await listMetadata({ category_code: category, page_size: 200, page: current++ })
-      fields.push(...response.items)
-      if (!response.items.length || fields.length >= response.total) return fields
-    }
-  }, {
-    ready: Boolean(category), refreshDeps: [category],
-  })
   useEffect(() => { setSelected([]); setEditing(undefined); setDetail(undefined); detailSeq.current += 1 }, [job, status, keyword, page])
   useEffect(() => { setBatch(undefined); setEditing(undefined); setDetail(undefined); setAutoConfirmComplete(false); detailSeq.current += 1 }, [job])
   useEffect(() => { setStatus(initialStatus); setPage(1) }, [initialStatus])
@@ -210,7 +199,7 @@ export default function ModelReviewPanel({ job, initialStatus = 'all', onChanged
         <Button onClick={() => { setChooseOpen(false); setCreateOpen(true) }}>新建型号</Button>
       </Space>
     </Modal>
-    <CreateModelModal open={createOpen} onCancel={() => { setCreateOpen(false); setChooseOpen(true) }} defaultCategoryCode={category} metadataSpecs={metadata ?? []}
+    <CreateModelModal open={createOpen} onCancel={() => { setCreateOpen(false); setChooseOpen(true) }} defaultCategoryCode={category}
       allowDeferredSpecs onCreated={model => { setModels(prev => [model, ...prev]); setModelId(model.id); setCreateOpen(false); setChooseOpen(true); message.success('型号已创建并选中，点击保存以关联商品') }} />
     <Drawer width={720} open={Boolean(editing)} title={editing?.model ? formatModelLabel(editing.model) : '型号属性'}
       onClose={() => { if (!busy) { detailSeq.current += 1; setEditing(undefined); setDetail(undefined) } }}

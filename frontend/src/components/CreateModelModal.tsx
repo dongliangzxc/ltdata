@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert, Button, Col, Divider, Form, Input, InputNumber,
-  Modal, Row, Select, Typography, Checkbox,
+  Modal, Row, Select, Typography, Checkbox, Spin,
 } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { useRequest } from 'ahooks'
 import {
   createModel,
   listModelExtraFields,
+  listMetadata,
   type BrandItem,
   type CreateModelPayload,
   type MatchMetadataSpec,
@@ -18,6 +19,7 @@ import {
 import CreateBrandModal from './CreateBrandModal'
 import HoverZoomImage from './HoverZoomImage'
 import { loadAllBrandOptions } from '../utils/brandOptions'
+import { loadCategoryMetadata } from '../utils/categoryMetadata.mjs'
 
 const { Text } = Typography
 
@@ -49,7 +51,6 @@ type CreateModelModalProps = {
   defaultCategoryCode?: string | null
   defaultCategoryName?: string | null
   categoryOptions?: CategoryOption[]
-  metadataSpecs?: MatchMetadataSpec[]
   brandSuggestion?: string | null
   productImage?: string | null
   productName?: string | null
@@ -70,7 +71,6 @@ export default function CreateModelModal({
   defaultCategoryCode,
   defaultCategoryName,
   categoryOptions = [],
-  metadataSpecs = [],
   brandSuggestion,
   productImage,
   productName,
@@ -86,6 +86,11 @@ export default function CreateModelModal({
   const [fillSpecsNow, setFillSpecsNow] = useState(false)
   const deferSpecs = allowDeferredSpecs && !fillSpecsNow
   const [brandModalOpen, setBrandModalOpen] = useState(false)
+  const [metadataState, setMetadataState] = useState<{
+    category: string | null; fields: MatchMetadataSpec[]; loading: boolean; error: boolean
+  }>({ category: null, fields: [], loading: false, error: false })
+  const [metadataRetry, setMetadataRetry] = useState(0)
+  const metadataSeqRef = useRef(0)
   const hasProductPreview = Boolean(productImage)
 
   const { data: extraFieldsData } = useRequest(() => listModelExtraFields().then(r => r.data))
@@ -108,6 +113,26 @@ export default function CreateModelModal({
     () => (selectedCategoryCode ? extraFieldsByCategory[selectedCategoryCode] ?? [] : []),
     [selectedCategoryCode, extraFieldsByCategory]
   )
+  const metadataCurrent = metadataState.category === selectedCategoryCode
+  const metadataSpecs = metadataCurrent ? metadataState.fields : []
+  const metadataReady = !selectedCategoryCode || (metadataCurrent && !metadataState.loading && !metadataState.error)
+
+  useEffect(() => {
+    const seq = ++metadataSeqRef.current
+    form.resetFields([['spec_values']])
+    setMetadataState({ category: selectedCategoryCode, fields: [], loading: Boolean(open && selectedCategoryCode), error: false })
+    if (open && selectedCategoryCode) {
+      const isCurrent = () => seq === metadataSeqRef.current
+      void loadCategoryMetadata(selectedCategoryCode, params => listMetadata(params).then(r => r.data), isCurrent)
+        .then(fields => {
+          if (fields && isCurrent()) setMetadataState({ category: selectedCategoryCode, fields, loading: false, error: false })
+        })
+        .catch(() => {
+          if (isCurrent()) setMetadataState({ category: selectedCategoryCode, fields: [], loading: false, error: true })
+        })
+    }
+    return () => { metadataSeqRef.current += 1 }
+  }, [open, selectedCategoryCode, metadataRetry, form])
 
   const requiredSpecs = useMemo(
     () => metadataSpecs.filter(spec => spec.required),
@@ -154,11 +179,20 @@ export default function CreateModelModal({
   }
 
   const handleOk = async () => {
-    const values = await form.validateFields()
+    if (!deferSpecs && !metadataReady) return
+    const metadataSeq = metadataSeqRef.current
+    let values: CreateModelFormValues
+    try {
+      values = await form.validateFields()
+    } catch {
+      // Form displays field errors; validation failure is not an unhandled promise.
+      return
+    }
+    if (metadataSeq !== metadataSeqRef.current) return
     setSaving(true)
     try {
-      const specs: ModelSpecPayload[] = Object.entries(deferSpecs ? {} : values.spec_values ?? {})
-        .map(([specName, specValue]) => ({ spec_name: specName, spec_value: trimOrNull(specValue) }))
+      const specs: ModelSpecPayload[] = (deferSpecs ? [] : metadataSpecs)
+        .map(spec => ({ spec_name: spec.spec_name, spec_value: trimOrNull(values.spec_values?.[spec.spec_name]) }))
         .filter(spec => spec.spec_value)
 
       const selectedCategoryCode = defaultCategoryCode || values.category_code || null
@@ -181,6 +215,8 @@ export default function CreateModelModal({
       const res = await createModel(payload)
       onCreated?.(res.data)
       form.resetFields()
+    } catch {
+      // API interceptor displays the failure; keep entered values for correction/retry.
     } finally {
       setSaving(false)
     }
@@ -193,6 +229,7 @@ export default function CreateModelModal({
         open={open}
         onOk={handleOk}
         confirmLoading={saving}
+        okButtonProps={{ disabled: !deferSpecs && !metadataReady }}
         onCancel={() => { form.resetFields(); onCancel() }}
         okText={deferSpecs ? '仅保存型号' : '创建'}
         cancelText="取消"
@@ -269,6 +306,7 @@ export default function CreateModelModal({
               ) : (
                 <Form.Item label="品类" name="category_code">
                   <Select
+                    disabled={saving}
                     allowClear
                     showSearch
                     placeholder="请选择品类"
@@ -311,8 +349,15 @@ export default function CreateModelModal({
             {deferSpecs && <div><Text type="secondary">可以先只保存型号基础信息，导出核对后再补属性。</Text></div>}
           </div>}
           {!deferSpecs && <>
-          {metadataSpecs.length === 0 ? (
-            <Text type="secondary">选择品类后可填写规格属性；当前没有可用字段定义。</Text>
+          {!selectedCategoryCode ? (
+            <Text type="secondary">请先选择品类，再填写对应规格属性。</Text>
+          ) : !metadataCurrent || metadataState.loading ? (
+            <Spin tip="正在加载品类字段定义…"><div style={{ minHeight: 64 }} /></Spin>
+          ) : metadataState.error ? (
+            <Alert type="error" showIcon message="品类字段定义加载失败，请重试后创建。"
+              action={<Button size="small" onClick={() => setMetadataRetry(value => value + 1)}>重新加载字段</Button>} />
+          ) : metadataSpecs.length === 0 ? (
+            <Text type="secondary">当前品类没有配置规格字段，可填写基础信息后创建。</Text>
           ) : (
             <>
               <Text type="secondary" style={{ fontSize: 12 }}>必填</Text>
@@ -323,11 +368,12 @@ export default function CreateModelModal({
               ) : (
                 <Row gutter={12} style={{ marginTop: 4 }}>
                   {requiredSpecs.map(spec => (
-                    <Col span={12} key={spec.id}>
+                    <Col span={12} key={`${selectedCategoryCode}:${spec.id}`}>
                       <Form.Item
                         label={spec.spec_name}
                         name={['spec_values', spec.spec_name]}
-                        rules={[{ required: true, message: `请填写${spec.spec_name}` }]}
+                        preserve={false}
+                        rules={[{ required: true, whitespace: true, message: `请填写${spec.spec_name}` }]}
                       >
                         <Input placeholder={`请填写${spec.spec_name}`} />
                       </Form.Item>
@@ -343,8 +389,8 @@ export default function CreateModelModal({
               ) : (
                 <Row gutter={12} style={{ marginTop: 4 }}>
                   {optionalSpecs.map(spec => (
-                    <Col span={12} key={spec.id}>
-                      <Form.Item label={spec.spec_name} name={['spec_values', spec.spec_name]}>
+                    <Col span={12} key={`${selectedCategoryCode}:${spec.id}`}>
+                      <Form.Item label={spec.spec_name} name={['spec_values', spec.spec_name]} preserve={false}>
                         <Input placeholder="不填写也可创建" />
                       </Form.Item>
                     </Col>

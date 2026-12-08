@@ -1,0 +1,28 @@
+{
+  "status": "passed",
+  "browserChecks": 15,
+  "pageErrors": 0,
+  "serverErrors": 0,
+  "metadataUnchanged": true,
+  "originalMatchesUnchanged": true,
+  "newModels": 4,
+  "newSpecs": 4,
+  "dataCountsBefore": {
+    "models": 8,
+    "model_specs": 4,
+    "metadata_specs": 230,
+    "match_results": 19,
+    "raw_data": 19,
+    "clean_jobs": 7
+  },
+  "dataCountsAfter": {
+    "models": 12,
+    "model_specs": 8,
+    "metadata_specs": 230,
+    "match_results": 19,
+    "raw_data": 19,
+    "clean_jobs": 7
+  },
+  "manualDownloadExact": true,
+  "deployed": false
+}

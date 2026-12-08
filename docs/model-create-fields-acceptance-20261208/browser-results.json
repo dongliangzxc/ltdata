@@ -1,0 +1,128 @@
+{
+  "checks": [
+    {
+      "name": "01 耳机17字段来自真实定义，必填wearing_type可见，不混入相近品类",
+      "status": "passed",
+      "evidence": {
+        "configured": 17,
+        "required": "wearing_type",
+        "neighborExcluded": true
+      }
+    },
+    {
+      "name": "02 必填空值及纯空格阻止创建，无请求写入",
+      "status": "passed",
+      "evidence": {
+        "postCalls": 0
+      }
+    },
+    {
+      "name": "03 正常创建含必填及选填，列表展开及真实持久化一致",
+      "status": "passed",
+      "evidence": {
+        "model": 9,
+        "specs": 3,
+        "attributesComplete": true
+      }
+    },
+    {
+      "name": "04 切换品类清空同名和旧字段，清空品类不保留规格",
+      "status": "passed",
+      "evidence": {
+        "staleValues": 0
+      }
+    },
+    {
+      "name": "05 旧品类延迟真实请求不覆盖新选择，加载期间禁用创建",
+      "status": "passed",
+      "evidence": {
+        "staleResponseIgnored": true
+      }
+    },
+    {
+      "name": "06 字段网络失败明确提示并禁用创建，重试读取真实API",
+      "status": "passed",
+      "evidence": {
+        "retry": true
+      }
+    },
+    {
+      "name": "07 取消重开读取新定义并清空字段，不继承旧弹窗",
+      "status": "passed",
+      "evidence": {
+        "freshDefinition": true
+      }
+    },
+    {
+      "name": "08 205字段完整分页，第二页必填不遗漏",
+      "status": "passed",
+      "evidence": {
+        "fields": 205,
+        "pages": [
+          "1",
+          "2"
+        ]
+      }
+    },
+    {
+      "name": "09 未定义字段品类正常创建，旧规格不会提交",
+      "status": "passed",
+      "evidence": {
+        "specs": 0
+      }
+    },
+    {
+      "name": "10 清洗单条默认延后可建型号，立即填属性加载必填并保存",
+      "status": "passed",
+      "evidence": {
+        "model": 11,
+        "attributesComplete": true
+      }
+    },
+    {
+      "name": "11 清洗批量新建不再因旧空数组缺字段，保留仅基础保存",
+      "status": "passed",
+      "evidence": {
+        "batchFieldsLoaded": true
+      }
+    },
+    {
+      "name": "12 型号分组入口自动取字段，延后保存基础型号仍可用",
+      "status": "passed",
+      "evidence": {
+        "model": 12,
+        "attributesComplete": false
+      }
+    },
+    {
+      "name": "13 权限品类隔离、越权写入拒绝及匿名鉴权",
+      "status": "passed",
+      "evidence": {
+        "forbidden": 403,
+        "hiddenDefinitions": 0,
+        "anonymous": 401
+      }
+    },
+    {
+      "name": "14 手册显示搜索和真实下载一致，1024布局及错误审计",
+      "status": "passed",
+      "evidence": {
+        "downloadExact": true,
+        "viewport": 1024,
+        "pageErrors": 0,
+        "server500": 0
+      }
+    },
+    {
+      "name": "15 重复型号409保留输入并恢复按钮，无未捕获错误",
+      "status": "passed",
+      "evidence": {
+        "duplicate": 409,
+        "inputPreserved": true,
+        "pageErrors": 0
+      }
+    }
+  ],
+  "pageErrors": [],
+  "serverErrors": []
+}

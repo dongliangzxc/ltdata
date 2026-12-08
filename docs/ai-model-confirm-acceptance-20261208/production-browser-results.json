@@ -1,0 +1,89 @@
+{
+  "checks": [
+    {
+      "name": "01 正式Go配置与一次固定编码句连通，无商品数据发送",
+      "status": "passed",
+      "evidence": {
+        "provider": "opencode-go",
+        "model": "deepseek-v4.1-flash",
+        "connected": true,
+        "usage": {
+          "prompt_tokens": 47,
+          "completion_tokens": 35,
+          "total_tokens": 82
+        }
+      }
+    },
+    {
+      "name": "02 正式已有任务商品/型号视图可见模型确认分组与计数",
+      "status": "passed",
+      "evidence": {
+        "job": 384,
+        "category": "vrar",
+        "aiConfirmed": 0,
+        "groups": 0
+      }
+    },
+    {
+      "name": "03 只打开批量模型确认弹窗并取消，不提交正式型号判断",
+      "status": "passed",
+      "evidence": {
+        "job": 421,
+        "tab": "pending",
+        "submitted": false
+      }
+    },
+    {
+      "name": "04 全局匹配结果模型确认筛选及统计接口正常",
+      "status": "passed",
+      "evidence": {
+        "reviewed": 0,
+        "stats": 200
+      }
+    },
+    {
+      "name": "05 正式手册新流程/部署说明/搜索及真实完整下载一致",
+      "status": "passed",
+      "evidence": {
+        "filename": "洛图数据平台使用手册_2026-12-08.md",
+        "exactMatch": true,
+        "updatedAt": "2026-12-08"
+      }
+    },
+    {
+      "name": "06 正式1024入口和手册布局可用",
+      "status": "passed",
+      "evidence": {
+        "viewport": 1024,
+        "document": 1024
+      }
+    },
+    {
+      "name": "07 受限品类及管理员诊断边界保持，匿名拒绝",
+      "status": "passed",
+      "evidence": {
+        "categoryDenied": 404,
+        "diagnosticDenied": 403,
+        "globalVisibleRows": 0,
+        "anonymous": [
+          401,
+          401
+        ]
+      }
+    },
+    {
+      "name": "08 正式写请求审计和页面错误审计",
+      "status": "passed",
+      "evidence": {
+        "businessWrites": 0,
+        "fixedDiagnosticCalls": 1,
+        "pageErrors": 0,
+        "server500": 0
+      }
+    }
+  ],
+  "pageErrors": [],
+  "serverErrors": [],
+  "blockedBusinessWrites": [],
+  "diagnosticCalls": 1
+}

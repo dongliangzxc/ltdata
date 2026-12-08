@@ -1,0 +1,8 @@
+{
+  "baselineFailuresAndErrors": 86,
+  "finalFailuresAndErrors": 86,
+  "sameNamesAndTypes": true,
+  "newFailures": 0,
+  "counts": "1745 passed, 80 failed, 6 errors, 1 skipped, 7 xfailed, 2 xpassed",
+  "frontend": "67 test files passed"
+}

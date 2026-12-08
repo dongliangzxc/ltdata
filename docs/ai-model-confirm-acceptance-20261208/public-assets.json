@@ -1,0 +1,32 @@
+[
+  {
+    "path": "index.html",
+    "sha256": "724fd33dda1f96f7580a8931cb6b85109efd08d051be172b231f2ef9d59e02c5",
+    "matched": true
+  },
+  {
+    "path": "assets/index-Di26zCjR.js",
+    "sha256": "bf8816989667178e2dc504095dafc9dc6eaa51b722b369c33f70527966e639a0",
+    "matched": true
+  },
+  {
+    "path": "assets/vendor-antd-DeWD8T5o.js",
+    "sha256": "1d19ca99ea849b3b9f58b6dae75a878920572061e87024beb50ddff556fb8372",
+    "matched": true
+  },
+  {
+    "path": "assets/vendor-utils-CLXVh_8c.js",
+    "sha256": "dcf8e3d5c3809e2aa32839461b157ace213a855d071d0b6e0566d025015ddc5f",
+    "matched": true
+  },
+  {
+    "path": "assets/vendor-react-CBXNyqj4.js",
+    "sha256": "a842a4b84ebc87d9c949850b1bcd154077c84a1d6c39b85b060aef7e18f9dd78",
+    "matched": true
+  },
+  {
+    "path": "assets/index-D8nJ3JtN.css",
+    "sha256": "f951779a0344b76cb23b0412e5c7a5b041e0e77c6404c2063f8889f870e1cd8c",
+    "matched": true
+  }
+]

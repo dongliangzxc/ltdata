@@ -28,6 +28,7 @@ import {
 } from '../../services/api'
 import ProgressModal from '../../components/ProgressModal'
 import { reviewUploadWarnings } from './UploadWarnings'
+import { templateMapping } from './templateMapping'
 
 const { Text } = Typography
 const { Option } = Select
@@ -304,8 +305,9 @@ const buildAutoMapping = (headersResult: HeadersResult, overrideTemplate?: Templ
   }
   const template = overrideTemplate ?? headersResult.suggested_template
   if (template) {
+    const resolved = templateMapping(columns, template.mapping, template.platform)
     for (const col of columns) {
-      const target = template.mapping[col]
+      const target = resolved[col]
       if (target && target !== '__ext__') mapping[col] = target
     }
   }
@@ -404,8 +406,9 @@ function MappingCard({
 
   const applyTemplate = (tmpl: TemplateRow) => {
     const newMap: Record<string, string> = {}
+    const resolved = templateMapping(columns, tmpl.mapping, tmpl.platform)
     for (const col of columns) {
-      const target = tmpl.mapping[col]
+      const target = resolved[col]
       if (target) newMap[col] = target
     }
     setMapping(newMap)

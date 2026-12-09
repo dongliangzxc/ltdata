@@ -35,6 +35,7 @@ from app.services.currency_service import get_country
 from app.services.rawdata_cache import invalidate_rawdata_cache
 from app.services.filename_metadata import parse_filename_metadata
 from app.services.kuaishou import MAPPING as KUAISHOU_MAPPING, is_kuaishou_columns, is_kuaishou_mapping
+from app.services.overseas_templates import adapt_mapping, header_key
 from app.services.upload_validation import inspect_upload_values
 from app.services.data_period import apply_record_period, inspect_upload_periods, normalize_week, normalize_week_selection
 from app.services.import_helper import (
@@ -1043,7 +1044,16 @@ def _col_fingerprint(columns: list) -> str:
 
 def _find_best_template(columns: list, db: Session):
     """Return (best_template, match_score 0-100). Tries exact fingerprint first, then Jaccard."""
-    return _ih_find_best_template(columns, "sales", db)
+    best, score = _ih_find_best_template(columns, "sales", db)
+    normalized = {header_key(column) for column in columns}
+    for template in db.query(ColumnTemplate).filter(
+        ColumnTemplate.module == "sales", ColumnTemplate.platform.in_(["amazon", "shopee"]),
+    ).all():
+        keys = {header_key(column) for column in template.mapping}
+        candidate = round(len(normalized & keys) / len(normalized | keys) * 100) if normalized | keys else 0
+        if candidate > score:
+            best, score = template, candidate
+    return best, score
 
 
 def _cleanup_old_tmp(tmp_dir: Path, max_age_hours: int = 24) -> None:
@@ -1162,7 +1172,7 @@ def upload_headers(
             "id": best_tmpl.id,
             "name": best_tmpl.name,
             "platform": best_tmpl.platform,
-            "mapping": best_tmpl.mapping,
+            "mapping": adapt_mapping(columns, best_tmpl.mapping, best_tmpl.platform),
             "ignore_columns": best_tmpl.ignore_columns or [],
         }
 

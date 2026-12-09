@@ -1,0 +1,12 @@
+{
+  "production_browser_checks": 6,
+  "mysql_checks": 5,
+  "public_assets": 6,
+  "new_failures": 0,
+  "legacy_failure_error_count": 86,
+  "migration": "p85a1b2c3d4e5",
+  "old_templates_retained": 10,
+  "templates_added": 2,
+  "after_browser_sample_metrics_unchanged": true,
+  "production_business_writes": 0
+}

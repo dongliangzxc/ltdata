@@ -2,7 +2,8 @@
 import csv,io,json,time,subprocess
 from pathlib import Path
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
+import threading,urllib.request,urllib.error,uuid
+import uvicorn
 from sqlalchemy import text
 from app.models.database import Base,engine,SessionLocal
 from app.models.analytics_db import AnalyticsBase,analytics_engine
@@ -24,7 +25,32 @@ check('MySQL actual p84→p85 migration and 2 canonical templates')
 subprocess.run(['alembic','upgrade','head'],check=True,capture_output=True)
 check('Migration repeat preserves exactly two templates')
 app=FastAPI();app.include_router(upload.router)
-with TestClient(app) as client:
+class Response:
+ def __init__(self,status,body):self.status_code=status;self.text=body.decode()
+ def json(self):return json.loads(self.text)
+class RealHTTPClient:
+ def __enter__(self):
+  self.server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=18080,log_level='warning'))
+  self.thread=threading.Thread(target=self.server.run,daemon=True);self.thread.start()
+  for _ in range(100):
+   if self.server.started:return self
+   time.sleep(.05)
+  raise RuntimeError('QA API did not start')
+ def __exit__(self,*args):self.server.should_exit=True;self.thread.join(5)
+ def request(self,method,url,data=None,headers=None):
+  request=urllib.request.Request('http://127.0.0.1:18080'+url,data=data,headers=headers or {},method=method)
+  try:
+   with urllib.request.urlopen(request,timeout=15) as response:return Response(response.status,response.read())
+  except urllib.error.HTTPError as error:return Response(error.code,error.read())
+ def get(self,url):return self.request('GET',url)
+ def post(self,url,files=None,json=None):
+  if files:
+   name,content=files['file'];boundary='qa'+uuid.uuid4().hex
+   data=(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\nContent-Type: text/csv\r\n\r\n').encode()+content+f'\r\n--{boundary}--\r\n'.encode()
+   return self.request('POST',url,data,{'Content-Type':'multipart/form-data; boundary='+boundary})
+  import json as json_module
+  return self.request('POST',url,json_module.dumps(json).encode(),{'Content-Type':'application/json'})
+with RealHTTPClient() as client:
  for platform,(name,mapping) in MAPPINGS.items():
   buf=io.StringIO();writer=csv.writer(buf)
   columns=[k+'(₫)' if v in {'price','sales_amount'} else k for k,v in mapping.items()]

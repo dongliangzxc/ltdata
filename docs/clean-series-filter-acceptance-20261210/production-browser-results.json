@@ -1,0 +1,81 @@
+{
+  "phase": "after",
+  "checks": [
+    {
+      "name": "01 正式详情字段列表移除、属性上移且按钮原位",
+      "status": "passed",
+      "evidence": {
+        "job": 305,
+        "item": 3714277,
+        "buttons": [
+          "排除",
+          "忽略",
+          "转移到其他任务",
+          "继续下一条",
+          "新建型号",
+          "只补型号 / 补属性",
+          "打开商品"
+        ],
+        "movedUp": 485,
+        "modelAndAttrsUnchanged": true
+      }
+    },
+    {
+      "name": "02 正式产品系列检索、统计与MySQL独立核对",
+      "status": "passed",
+      "evidence": {
+        "keyword": "8 Pro",
+        "list": 11,
+        "summary": 11,
+        "statuses": {
+          "url_matched": 11
+        },
+        "noResult": 0,
+        "blankRestores": true
+      }
+    },
+    {
+      "name": "03 系列筛选、可用预览及干扰项回退",
+      "status": "passed",
+      "evidence": {
+        "preview": {
+          "notCovered": true,
+          "reason": "当前首屏没有关联系列且可批量确认的待确认记录；隔离环境已覆盖22条跨页提交"
+        },
+        "filteredFieldReset": true
+      }
+    },
+    {
+      "name": "04 型号分组及手册新旧内容",
+      "status": "passed",
+      "evidence": {
+        "modelGroups": true,
+        "newAndOldGuides": true,
+        "manualDownloadExact": true
+      }
+    },
+    {
+      "name": "05 既有受限账号和匿名鉴权",
+      "status": "passed",
+      "evidence": {
+        "limited": {
+          "ownTask": 306,
+          "hiddenRead": 404
+        },
+        "anonymous": 401
+      }
+    },
+    {
+      "name": "06 正式只读审计",
+      "status": "passed",
+      "evidence": {
+        "businessWrites": 0,
+        "pageErrors": 0,
+        "server500": 0
+      }
+    }
+  ],
+  "pageErrors": [],
+  "serverErrors": [],
+  "blockedWrites": []
+}

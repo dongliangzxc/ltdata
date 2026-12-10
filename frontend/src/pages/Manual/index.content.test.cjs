@@ -49,6 +49,11 @@ const { pathToFileURL } = require('node:url')
   const faqText = JSON.stringify(content.sections.find(s => s.id === 'faq'))
   for (const phrase of ['没有出现联想提示', '选择了已有属性值']) assert(faqText.includes(phrase))
   const review = content.sections.find(section => section.id === 'review')
+  assert(searchSections(content.sections, '型号选项中的产品系列').some(section => section.id === 'review'), '系列展示规则必须可搜索')
+  const seriesNote = review.blocks.find(block => block.title === '型号选项中的产品系列')
+  for (const phrase of ['不根据品牌', '无品牌', '一键确认', '型号失效', '型号名称仍可用于搜索', '型号ID']) {
+    assert(seriesNote?.text.includes(phrase), `系列展示说明遗漏：${phrase}`)
+  }
   const queueTable = review.blocks.find(block => block.type === 'table')
   assert.equal(queueTable.rows.length, 13, 'Review instructions include the model-confirmed and staged queues for enabled categories')
   for (const name of ['机型待核对', '待补属性']) {

@@ -46,6 +46,37 @@ async function main() {
   const incomplete = buildModelSelectOptions([{ id: 9, brand_code: 'B', model_code: '8+128G', series: 'Tab A', attributes_complete: false }])[0]
   assert.equal(incomplete.label, '[B] Tab A 8+128G · 属性待补', '缺属性型号仍可选，但应明确显示待补状态')
   assert.equal(xdf.label, '[XDF] K10')
+  // 品牌不影响系列显示；名称（含占位符）不得抢占系列和型号码。
+  for (const brand of ['无品牌', '其他品牌', '其他', '未知品牌', '未知', '未识别品牌', 'UNKNOWN', 'OTHER', 'OTHERS', 'AUDIT', '']) {
+    for (const name of ['-', '4G500W太阳能支持', '', null]) {
+      const option = buildModelSelectOptions([{ id: 20, brand_code: brand, series: ' A系列 ', model_code: ' K2 ', model_name: name }])[0]
+      assert.equal(option.label, `${brand ? `[${brand}] ` : ''}A系列 K2`, `品牌${brand}、名称${name}不能隐藏系列`)
+      assert.ok(option.searchText.includes('a系列'))
+      if (name && name !== '-') assert.ok(option.searchText.includes(name.toLocaleLowerCase()), '名称仍能检索')
+    }
+  }
+  const boundaries = buildModelSelectOptions([
+    { id: 21, brand_code: '无品牌', series: null, model_code: '-', model_name: '旧名称' },
+    { id: 22, brand_code: '无品牌', series: 'A系列', model_code: null, attributes_complete: false },
+    { id: 23, brand_code: '无品牌', series: 'Same', model_code: 'same' },
+    { id: 24, brand_code: '无品牌', series: 'B系列', model_code: '-', model_name: '-' },
+    { id: 25, brand_code: '无品牌', series: 'C系列', model_code: '-', model_name: '-' },
+    { id: 26, brand_code: '无品牌', series: 'B系列', model_code: '-', model_name: '-' },
+  ])
+  assert.equal(boundaries.find(o => o.value === 21).label, '[无品牌] -')
+  assert.equal(boundaries.find(o => o.value === 22).label, '[无品牌] A系列 待补 · 属性待补')
+  assert.equal(boundaries.find(o => o.value === 23).label, '[无品牌] Same')
+  assert.notEqual(boundaries.find(o => o.value === 24).label, boundaries.find(o => o.value === 25).label)
+  assert.equal(boundaries.length, 6, '相同文案的不同型号ID仍须保留，不能改变实际选型')
+  const pageSource = fs.readFileSync(path.join(__dirname, 'index.tsx'), 'utf8')
+  const helpers = pageSource.slice(pageSource.indexOf('const modelChoiceLabel'), pageSource.indexOf('const isCandidateValidForBatch'))
+  const helperModule = { exports: {} }
+  new Function('formatModelLabel', 'exports', ts.transpileModule(helpers + '\nexport { modelChoiceLabel, candidateDistributionLabel }', {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText)(labelModule.exports.formatModelLabel, helperModule.exports)
+  const fixture = { id: 30, brand_code: '无品牌', series: '太阳能系列', model_code: '-', model_name: '-' }
+  assert.equal(helperModule.exports.modelChoiceLabel(fixture), '[无品牌] 太阳能系列 -', '批量确认及失效重指定应显示系列')
+  assert.equal(helperModule.exports.candidateDistributionLabel(fixture.brand_code, fixture.model_code, fixture.model_name, fixture.series), '[无品牌] 太阳能系列 -', '批量预览与选择文案一致')
   for (const keyword of ['xdf', '新东方', 'k10', '学习机']) {
     assert.ok(xdf.searchText.includes(keyword), `搜索索引应覆盖 ${keyword}`)
   }

@@ -78,18 +78,7 @@ const renderMatchSource = (source?: string | null) => {
 const getTopCandidate = (item: PendingItem): MatchCandidateOut | undefined =>
   item.candidates?.slice().sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))[0]
 
-const GENERIC_BRAND_CODES = new Set([
-  '无品牌', '其他品牌', '其他', '未知品牌', '未知', '未识别品牌', 'UNKNOWN', 'OTHER',
-])
-
-const modelChoiceLabel = (model: ModelOption): string => {
-  const brand = (model.brand_code || '').trim()
-  const name = (model.model_name || '').trim()
-  if (name && GENERIC_BRAND_CODES.has(brand.toUpperCase())) {
-    return `${brand ? `[${brand}] ` : ''}${name}`.trim()
-  }
-  return formatModelLabel(model)
-}
+const modelChoiceLabel = (model: ModelOption): string => formatModelLabel(model)
 
 const candidateDistributionLabel = (
   brand_code: string | null | undefined,
@@ -97,11 +86,7 @@ const candidateDistributionLabel = (
   model_name: string | null | undefined,
   series: string | null | undefined,
 ): string => {
-  const brand = (brand_code || '').trim()
-  const name = (model_name || '').trim()
-  const code = (model_code || '').trim()
-  const model = name && GENERIC_BRAND_CODES.has(brand.toUpperCase()) ? name : code
-  return `[${brand}]${series ? ` [${series}]` : ''} ${model}`
+  return formatModelLabel({ brand_code, model_code, model_name, series })
 }
 
 const isCandidateValidForBatch = (item: PendingItem): { ok: boolean; reason?: string } => {

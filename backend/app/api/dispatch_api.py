@@ -1607,6 +1607,20 @@ def get_rule_coverage(
     platform_values = sorted({platform.strip().lower() for platform in platforms or [] if platform.strip()})
     platform_expr = func.lower(RawDataRecord.platform)
 
+    rules_q = (
+        db.query(DispatchRule, Category.name.label("category_name"))
+        .outerjoin(Category, DispatchRule.category_code == Category.code)
+        .filter(DispatchRule.is_active == 1)
+    )
+    if category_values:
+        rules_q = rules_q.filter(DispatchRule.category_code.in_(category_values))
+    if scoped_codes is not None:
+        rules_q = rules_q.filter(DispatchRule.category_code.in_(scoped_codes))
+    if platform_values:
+        rules_q = rules_q.filter(or_(DispatchRule.platform.is_(None), func.lower(DispatchRule.platform).in_(platform_values)))
+    rules = rules_q.order_by(DispatchRule.category_code, DispatchRule.priority, DispatchRule.id).all()
+
+
     latest_batches = _latest_done_batch_subquery(db)
     data_q = (
         db.query(
@@ -1629,6 +1643,9 @@ def get_rule_coverage(
     if platform_values:
         data_q = data_q.filter(platform_expr.in_(platform_values))
     data_q = _apply_category_scope(data_q, DispatchItem.category_code, scoped_codes)
+    # Count only categories with visible applicable rules; unrelated category pools
+    # can contain millions of rows and cannot contribute to the displayed counts.
+    data_q = data_q.filter(DispatchItem.category_code.in_(sorted({rule.category_code for rule, _ in rules})))
     data_rows = data_q.group_by(
         RawDataRecord.month,
         RawDataRecord.week_of_month,
@@ -1651,18 +1668,6 @@ def get_rule_coverage(
         if row.rule_id is not None:
             counts[(row.month, row.platform, row.week_of_month, row.rule_id)] = int(row.count or 0)
 
-    rules_q = (
-        db.query(DispatchRule, Category.name.label("category_name"))
-        .outerjoin(Category, DispatchRule.category_code == Category.code)
-        .filter(DispatchRule.is_active == 1)
-    )
-    if category_values:
-        rules_q = rules_q.filter(DispatchRule.category_code.in_(category_values))
-    if scoped_codes is not None:
-        rules_q = rules_q.filter(DispatchRule.category_code.in_(scoped_codes))
-    if platform_values:
-        rules_q = rules_q.filter(or_(DispatchRule.platform.is_(None), func.lower(DispatchRule.platform).in_(platform_values)))
-    rules = rules_q.order_by(DispatchRule.category_code, DispatchRule.priority, DispatchRule.id).all()
 
     rows = []
     empty_rule_ids: set[int] = set()

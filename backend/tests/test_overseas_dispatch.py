@@ -150,3 +150,30 @@ def test_group_preflight_accepts_rule_for_nonfirst_platform(client_and_db, monke
     _set_dispatch_user(client, category_permissions=['no-valid-category'])
     assert client.get('/api/dispatch/batches').json() == []
     assert client.get(f"/api/dispatch/batches/{zero['id']}/unmatched").status_code == 403
+
+
+@pytest.mark.parametrize('explicit_category', [False, True])
+def test_coverage_count_query_excludes_unrelated_category_pools(client_and_db, explicit_category):
+    from sqlalchemy import event
+    client, db = client_and_db
+    db.add_all([Category(code='airpurifier', name='空气净化器'), Category(code='speaker', name='音箱')]); db.commit()
+    seed(db, name='unresolved.xlsx')
+    air = rule(db)
+    rule(db, code='speaker', platform='jd')
+    captured = []
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        if 'count(dispatch_items.id)' in statement:
+            captured.append((statement, parameters))
+    event.listen(db.bind, 'before_cursor_execute', capture)
+    try:
+        params = {'months':202609, 'platforms':'shopee'}
+        if explicit_category:params['category_codes']='airpurifier'
+        result = client.get('/api/dispatch/rule-coverage', params=params)
+    finally:
+        event.remove(db.bind, 'before_cursor_execute', capture)
+    assert result.status_code == 200
+    assert result.json()['total'] == 1 and result.json()['rows'][0]['rule_id'] == air.id
+    assert len(captured) == 1
+    sql, bindings = captured[0]
+    assert 'dispatch_items.category_code IN' in sql
+    assert 'airpurifier' in bindings and 'speaker' not in bindings

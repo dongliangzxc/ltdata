@@ -27,7 +27,7 @@ def sqlite_progress(db,job,**values):
 upload._update_upload_job_progress=sqlite_progress
 with SessionLocal() as db:
     for name,admin,permissions,cats in [('audit_admin',1,[],[]),('audit_air',0,['data_management','processing_workbench'],['airpurifier']),('audit_no_directory',0,['product_management'],['airpurifier'])]:
-        db.add(User(username=name,name=name,hashed_password=security.hash_password('LocalAudit123!'),is_admin=admin,is_active=1,permissions=permissions,category_permissions=cats))
+        db.add(User(username=name,name=name,hashed_password=security.hash_password('LocalAudit123!'),is_admin=admin,is_active=1,permissions=permissions,category_permissions=cats,dispatch_export_categories=['airpurifier'] if name=='audit_air' else []))
     db.add_all([Country(code='VN',name_cn='越南',currency_code='VND',region='overseas',is_active=1),Country(code='CN',name_cn='中国',currency_code='CNY',region='domestic',is_active=1),Country(code='US',name_cn='美国',currency_code='USD',region='overseas',is_active=1)])
     db.add_all([Category(code='speaker',name='音箱'),Category(code='headphone',name='耳机')])
     for platform,(name,mapping) in MAPPINGS.items():db.add(ColumnTemplate(name=name,platform=platform,mapping=mapping,is_builtin=1))

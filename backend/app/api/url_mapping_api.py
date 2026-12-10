@@ -40,7 +40,7 @@ _PLATFORM_MAP = {
     "SUNING": "suning", "苏宁": "suning",
     "快手": "kuaishou", "KUAISHOU": "kuaishou", "kuaishou": "kuaishou",
     "DOUYIN": "douyin", "抖音": "douyin", "DY": "douyin",
-    "AMAZON": "amazon", "TikTok": "tiktok", "tiktok": "tiktok", "TK": "tiktok", "tk": "tiktok", "TT": "tiktok", "tt": "tiktok",
+    "AMAZON": "amazon", "TIKTOK": "tiktok", "TikTok": "tiktok", "tiktok": "tiktok", "TK": "tiktok", "tk": "tiktok", "TT": "tiktok", "tt": "tiktok",
         "亚马逊": "amazon", "AMZ": "amazon",
     "SHOPEE": "shopee", "虾皮": "shopee", "西皮": "shopee",
 }

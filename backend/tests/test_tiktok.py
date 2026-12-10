@@ -153,6 +153,7 @@ def test_aliases_in_downstream_services():
  for value in ['TK','tk','TT','TikTok','tiktok']:
   assert normalize_platform(value)==task_platform(value)=='tiktok'
   assert _PLATFORM_MAP[value]=='tiktok'
+  assert _PLATFORM_MAP[value.upper()]=='tiktok'
  assert model_id('https://shop.tiktok.com/view/product/000123?region=MY','tiktok')=='000123'
 
 

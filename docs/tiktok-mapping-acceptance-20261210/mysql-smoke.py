@@ -10,6 +10,8 @@ from app.models.analytics_db import AnalyticsBase,analytics_engine
 from app.models.schemas import Country,Category,ColumnTemplate,RawDataRecord,UploadConfirmJob
 from app.api import upload
 from app.services.tiktok import MAPPING,NAME
+from app.api.url_mapping_api import _PLATFORM_MAP
+assert _PLATFORM_MAP["TIKTOK"]=="tiktok"
 checks=[]
 Base.metadata.create_all(engine);AnalyticsBase.metadata.create_all(analytics_engine)
 subprocess.run(['alembic','stamp','p85a1b2c3d4e5'],check=True,capture_output=True)

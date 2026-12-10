@@ -29,4 +29,9 @@ for platform in ['shopee','amazon','jd','tmall','taobao','douyin','kuaishou']:
  with p.open('w',encoding='utf-8-sig',newline='') as f:
   w=csv.writer(f);w.writerow(mapping);w.writerow([values.get(field,'') for field in mapping.values()])
  files[platform]=str(p)
+from openpyxl import Workbook
+w=Workbook();sheet=w.active;sheet.title='rawdata';sheet.append(['渠道','网址','品牌码','型号码','单价'])
+for platform,item in [('TikTok','900000000000000001'),('TIKTOK','900000000000000002')]:
+ sheet.append([platform,f'https://shop.tiktok.com/view/product/{item}?region=MY','TKQA','TK-QA',None])
+p=OUT/'url-mapping-aliases.xlsx';w.save(p);files['url_mapping']=str(p)
 (OUT/'fixtures.json').write_text(json.dumps(files,ensure_ascii=False,indent=2))

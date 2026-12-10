@@ -1,6 +1,9 @@
 {
   "checks": [
     {
+      "name": "TikTok及TIKTOK渠道经真实Excel接口导入，官方链接保留长字符串ID"
+    },
+    {
       "name": "TK内置19列模板、平台名称及删除保护"
     },
     {

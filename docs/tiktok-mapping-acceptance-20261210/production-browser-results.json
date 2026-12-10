@@ -1,0 +1,62 @@
+{
+  "checks": [
+    {
+      "name": "01 正式TK19列模板及原12套规则兼容",
+      "status": "passed",
+      "detail": {
+        "templateCount": 13,
+        "preserved": 12,
+        "newTemplates": 1
+      }
+    },
+    {
+      "name": "02 正式模板编辑只读检查并取消",
+      "status": "passed",
+      "detail": {
+        "open": true,
+        "saved": false
+      }
+    },
+    {
+      "name": "03 正式手册搜索、映射说明及实际下载一致",
+      "status": "passed",
+      "detail": {
+        "newGuide": true,
+        "legacyGuide": true,
+        "exactDownload": true
+      }
+    },
+    {
+      "name": "04 关联分发、清洗入口和真实只读接口",
+      "status": "passed",
+      "detail": {
+        "dispatch": true,
+        "cleanPage": true,
+        "uploadHistory": true
+      }
+    },
+    {
+      "name": "05 1024视口与匿名权限",
+      "status": "passed",
+      "detail": {
+        "viewport": 1024,
+        "anonymous": [
+          401,
+          401
+        ]
+      }
+    },
+    {
+      "name": "06 无正式业务写入、无页面异常/API500",
+      "status": "passed",
+      "detail": {
+        "businessWrites": 0,
+        "pageErrors": 0,
+        "server500": 0
+      }
+    }
+  ],
+  "pageErrors": [],
+  "serverErrors": [],
+  "blockedWrites": []
+}

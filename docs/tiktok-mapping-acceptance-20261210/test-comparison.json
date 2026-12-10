@@ -1,0 +1,8 @@
+{
+  "baseline_problems": 86,
+  "candidate_problems": 86,
+  "identical_names_and_types": true,
+  "new_failures": [],
+  "candidate_added_passes": 40,
+  "full_suite_passed": false
+}

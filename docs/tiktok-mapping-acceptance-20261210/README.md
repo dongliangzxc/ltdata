@@ -9,3 +9,5 @@
 本机Node20、Playwright、Chrome路径在脚本中明示；换环境时调整工具路径。SQLite进度元数据同事务、测试密码PBKDF2、同步清洗、停用LLM/翻译/统计预热，与生产差异不得隐藏。另有MySQL8严格模式真实HTTP演练脚本，使用独立内网、临时MySQL和QA镜像，不加载生产RDS配置。
 
 完整证据保存在本机outputs/tiktok-mapping-20261210和outputs/tiktok-release-20261210；正式截图/下载及令牌不纳入Git。
+
+正式只读复跑：`QA_RELEASE_DIR=outputs/tiktok-release-20261210 node docs/tiktok-mapping-acceptance-20261210/production-browser.cjs`。需要本机SSH部署权限与已有发布前模板快照；动态令牌仅在内存，不保存正式trace或HAR，所有业务写请求均阻止。

@@ -441,9 +441,11 @@ def get_match_summary(
     else:
         di_join_cond = (DispatchItem.raw_data_id == None)  # noqa: E711
 
-    allowed_search_fields = {"item_name", "brand_raw", "brand_code", "shop_name", "model_code"}
+    allowed_search_fields = {"item_name", "brand_raw", "brand_code", "shop_name", "model_code", "series"}
     if search_by not in allowed_search_fields:
         search_by = "item_name"
+    if search_by == "series":
+        keyword = (keyword or "").strip() or None
 
     # The default summary has no row-level filters.  Keep that query on the
     # match_results job/status index and only add joins when a supplied filter
@@ -455,7 +457,7 @@ def get_match_summary(
         or sales_min is not None
         or sales_max is not None
     )
-    needs_model = keyword is not None and search_by in {"brand_code", "model_code"}
+    needs_model = keyword is not None and search_by in {"brand_code", "model_code", "series"}
     needs_dispatch = bool(category_name)
 
     q = db.query(MatchResult.id).filter(MatchResult.clean_job_id == clean_job_id)
@@ -482,6 +484,8 @@ def get_match_summary(
             )
         elif search_by == "shop_name":
             q = q.filter(RawDataRecord.shop_name.ilike(pattern))
+        elif search_by == "series":
+            q = q.filter(ModelRecord.series.ilike(pattern))
         elif search_by == "model_code":
             q = q.filter(ModelRecord.model_code.ilike(pattern))
         else:
@@ -678,9 +682,11 @@ def _build_review_queue_query(
         .filter(MatchResult.clean_job_id == clean_job_id, MatchResult.match_status == tab)
     )
 
-    allowed_search_fields = {"item_name", "brand_raw", "brand_code", "shop_name", "model_code"}
+    allowed_search_fields = {"item_name", "brand_raw", "brand_code", "shop_name", "model_code", "series"}
     if search_by not in allowed_search_fields:
         search_by = "item_name"
+    if search_by == "series":
+        keyword = (keyword or "").strip() or None
     if keyword:
         pattern = f"%{keyword}%"
         if search_by == "brand_raw":
@@ -695,6 +701,8 @@ def _build_review_queue_query(
             )
         elif search_by == "shop_name":
             q = q.filter(RawDataRecord.shop_name.ilike(pattern))
+        elif search_by == "series":
+            q = q.filter(ModelRecord.series.ilike(pattern))
         elif search_by == "model_code":
             q = q.filter(ModelRecord.model_code.ilike(pattern))
         else:
@@ -782,9 +790,11 @@ def list_pending(
     else:
         q = q.filter(MatchResult.match_status == status)
 
-    allowed_search_fields = {"item_name", "brand_raw", "brand_code", "shop_name", "model_code"}
+    allowed_search_fields = {"item_name", "brand_raw", "brand_code", "shop_name", "model_code", "series"}
     if search_by not in allowed_search_fields:
         search_by = "item_name"
+    if search_by == "series":
+        keyword = (keyword or "").strip() or None
 
     if keyword:
         pattern = f"%{keyword}%"
@@ -801,6 +811,8 @@ def list_pending(
             )
         elif search_by == "shop_name":
             q = q.filter(RawDataRecord.shop_name.ilike(pattern))
+        elif search_by == "series":
+            q = q.filter(ModelRecord.series.ilike(pattern))
         elif search_by == "model_code":
             q = q.filter(ModelRecord.model_code.ilike(pattern))
         else:  # item_name（默认）
@@ -1818,6 +1830,8 @@ def _batch_status_filter_query(
             q = q.outerjoin(BrandRecord, BrandRecord.brand_code == ModelRecord.brand_code).filter(
                 ModelRecord.brand_code.ilike(pattern) | BrandRecord.brand_name.ilike(pattern)
             )
+        elif search_by == "series":
+            q = q.filter(ModelRecord.series.ilike(pattern))
         elif search_by == "model_code":
             q = q.filter(ModelRecord.model_code.ilike(pattern))
         else:

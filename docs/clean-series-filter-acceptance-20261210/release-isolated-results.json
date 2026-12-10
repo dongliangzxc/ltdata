@@ -1,0 +1,80 @@
+{
+  "checks": [
+    {
+      "name": "B01 实际布局与改前对照，属性上移且操作按钮原位",
+      "status": "passed",
+      "evidence": {
+        "movedUp": 805,
+        "buttonsFixed": true
+      }
+    },
+    {
+      "name": "B02 产品系列搜索、统计、无结果、清空与字段重置",
+      "status": "passed",
+      "evidence": {
+        "seriesMatched": 2,
+        "summaryTotal": 25,
+        "whitespaceRestores": 5,
+        "legacyModelSearch": true
+      }
+    },
+    {
+      "name": "B03 空属性、自动属性、切条隔离与详情按钮关联流程",
+      "status": "passed",
+      "evidence": {
+        "emptyAttributes": true,
+        "automaticAttributes": true,
+        "transferAndCreateOpen": true,
+        "next": true
+      }
+    },
+    {
+      "name": "B04 按系列跨页全选、预览与批量确认持久化",
+      "status": "passed",
+      "evidence": {
+        "selectedAcrossPages": 22,
+        "persisted": 22,
+        "otherSeriesUntouched": true
+      }
+    },
+    {
+      "name": "B05 系列筛选忽略、恢复、排除撤销与数据隔离",
+      "status": "passed",
+      "evidence": {
+        "ignoreRestore": true,
+        "excludeRevert": true
+      }
+    },
+    {
+      "name": "B06 干扰项字段回退、型号视图及窄屏展示",
+      "status": "passed",
+      "evidence": {
+        "filteredFallback": true,
+        "modelGroups": true,
+        "viewport": 1024,
+        "documentWidth": 1233
+      }
+    },
+    {
+      "name": "B07 受限账号、匿名与越权请求不改变数据",
+      "status": "passed",
+      "evidence": {
+        "ownSearch": true,
+        "hiddenRead": 404,
+        "hiddenWrite": 404,
+        "anonymous": 401
+      }
+    },
+    {
+      "name": "B08 手册站内搜索、显示和实际下载一致",
+      "status": "passed",
+      "evidence": {
+        "downloadExact": true,
+        "pageErrors": 0,
+        "server500": 0
+      }
+    }
+  ],
+  "pageErrors": [],
+  "serverErrors": []
+}

@@ -1,0 +1,8 @@
+{
+  "batch_confirmed": 22,
+  "ignored_restored_and_excluded_reverted": 2,
+  "unrelated_matches_exact": 8,
+  "models_metadata_raw_attrs_filtered_exact": true,
+  "hidden_job_exact": true,
+  "url_mappings": 22
+}

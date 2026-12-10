@@ -190,7 +190,7 @@ type MatchProgress = {
 
 type ReviewTabKey = 'text_only' | 'pending' | 'unidentified_brand' | 'disputed' | 'matched' | 'confirmed' | 'invalid_model' | 'excluded' | 'ignored' | 'filtered' | 'model_pending' | 'attrs_pending' | 'ai_confirmed'
 
-type SearchBy = 'item_name' | 'brand_raw' | 'brand_code' | 'shop_name' | 'model_code'
+type SearchBy = 'item_name' | 'brand_raw' | 'brand_code' | 'shop_name' | 'model_code' | 'series'
 
 const searchByLabelMap: Record<SearchBy, string> = {
   item_name: '商品名称',
@@ -198,6 +198,7 @@ const searchByLabelMap: Record<SearchBy, string> = {
   brand_code: '入库品牌',
   shop_name: '店铺',
   model_code: '型号',
+  series: '产品系列',
 }
 
 const searchByPlaceholderMap: Record<SearchBy, string> = {
@@ -206,6 +207,7 @@ const searchByPlaceholderMap: Record<SearchBy, string> = {
   brand_code: '搜索入库品牌',
   shop_name: '搜索店铺',
   model_code: '搜索型号',
+  series: '搜索产品系列',
 }
 
 function readStoredUser(): UserProfile | null {
@@ -723,13 +725,6 @@ export default function MatchPage() {
       })
     return () => { cancelled = true }
   }, [activeTab, selectedReviewId, rerunningRules])
-
-  const refreshCurrentReviewDetail = async () => {
-    if (!selectedReviewId) return
-    const res = await getMatchReviewDetail(selectedReviewId)
-    setReviewDetail(res.data)
-    setReviewReason(res.data.dispute_reason || res.data.review_note || '')
-  }
 
   const handleUpdateCustomField = async (field: MatchCustomField, value: string | null) => {
     if (!reviewDetail) return
@@ -2128,7 +2123,7 @@ export default function MatchPage() {
                 style={{ width: 130 }}
                 options={(activeTab === 'filtered'
                   ? (['item_name', 'brand_raw'] as SearchBy[])
-                  : (['item_name', 'brand_raw', 'brand_code', 'shop_name', 'model_code'] as SearchBy[])
+                  : (['item_name', 'brand_raw', 'brand_code', 'shop_name', 'model_code', 'series'] as SearchBy[])
                 ).map(value => ({ value, label: searchByLabelMap[value] }))}
               />
               <Input.Search
@@ -2187,8 +2182,10 @@ export default function MatchPage() {
               setFilteredDetail(null)
               setReviewReason('')
               resetBatchSelection()
-              if (nextTab === 'filtered' && ['brand_code', 'shop_name', 'model_code'].includes(searchBy)) {
+              if (nextTab === 'filtered' && ['brand_code', 'shop_name', 'model_code', 'series'].includes(searchBy)) {
                 setSearchBy('item_name')
+                setKeyword('')
+                setInputValue('')
               }
             }}
             items={queueTabs.map(tab => ({
@@ -2756,7 +2753,7 @@ export default function MatchPage() {
                       onDone={() => refreshReviewWorkbench(reviewDetail.id)}
                     />
 
-                    <AttributeInsightCard detail={reviewDetail} onMetadataChanged={refreshCurrentReviewDetail} />
+                    <AttributeInsightCard detail={reviewDetail} />
                   </Space>
                 )}
               </Card>

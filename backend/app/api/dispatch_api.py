@@ -17,6 +17,7 @@ import threading
 from typing import Optional, Literal
 from urllib.parse import quote
 import uuid
+from types import SimpleNamespace
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 import pandas as pd
@@ -43,6 +44,7 @@ from app.services.export_guards import (
 from app.services.dispatch_scope import latest_done_batch_subquery
 from app.services.price_values import display_price
 from app.services.data_period import filter_period, normalize_week
+from app.services.filename_metadata import parse_filename_metadata
 
 router = APIRouter(prefix="/api/dispatch", tags=["dispatch"])
 
@@ -490,6 +492,24 @@ def _rule_matches(row: RawDataRecord, rule: DispatchRule) -> bool:
     return True
 
 
+def _filename_category_names(db: Session, file_ids: list[int]) -> dict[int, str]:
+    """Re-resolve only missing legacy source names against today's category catalog.
+
+    Uploads made before a category existed can have empty source fields. Never
+    overwrite a recorded source name or infer a category from title substrings.
+    """
+    return {
+        record.id: hints.category_name
+        for record in db.query(UploadFileRecord).filter(UploadFileRecord.id.in_(file_ids)).all()
+        if (hints := parse_filename_metadata(record.filename, db)).category_name
+    }
+
+def _with_filename_category(row, names: dict[int, str]):
+    if not row.source_category_name and names.get(row.file_id):
+        return SimpleNamespace(**{**row._mapping, "source_category_name": names[row.file_id]})
+    return row
+
+
 def _count_rule_matches_for_batch(db: Session, batch: DispatchBatch, rule_ids: list[int]) -> dict[int, int]:
     file_ids = _batch_file_ids(db, batch)
     if not file_ids or not rule_ids:
@@ -498,12 +518,14 @@ def _count_rule_matches_for_batch(db: Session, batch: DispatchBatch, rule_ids: l
     if not rules:
         return {}
 
+    filename_categories = _filename_category_names(db, file_ids)
     counts = {rule.id: 0 for rule in rules}
     last_id = 0
     while True:
         rows = (
             db.query(
                 RawDataRecord.id,
+                RawDataRecord.file_id,
                 RawDataRecord.platform,
                 RawDataRecord.source_category_code,
                 RawDataRecord.source_category_name,
@@ -523,6 +545,7 @@ def _count_rule_matches_for_batch(db: Session, batch: DispatchBatch, rule_ids: l
         if not rows:
             break
         for row in rows:
+            row = _with_filename_category(row, filename_categories)
             for rule in rules:
                 if _rule_matches(row, rule):
                     counts[rule.id] += 1
@@ -607,6 +630,8 @@ def _execute_category_dispatch(
         if source_target is None:
             raise HTTPException(status_code=400, detail="该品类没有可用分发规则")
 
+    filename_categories = _filename_category_names(db, file_ids)
+
     # 1. 创建 batch（多文件批次仍记录首个 file_id 兼容旧逻辑）
     batch = DispatchBatch(file_id=file_ids[0], batch_key=batch_key, status="running")
     db.add(batch)
@@ -624,25 +649,12 @@ def _execute_category_dispatch(
 
         copied_rows = 0
         if category_code:
-            latest_non_target_items = (
-                db.query(
-                    DispatchItem.raw_data_id.label("raw_data_id"),
-                    DispatchItem.category_code.label("category_code"),
-                    func.max(DispatchItem.id).label("dispatch_item_id"),
-                )
-                .join(DispatchBatch, DispatchItem.batch_id == DispatchBatch.id)
-                .filter(
-                    (DispatchBatch.batch_key == batch_key) if batch_key else (DispatchBatch.file_id == file_ids[0]),
-                    DispatchBatch.status == "done",
-                    DispatchBatch.id != batch_id,
-                    DispatchItem.category_code != category_code,
-                )
-                .group_by(DispatchItem.raw_data_id, DispatchItem.category_code)
-                .subquery()
-            )
+            latest_batches = latest_done_batch_subquery(db)
             previous_items = (
                 db.query(DispatchItem.raw_data_id, DispatchItem.category_code, DispatchItem.matched_rule_id)
-                .join(latest_non_target_items, DispatchItem.id == latest_non_target_items.c.dispatch_item_id)
+                .join(latest_batches, DispatchItem.batch_id == latest_batches.c.batch_id)
+                .join(RawDataRecord, DispatchItem.raw_data_id == RawDataRecord.id)
+                .filter(RawDataRecord.file_id.in_(file_ids), DispatchItem.category_code != category_code)
                 .all()
             )
             if previous_items:
@@ -670,6 +682,7 @@ def _execute_category_dispatch(
             rows = (
                 db.query(
                     RawDataRecord.id,
+                    RawDataRecord.file_id,
                     RawDataRecord.platform,
                     RawDataRecord.source_category_code,
                     RawDataRecord.source_category_name,
@@ -691,6 +704,7 @@ def _execute_category_dispatch(
 
             insert_rows = []
             for row in rows:
+                row = _with_filename_category(row, filename_categories)
                 matched_by_category = {}
                 if row.platform == "kuaishou" and row.source_category_code:
                     if category_code is None or category_code == row.source_category_code:
@@ -725,7 +739,10 @@ def _execute_category_dispatch(
         batch.status = "done"
         batch.total_rows = total_rows
         batch.dispatched_rows = dispatched_rows
-        batch.unmatched_rows = max(total_rows - dispatched_rows, 0) if category_code else unmatched_rows
+        assigned_raw_count = db.query(func.count(func.distinct(DispatchItem.raw_data_id))).filter(
+            DispatchItem.batch_id == batch_id,
+        ).scalar() or 0
+        batch.unmatched_rows = max(total_rows - assigned_raw_count, 0)
         batch.finished_at = datetime.utcnow()
         db.commit()
         db.refresh(batch)
@@ -768,7 +785,10 @@ def list_batches(
     q = db.query(DispatchBatch)
     scoped_codes = _category_scope_codes(db, current_user)
     if scoped_codes is not None:
-        q = q.filter(DispatchBatch.items.any(DispatchItem.category_code.in_(scoped_codes)))
+        q = q.filter(or_(
+            DispatchBatch.items.any(DispatchItem.category_code.in_(scoped_codes)),
+            ~DispatchBatch.items.any() if scoped_codes else False,
+        ))
     if file_id:
         q = q.filter(DispatchBatch.file_id == file_id)
     return q.order_by(DispatchBatch.created_at.desc()).all()
@@ -783,8 +803,10 @@ def _latest_done_batch_id(db: Session, file_id: int) -> int | None:
     ).scalar()
 
 
-def _file_has_category(db: Session, file_id: int, category_code: str) -> bool:
-    latest_batch_id = _latest_done_batch_id(db, file_id)
+def _file_has_category(db: Session, file_id: int, category_code: str, batch_key: str | None = None) -> bool:
+    latest_batch_id = (db.query(func.max(DispatchBatch.id)).filter(
+        DispatchBatch.batch_key == batch_key, DispatchBatch.status == "done",
+    ).scalar() if batch_key else _latest_done_batch_id(db, file_id))
     if not latest_batch_id:
         return False
     return db.query(DispatchItem.id).filter(
@@ -868,12 +890,14 @@ def _run_redispatch_thread(job_id: int):
             try:
                 if not item.file_id:
                     raise HTTPException(status_code=400, detail="选中批次无关联文件，无法补分发")
-                if job.skip_contained and _file_has_category(db, item.file_id, job.category_code):
+                source_batch = db.get(DispatchBatch, item.batch_id)
+                batch_key = source_batch.batch_key if source_batch else None
+                if job.skip_contained and _file_has_category(db, item.file_id, job.category_code, batch_key):
                     item.status = "skipped"
                     item.error_msg = "该文件最新已完成批次已包含目标品类，已跳过"
                     skipped += 1
                 else:
-                    batch = _execute_category_dispatch(db, item.file_id, job.category_code)
+                    batch = _execute_category_dispatch(db, item.file_id, job.category_code, batch_key)
                     item.new_batch_id = batch.id
                     item.dispatched_rows = batch.dispatched_rows
                     item.unmatched_rows = batch.unmatched_rows
@@ -930,10 +954,12 @@ def create_redispatch_job(
     if not_done:
         raise HTTPException(status_code=400, detail=f"以下批次尚未完成分发: {not_done}")
 
-    platforms: set[str] = set()
-    for b in batches:
-        if b.file is not None and b.file.platform:
-            platforms.add(b.file.platform.lower())
+    scope_file_ids = {file_id for batch in batches for file_id in _batch_file_ids(db, batch)}
+    platforms = {
+        platform.strip().lower()
+        for platform, in db.query(UploadFileRecord.platform).filter(UploadFileRecord.id.in_(scope_file_ids)).all()
+        if platform and platform.strip()
+    }
     rule_filters = [DispatchRule.is_active == 1, DispatchRule.category_code == category_code]
     if platforms:
         rule_filters.append(or_(DispatchRule.platform.is_(None), DispatchRule.platform.in_(list(platforms))))
@@ -1069,7 +1095,7 @@ def get_batch_unmatched(
     if scoped_codes is not None and not db.query(DispatchItem.id).filter(
         DispatchItem.batch_id == batch_id,
         DispatchItem.category_code.in_(scoped_codes),
-    ).first():
+    ).first() and (not scoped_codes or db.query(DispatchItem.id).filter(DispatchItem.batch_id == batch_id).first()):
         raise HTTPException(status_code=403, detail="无权限访问该品类")
     file_ids = _batch_file_ids(db, batch)
     if not file_ids:
@@ -1607,7 +1633,16 @@ def get_rule_coverage(
         DispatchItem.matched_rule_id,
     ).all()
 
-    combos = sorted({(row.month, row.platform, row.week_of_month) for row in data_rows}, key=lambda item: (-item[0], item[1] or ""))
+    source_q = db.query(RawDataRecord.month, platform_expr.label("platform"), RawDataRecord.week_of_month).filter(
+        RawDataRecord.month.in_(month_values),
+    )
+    source_q = filter_period(source_q, RawDataRecord, period_type)
+    if week_values:
+        source_q = source_q.filter(RawDataRecord.week_of_month.in_(week_values))
+    if platform_values:
+        source_q = source_q.filter(platform_expr.in_(platform_values))
+    combos = sorted({(row.month, row.platform, row.week_of_month) for row in source_q.distinct().all()},
+                    key=lambda item: (-item[0], item[1] or "", item[2] or 0))
     counts: dict[tuple[int, Optional[str], int, int], int] = {}
     for row in data_rows:
         if row.rule_id is not None:
@@ -1620,7 +1655,7 @@ def get_rule_coverage(
     )
     if category_values:
         rules_q = rules_q.filter(DispatchRule.category_code.in_(category_values))
-    elif scoped_codes is not None:
+    if scoped_codes is not None:
         rules_q = rules_q.filter(DispatchRule.category_code.in_(scoped_codes))
     if platform_values:
         rules_q = rules_q.filter(or_(DispatchRule.platform.is_(None), func.lower(DispatchRule.platform).in_(platform_values)))

@@ -185,7 +185,7 @@ const groupDispatchFiles = (files: UploadFile[]): DispatchFileRow[] => {
 }
 
 // ─── Tab 1: 分发管理 ──────────────────────────────────────────
-function DispatchManagementTab({ onRulesChanged, visibleCategories }: { onRulesChanged: () => void; visibleCategories: CategoryOption[] }) {
+function DispatchManagementTab({ onRulesChanged, visibleCategories, refreshVersion }: { onRulesChanged: () => void; visibleCategories: CategoryOption[]; refreshVersion: number }) {
   const { user } = useAuth()
   const hasCategoryRestriction = user?.is_admin !== 1 && (user?.category_permissions?.length ?? 0) > 0
   const [runningKeys, setRunningKeys] = useState<Set<string>>(new Set())
@@ -208,7 +208,8 @@ function DispatchManagementTab({ onRulesChanged, visibleCategories }: { onRulesC
   const { data: files } = useRequest(() => listUploadFiles().then(r => r.data as UploadFile[]))
   const fileRows = useMemo(() => groupDispatchFiles(files ?? []), [files])
   const { data: batches, refresh: refreshBatches } = useRequest(
-    () => listDispatchBatches().then(r => r.data as DispatchBatch[])
+    () => listDispatchBatches().then(r => r.data as DispatchBatch[]),
+    { refreshDeps: [refreshVersion] }
   )
   const {
     data: unmatchedData,
@@ -244,13 +245,17 @@ function DispatchManagementTab({ onRulesChanged, visibleCategories }: { onRulesC
     const key = row.is_batch && row.batch_key ? `batch:${row.batch_key}` : `file:${row.id}`
     setRunningKeys(prev => new Set(prev).add(key))
     try {
-      if (row.is_batch && row.batch_key) {
-        await runDispatchBatch(row.batch_key)
+      const response = row.is_batch && row.batch_key
+        ? await runDispatchBatch(row.batch_key)
+        : await runDispatch(row.id)
+      const batch = response.data as DispatchBatch
+      if (!batch.dispatched_rows) {
+        message.warning('分发执行完成，命中 0 条，请查看未识别明细并核对分发规则')
       } else {
-        await runDispatch(row.id)
+        message.success(`分发完成：${batch.dispatched_rows} 条结果，${batch.unmatched_rows ?? 0} 条未匹配`)
       }
-      message.success(row.is_batch ? '整批分发完成' : '分发完成')
       refreshBatches()
+      onRulesChanged()
     } finally {
       setRunningKeys(prev => { const s = new Set(prev); s.delete(key); return s })
     }
@@ -338,7 +343,7 @@ function DispatchManagementTab({ onRulesChanged, visibleCategories }: { onRulesC
         if (!batch) return <Tag>未分发</Tag>
         return (
           <Space direction="vertical" size={0}>
-            <Tag color="green">已分发</Tag>
+            <Tag color={batch.dispatched_rows ? 'green' : 'orange'}>{batch.dispatched_rows ? '已分发' : '已执行（零命中）'}</Tag>
             <Text type="secondary" style={{ fontSize: 12 }}>
               {batch.finished_at || '-'}
             </Text>
@@ -828,7 +833,7 @@ function DispatchExportTab({ visibleCategories }: { visibleCategories: CategoryO
 }
 
 // ─── Tab 3: 批量补分发 ────────────────────────────────────────
-function DispatchRedispatchTab({ visibleCategories }: { visibleCategories: CategoryOption[] }) {
+function DispatchRedispatchTab({ visibleCategories, refreshVersion }: { visibleCategories: CategoryOption[]; refreshVersion: number }) {
   const [selectedBatchIds, setSelectedBatchIds] = useState<number[]>([])
   const [targetCategory, setTargetCategory] = useState<string | undefined>()
   const [skipContained, setSkipContained] = useState(false)
@@ -846,7 +851,8 @@ function DispatchRedispatchTab({ visibleCategories }: { visibleCategories: Categ
 
   const { data: filesData } = useRequest(() => listUploadFiles().then(r => r.data as UploadFile[]))
   const { data: batchesData, loading: batchesLoading } = useRequest(
-    () => listDispatchBatches().then(r => r.data as DispatchBatch[])
+    () => listDispatchBatches().then(r => r.data as DispatchBatch[]),
+    { refreshDeps: [refreshVersion] }
   )
   const fileById = useMemo(() => {
     const map = new Map<number, UploadFile>()
@@ -1169,7 +1175,7 @@ function DispatchRedispatchTab({ visibleCategories }: { visibleCategories: Categ
 }
 
 // ─── Tab 4: 分发规则 ──────────────────────────────────────────
-function DispatchRulesTab({ refreshVersion, visibleCategories }: { refreshVersion: number; visibleCategories: CategoryOption[] }) {
+function DispatchRulesTab({ refreshVersion, visibleCategories, onRulesChanged }: { refreshVersion: number; visibleCategories: CategoryOption[]; onRulesChanged: () => void }) {
   const [filterPlatform, setFilterPlatform] = useState<string | undefined>()
   const [filterCategory, setFilterCategory] = useState<string | undefined>()
   const [modalOpen, setModalOpen] = useState(false)
@@ -1215,6 +1221,7 @@ function DispatchRulesTab({ refreshVersion, visibleCategories }: { refreshVersio
   const handleDelete = async (id: number) => {
     await deleteDispatchRule(id)
     message.success('已删除')
+    onRulesChanged()
     refresh()
   }
 
@@ -1229,6 +1236,7 @@ function DispatchRulesTab({ refreshVersion, visibleCategories }: { refreshVersio
       message.success('已新增')
     }
     setModalOpen(false)
+    onRulesChanged()
     refresh()
   }
 
@@ -1319,7 +1327,7 @@ function DispatchRulesTab({ refreshVersion, visibleCategories }: { refreshVersio
 }
 
 // ─── Tab 5: 规则命中核对 ──────────────────────────────────────
-function DispatchRuleCoverageTab({ visibleCategories }: { visibleCategories: CategoryOption[] }) {
+function DispatchRuleCoverageTab({ visibleCategories, refreshVersion }: { visibleCategories: CategoryOption[]; refreshVersion: number }) {
   const [months, setMonths] = useState<number[]>([])
   const [periodType, setPeriodType] = useState<'month' | 'week'>('month')
   const [weeks, setWeeks] = useState<number[]>([])
@@ -1359,7 +1367,7 @@ function DispatchRuleCoverageTab({ visibleCategories }: { visibleCategories: Cat
           platforms: platforms.length > 0 ? platforms : undefined,
         }).then(r => r.data)
       : Promise.resolve(null),
-    { refreshDeps: [months.join(','), categoryCodes.join(','), platforms.join(','), periodType, weeks.join(',')] },
+    { refreshDeps: [months.join(','), categoryCodes.join(','), platforms.join(','), periodType, weeks.join(','), refreshVersion] },
   )
 
   const rows = useMemo(
@@ -1439,7 +1447,7 @@ function DispatchRuleCoverageTab({ visibleCategories }: { visibleCategories: Cat
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message="统计口径：按每个文件/上传批次的最新一次已完成分发结果统计；同一类目只计入优先级最高规则的命中，其他规则会显示 0。"
+        message="统计口径：按原始数据的月份和平台列出启用规则，未分发或零命中也展示；命中数按每个文件/上传批次的最新一次已完成分发结果统计；同一类目只计入优先级最高规则的命中，其他规则会显示 0。"
       />
 
       {months.length === 0 ? (
@@ -1451,7 +1459,7 @@ function DispatchRuleCoverageTab({ visibleCategories }: { visibleCategories: Cat
               type="warning"
               showIcon
               style={{ marginBottom: 12 }}
-              message="当前月份/品类/平台下没有分发结果，无法核对规则命中"
+              message="当前月份/粒度/平台下没有原始数据，或所选品类没有可用的启用规则"
             />
           )}
           {data && data.total > 0 && (
@@ -1499,12 +1507,13 @@ export default function DispatchPage() {
 
   return (
     <Tabs
+      onChange={notifyRulesChanged}
       items={[
-        { key: 'management', label: '分发管理', children: <DispatchManagementTab onRulesChanged={notifyRulesChanged} visibleCategories={visibleCategories} /> },
+        { key: 'management', label: '分发管理', children: <DispatchManagementTab onRulesChanged={notifyRulesChanged} visibleCategories={visibleCategories} refreshVersion={rulesRefreshVersion} /> },
         { key: 'export', label: '分发结果下载', children: <DispatchExportTab visibleCategories={visibleCategories} /> },
-        { key: 'redispatch', label: '批量补分发', children: <DispatchRedispatchTab visibleCategories={visibleCategories} /> },
-        { key: 'rules', label: '分发规则', children: <DispatchRulesTab refreshVersion={rulesRefreshVersion} visibleCategories={visibleCategories} /> },
-        { key: 'coverage', label: '规则命中核对', children: <DispatchRuleCoverageTab visibleCategories={visibleCategories} /> },
+        { key: 'redispatch', label: '批量补分发', children: <DispatchRedispatchTab visibleCategories={visibleCategories} refreshVersion={rulesRefreshVersion} /> },
+        { key: 'rules', label: '分发规则', children: <DispatchRulesTab refreshVersion={rulesRefreshVersion} visibleCategories={visibleCategories} onRulesChanged={notifyRulesChanged} /> },
+        { key: 'coverage', label: '规则命中核对', children: <DispatchRuleCoverageTab visibleCategories={visibleCategories} refreshVersion={rulesRefreshVersion} /> },
       ]}
     />
   )

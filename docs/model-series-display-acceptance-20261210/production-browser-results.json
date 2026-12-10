@@ -1,0 +1,85 @@
+{
+  "checks": [
+    {
+      "name": "01 真实系列型号与待确认入口",
+      "status": "passed",
+      "evidence": {
+        "job": 306,
+        "category": "camera",
+        "modelExamples": [
+          {
+            "id": 320830,
+            "series": "室外卡片机单目",
+            "label": "[无品牌] 室外卡片机单目 4G500W太阳能支持"
+          },
+          {
+            "id": 329960,
+            "series": "单目-摄像",
+            "label": "[无品牌] 单目-摄像 -"
+          },
+          {
+            "id": 330033,
+            "series": "太阳能",
+            "label": "[无品牌] 太阳能 -"
+          }
+        ]
+      }
+    },
+    {
+      "name": "02 单条当前型号有系列即显示，选中回显不写入",
+      "status": "passed",
+      "evidence": {
+        "seriesCount": 3,
+        "selectedLabel": "[无品牌] 单目-摄像 -",
+        "persisted": false
+      }
+    },
+    {
+      "name": "03 一键确认及候选预览保留系列，只打开和取消",
+      "status": "passed",
+      "evidence": {
+        "label": "[无品牌] 室外卡片机单目 4G500W太阳能支持",
+        "submitted": false
+      }
+    },
+    {
+      "name": "04 型号分组和更换型号入口",
+      "status": "passed",
+      "evidence": {
+        "modelGroups": true,
+        "searchSeries": "室外卡片机单目",
+        "submitted": false
+      }
+    },
+    {
+      "name": "05 手册显示搜索及实际下载一致，旧章节保持",
+      "status": "passed",
+      "evidence": {
+        "newGuide": true,
+        "oldGuide": true,
+        "downloadExact": true
+      }
+    },
+    {
+      "name": "06 已有受限账号和匿名鉴权保持",
+      "status": "passed",
+      "evidence": {
+        "restrictedHidden": true,
+        "total": 0,
+        "anonymous": 401
+      }
+    },
+    {
+      "name": "07 正式业务写入、页面异常及接口审计",
+      "status": "passed",
+      "evidence": {
+        "businessWrites": 0,
+        "pageErrors": 0,
+        "server500": 0
+      }
+    }
+  ],
+  "pageErrors": [],
+  "serverErrors": [],
+  "blockedWrites": []
+}

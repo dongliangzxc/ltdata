@@ -1,0 +1,29 @@
+{
+  "browser_checks": 14,
+  "sample_rows": 368,
+  "sample_ranges": 136,
+  "sample_numeric_prices": 232,
+  "sample_sales_qty": 19558,
+  "sample_sales_amount": "3407017.09",
+  "all_raw_rows": 378,
+  "upload_jobs": 11,
+  "published": [
+    {
+      "item_id": "900000000000000001",
+      "platform": "tiktok",
+      "price": 22.23,
+      "price_raw": "RM22.23",
+      "sales_qty": 10,
+      "sales_amount": 222.3
+    },
+    {
+      "item_id": "900000000000000002",
+      "platform": "tiktok",
+      "price": null,
+      "price_raw": "RM118.12 - 199.83",
+      "sales_qty": 10,
+      "sales_amount": 1500
+    }
+  ],
+  "sql_source_export_manual_reconciliation": "passed"
+}

@@ -66,6 +66,7 @@ const PLATFORM_OPTIONS = [
   { value: 'douyin', label: '抖音' },
   { value: 'amazon', label: '亚马逊' },
   { value: 'shopee', label: '虾皮' },
+  { value: 'tiktok', label: 'TK（TikTok）' },
 ]
 
 const formatRuleDescription = (rule: Pick<DispatchRuleStat, 'field' | 'match_type' | 'value'>) => {

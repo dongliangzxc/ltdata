@@ -24,6 +24,10 @@ def extract_item_id(url: str | None) -> tuple[str, str] | None:
         parsed = urlparse(url)
         host = parsed.netloc.lower()
 
+        if parsed.hostname in {"shop.tiktok.com", "www.tiktok.com"}:
+            match = re.fullmatch(r"/view/product/(\d{1,100})/?", parsed.path)
+            return ("tiktok", match[1]) if match else None
+
         if parsed.hostname == "app.kwaixiaodian.com" and parsed.path == "/merchant/shop/detail":
             values = parse_qs(parsed.query).get("id", [])
             if len(values) == 1 and re.fullmatch(r"\d{1,100}", values[0]):

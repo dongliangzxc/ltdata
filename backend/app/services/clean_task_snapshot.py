@@ -27,6 +27,7 @@ _PLATFORM_ALIAS_GROUPS = {
     "taobao": {"taobao", "淘宝", "tb"},
     "amazon": {"amazon", "亚马逊", "amz"},
     "shopee": {"shopee", "西皮", "虾皮"},
+    "tiktok": {"tiktok", "tk", "tt"},
 }
 
 _PLATFORM_ALIASES = {

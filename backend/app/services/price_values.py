@@ -17,3 +17,11 @@ def price_range(value):
 
 def display_price(record):
     return getattr(record, "price_raw", None) or getattr(record, "price", None)
+
+
+def record_price_range(record):
+    if getattr(record, "platform", None) == "tiktok":
+        from app.services.tiktok import price_values, numeric_price
+        value = getattr(record, "price_raw", None)
+        return price_values(value) if numeric_price(value) is None else None
+    return price_range(getattr(record, "price_raw", None))

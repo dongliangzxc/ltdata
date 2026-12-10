@@ -45,7 +45,7 @@ const platformLabelMap: Record<string, string> = {
   taobao: '淘宝',
   douyin: '抖音', kuaishou: '快手',
   amazon: '亚马逊',
-  shopee: '虾皮',
+  shopee: '虾皮', tiktok: 'TK（TikTok）',
 }
 
 const sourceLabelMap: Record<string, string> = {

@@ -6,6 +6,7 @@ import pandas as pd
 from app.services.excel_parser import iter_source_chunks, upload_numeric_values
 from app.services.kuaishou import is_kuaishou_mapping
 from app.services.price_values import price_range
+from app.services.tiktok import price_values as tiktok_price_values
 from app.utils.url_utils import extract_item_id
 
 
@@ -97,6 +98,8 @@ def inspect_upload_values(
                 else:
                     description = "销量应为整数，且不能超出可保存范围" if field == "sales_qty" else f"{label}格式无效或超出可保存范围"
                     valid = numbers.notna()
+                    if filename_platform == "tiktok" and field == "price" and column == "商品售价":
+                        valid = values.map(lambda v: tiktok_price_values(v) is not None)
                     if kuaishou and field == "price":
                         valid |= values.map(lambda v: price_range(v) is not None)
                     add_warning(~missing & ~valid, "invalid_number", field, column, values, description)

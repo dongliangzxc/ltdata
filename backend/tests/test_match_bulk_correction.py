@@ -353,3 +353,27 @@ def test_export_reviewed_matches_filters_by_month(client):
     headers = list(rows[0])
     ids = [row[headers.index("商品ID")] for row in rows[1:]]
     assert ids == ["item-2"]
+
+
+def test_tiktok_range_price_is_skipped_without_changing_other_prices(client):
+    job_id, match_id = _seed(client, price=100)
+    with client.Session() as db:
+        first = db.query(RawDataRecord).one()
+        first.platform = 'tiktok'
+        first.price_raw = 'RM100.00'
+        second = RawDataRecord(file_id=first.file_id, platform='tiktok', month=202609,
+            item_id='TK-RANGE', item_name='Range', price=None, price_raw='RM118.12 - 199.83',
+            sales_qty=10, sales_amount=1000)
+        db.add(second); db.flush()
+        original = db.get(MatchResult, match_id)
+        db.add(MatchResult(clean_job_id=job_id, raw_data_id=second.id, model_id=original.model_id,
+            match_status='matched', matched_by='auto', adjusted_price=None))
+        db.commit()
+    response = client.post('/api/match/reviewed/bulk-coefficient', json={
+        'clean_job_id':job_id, 'tab':'all', 'target':'price', 'coefficient':1.1})
+    assert response.status_code == 200, response.text
+    assert response.json() == {'updated_count':1, 'skipped_range_count':1}
+    with client.Session() as db:
+        assert float(db.get(MatchResult, match_id).adjusted_price) == 110
+        other = db.query(MatchResult).filter(MatchResult.id != match_id).one()
+        assert other.adjusted_price is None

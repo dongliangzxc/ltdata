@@ -17,6 +17,7 @@ PLATFORM_ALIASES = {
     "shopee": "shopee",
     "虾皮": "shopee",
     "西皮": "shopee",
+    "tiktok": "tiktok", "tk": "tiktok", "tt": "tiktok", "tt销量榜": "tiktok",
     "快手": "kuaishou",
     "飞瓜快手": "kuaishou",
     "kuaishou": "kuaishou",

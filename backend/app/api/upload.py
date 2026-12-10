@@ -36,6 +36,7 @@ from app.services.rawdata_cache import invalidate_rawdata_cache
 from app.services.filename_metadata import parse_filename_metadata
 from app.services.kuaishou import MAPPING as KUAISHOU_MAPPING, is_kuaishou_columns, is_kuaishou_mapping
 from app.services.overseas_templates import adapt_mapping, header_key
+from app.services.tiktok import check_country as check_tiktok_country
 from app.services.upload_validation import inspect_upload_values
 from app.services.data_period import apply_record_period, inspect_upload_periods, normalize_week, normalize_week_selection
 from app.services.import_helper import (
@@ -853,7 +854,7 @@ def _run_upload_confirm_thread(
 
         for chunk_records, chunk_platform, chunk_months in iter_mapped_chunks(
             tmp_path, mapping, ignore_columns, tolerate_invalid_numbers=True,
-            **({"source_platform": "kuaishou"} if filename_platform == "kuaishou" else {}),
+            **({"source_platform": filename_platform} if filename_platform in {"kuaishou", "tiktok"} else {}),
         ):
             if _is_upload_job_cancelled(job_id):
                 db.rollback()
@@ -1215,6 +1216,8 @@ def validate_upload(payload: dict, db: Session = Depends(get_db)):
     # Release the metadata read connection while scanning a large source file.
     db.rollback()
     try:
+        if hints.platform == "tiktok":
+            check_tiktok_country(tmp_path, hints.country_code)
         summary = inspect_upload_periods(
             tmp_path, payload.get("mapping", {}), payload.get("ignore_columns", []),
             period_type=payload.get("period_type"), default_week=payload.get("week"), filename_month=hints.month,
@@ -1258,6 +1261,13 @@ def upload_confirm(payload: dict, db: Session = Depends(get_db)):
 
     if not country_code and filename_hints.country_code:
         country_code = filename_hints.country_code
+    if filename_hints.platform == "tiktok":
+        if not country_code or country_code == "CN":
+            raise HTTPException(status_code=400, detail="TK海外数据必须选择已启用的海外国家")
+        try:
+            check_tiktok_country(tmp_path, country_code)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if country_code:
         if country_code != "CN":
             country = get_country(db, country_code)

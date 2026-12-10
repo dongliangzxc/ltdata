@@ -17,6 +17,7 @@ from typing import Iterator, Optional
 
 import pandas as pd
 from app.services.kuaishou import is_kuaishou_mapping
+from app.services.tiktok import numeric_price as tiktok_numeric_price
 from app.services.price_values import price_range
 from app.utils.url_utils import extract_item_id
 
@@ -88,6 +89,7 @@ _PLATFORM_NORM = {
 }
 _PLATFORM_NORM.update({code: code for code in tuple(_PLATFORM_NORM.values())})
 _PLATFORM_NORM.update({"快手": "kuaishou", "kuaishou": "kuaishou"})
+_PLATFORM_NORM.update({"tiktok": "tiktok"})
 
 DEFAULT_CHUNK_SIZE = 5000
 
@@ -407,6 +409,9 @@ def _normalize_mapped_df(
         df_std = df_std.replace(r"^\s*$", None, regex=True)
 
     kuaishou = source_platform == "kuaishou" and is_kuaishou_mapping({k: v for k, v in mapping.items() if k not in ignore_columns})
+    if source_platform == "tiktok" and mapping.get("商品售价") == "price" and "商品售价" not in ignore_columns:
+        df_std["price_raw"] = df_std["price"].map(lambda v: str(v).strip() if _clean(v) is not None else None)
+        df_std["price"] = df_std["price"].map(tiktok_numeric_price)
     if kuaishou:
         df_std["price_raw"] = df_std["price"].map(lambda v: str(v).strip() if _clean(v) is not None else None)
         # Range prices remain NULL in the numeric column; never invent a midpoint.

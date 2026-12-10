@@ -74,6 +74,7 @@ const PLATFORM_OPTIONS = [
   { value: 'suning', label: '苏宁 (SUNING)' },
   { value: 'amazon', label: '亚马逊 (AMAZON)' },
   { value: 'shopee', label: '虾皮 (SHOPEE)' },
+  { value: 'tiktok', label: 'TK（TikTok）' },
 ]
 
 export default function UrlMappingsPage() {

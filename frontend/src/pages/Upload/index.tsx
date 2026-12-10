@@ -65,7 +65,7 @@ const PLATFORM_LABEL: Record<string, string> = {
   JD: '京东', TM: '天猫', TB: '淘宝',
   jd: '京东', tmall: '天猫', taobao: '淘宝', suning: '苏宁', douyin: '抖音', kuaishou: '快手',
   AMAZON: '亚马逊', SHOPEE: '虾皮',
-  amazon: '亚马逊', shopee: '虾皮',
+  amazon: '亚马逊', shopee: '虾皮', tiktok: 'TK（TikTok）',
   UNKNOWN: '未知平台',
   KUAISHOU: '快手',
 }
@@ -857,6 +857,7 @@ function TemplatesTab({
                   <Option value="suning">苏宁</Option>
                   <Option value="amazon">亚马逊</Option>
                   <Option value="shopee">虾皮</Option>
+                  <Option value="tiktok">TK（TikTok）</Option>
                 </Select>
               </Form.Item>
             </Form>
@@ -1849,7 +1850,7 @@ export default function UploadPage() {
           </div>
           <div>
             <Text strong>平台</Text>
-            <div>amazon / amz / 亚马逊；shopee / 虾皮 / 西皮</div>
+            <div>amazon / amz / 亚马逊；shopee / 虾皮 / 西皮；tiktok / TK / TT / TT销量榜</div>
           </div>
           <div>
             <Text strong>国家</Text>

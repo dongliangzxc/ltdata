@@ -271,6 +271,7 @@ def _normalize_platform(value: Optional[str]) -> Optional[str]:
     if not text:
         return None
     mapping = {
+        "TikTok": "tiktok", "tiktok": "tiktok", "TK": "tiktok", "tk": "tiktok", "TT": "tiktok", "tt": "tiktok",
         "亚马逊": "amazon", "amazon": "amazon",
         "西皮": "shopee", "虾皮": "shopee", "shopee": "shopee",
     }

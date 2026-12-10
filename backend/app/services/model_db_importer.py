@@ -135,6 +135,7 @@ def normalize_platform(platform) -> str:
         "天猫": "tmall", "tmall": "tmall", "天猫全部": "tmall",
         "快手": "kuaishou", "KUAISHOU": "kuaishou", "kuaishou": "kuaishou",
         "抖音": "douyin", "douyin": "douyin", "DY": "douyin", "dy": "douyin",
+        "TikTok": "tiktok", "tiktok": "tiktok", "TK": "tiktok", "tk": "tiktok", "TT": "tiktok", "tt": "tiktok",
         "亚马逊": "amazon", "amazon": "amazon", "AMAZON": "amazon",
         "西皮": "shopee", "虾皮": "shopee", "shopee": "shopee", "SHOPEE": "shopee",
     }
@@ -150,6 +151,10 @@ def extract_item_id(url, platform: str) -> Optional[str]:
     if platform == "jd":
         m = re.search(r"/(\d+)\.html", s)
         return m.group(1) if m else None
+    if platform == "tiktok":
+        from app.utils.url_utils import extract_item_id as extract_platform_id
+        parsed = extract_platform_id(s)
+        return parsed[1] if parsed and parsed[0] == "tiktok" else None
     if platform == "amazon":
         m = re.search(r"/(?:dp|gp/product|gp/aw/d|ASIN)/([A-Za-z0-9]{10})(?:[/?]|$)", s, re.IGNORECASE)
         return m.group(1).upper() if m else None

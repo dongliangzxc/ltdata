@@ -52,7 +52,7 @@ from app.services.custom_fields import (
     set_manual_value,
 )
 from app.services.price_auditor import audit_price
-from app.services.price_values import price_range, display_price
+from app.services.price_values import price_range, display_price, record_price_range
 from app.services.model_review import selection_status, model_spec_states, STAGED_STATUSES
 from app.utils.text_utils import title_key
 from app.utils.time_utils import format_beijing_datetime
@@ -2990,8 +2990,8 @@ def bulk_update_reviewed_coefficient(
     rows = q.all()
     skipped_range_count = 0
     if payload.target == "price":
-        skipped_range_count = sum(price_range(rd.price_raw) is not None for _mr, rd, _model in rows)
-        rows = [(mr, rd, model) for mr, rd, model in rows if price_range(rd.price_raw) is None]
+        skipped_range_count = sum(record_price_range(rd) is not None for _mr, rd, _model in rows)
+        rows = [(mr, rd, model) for mr, rd, model in rows if record_price_range(rd) is None]
     if not rows:
         return {"updated_count": 0, "skipped_range_count": skipped_range_count}
 

@@ -18,9 +18,10 @@ from app.models.schemas import Category, ColumnTemplate, DispatchBatch, Dispatch
 
 
 class DummyCurrentUser:
-    def __init__(self, *, is_admin=1, category_permissions=None):
+    def __init__(self, *, is_admin=1, category_permissions=None, dispatch_export_categories=None):
         self.is_admin = is_admin
         self.category_permissions = category_permissions or []
+        self.dispatch_export_categories = dispatch_export_categories or []
 
 
 @pytest.fixture
@@ -55,6 +56,7 @@ def _set_dispatch_user(client, *, is_admin=0, category_permissions=None):
     client.app.dependency_overrides[get_current_user] = lambda: DummyCurrentUser(
         is_admin=is_admin,
         category_permissions=category_permissions or [],
+        dispatch_export_categories=category_permissions or [],
     )
 
 

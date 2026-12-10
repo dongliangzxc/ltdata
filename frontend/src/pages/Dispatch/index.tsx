@@ -23,6 +23,7 @@ import {
 } from '../../services/api'
 import { useCategoryOptions, type CategoryOption } from '../../hooks/useCategoryOptions'
 import { useAuth } from '../../auth/AuthContext'
+import { getDispatchExportCategories } from '../../auth/permissions'
 
 const { Text } = Typography
 
@@ -144,10 +145,10 @@ function useVisibleCategories() {
   const { options: categoryOptions, loading } = useCategoryOptions()
   const categoryPermissions = user?.category_permissions ?? []
   const visibleCategories = useMemo(
-    () => categoryPermissions.length === 0
+    () => user?.is_admin === 1 || categoryPermissions.length === 0
       ? categoryOptions
       : categoryOptions.filter(category => categoryPermissions.includes(category.value)),
-    [categoryOptions, categoryPermissions],
+    [categoryOptions, categoryPermissions, user?.is_admin],
   )
 
   return { visibleCategories, loading }
@@ -1489,6 +1490,8 @@ export default function DispatchPage() {
   const [rulesRefreshVersion, setRulesRefreshVersion] = useState(0)
   const notifyRulesChanged = () => setRulesRefreshVersion(v => v + 1)
   const { visibleCategories, loading } = useVisibleCategories()
+  const { user } = useAuth()
+  const exportCategories = getDispatchExportCategories(user, visibleCategories)
 
   if (loading) {
     return <Alert type="info" showIcon message="正在加载可用品类" />
@@ -1510,7 +1513,7 @@ export default function DispatchPage() {
       onChange={notifyRulesChanged}
       items={[
         { key: 'management', label: '分发管理', children: <DispatchManagementTab onRulesChanged={notifyRulesChanged} visibleCategories={visibleCategories} refreshVersion={rulesRefreshVersion} /> },
-        { key: 'export', label: '分发结果下载', children: <DispatchExportTab visibleCategories={visibleCategories} /> },
+        ...(exportCategories.length > 0 ? [{ key: 'export', label: '分发结果下载', children: <DispatchExportTab visibleCategories={exportCategories} /> }] : []),
         { key: 'redispatch', label: '批量补分发', children: <DispatchRedispatchTab visibleCategories={visibleCategories} refreshVersion={rulesRefreshVersion} /> },
         { key: 'rules', label: '分发规则', children: <DispatchRulesTab refreshVersion={rulesRefreshVersion} visibleCategories={visibleCategories} onRulesChanged={notifyRulesChanged} /> },
         { key: 'coverage', label: '规则命中核对', children: <DispatchRuleCoverageTab visibleCategories={visibleCategories} refreshVersion={rulesRefreshVersion} /> },

@@ -1,0 +1,3 @@
+FROM ltdata-frontend:before-dispatch-grants-20261210
+RUN rm -rf /usr/share/nginx/html/*
+COPY frontend-dist/ /usr/share/nginx/html/

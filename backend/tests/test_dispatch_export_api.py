@@ -1,9 +1,10 @@
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 
 from app.api import dispatch_api
-from app.api.dispatch_api import DispatchExportParams, create_dispatch_export_job
+from app.api.dispatch_api import DispatchExportParams
 from app.models.schemas import (
     ColumnTemplate,
     DispatchBatch,
@@ -22,6 +23,11 @@ class NoopThread:
 
     def start(self):
         return None
+
+
+def create_dispatch_export_job(payload, db):
+    # Direct calls must supply the authenticated principal just as FastAPI does.
+    return dispatch_api.create_dispatch_export_job(payload, db, SimpleNamespace(is_admin=1))
 
 
 def _disable_export_thread(monkeypatch):

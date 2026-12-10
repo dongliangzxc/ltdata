@@ -11,6 +11,7 @@ from typing import Optional
 from urllib.parse import quote
 
 from openpyxl import Workbook
+from app.services.export_sources import is_dispatch_export_job
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, field_validator
@@ -628,7 +629,7 @@ def export_data(
 def get_wb_export_job(job_id: int, db: Session = Depends(get_db)):
     """轮询工作台导出任务状态和进度。"""
     job = db.query(WorkbenchExportJob).filter_by(id=job_id).first()
-    if not job:
+    if not job or is_dispatch_export_job(job):
         raise HTTPException(status_code=404, detail="导出任务不存在")
 
     progress = _wb_progress.get(job_id, job.progress)
@@ -665,7 +666,7 @@ def get_item_attrs(
 def download_export(token: str, db: Session = Depends(get_db)):
     """通过 token 下载导出文件。"""
     job = db.query(WorkbenchExportJob).filter_by(file_token=token).first()
-    if not job or not job.filename:
+    if not job or not job.filename or is_dispatch_export_job(job):
         raise HTTPException(status_code=404, detail="文件不存在或已过期")
 
     file_path = _EXPORT_DIR / f"{token}_{job.filename}"

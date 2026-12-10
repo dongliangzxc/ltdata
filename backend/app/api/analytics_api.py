@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from app.services.export_sources import is_dispatch_export_job
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
@@ -229,7 +230,7 @@ def export_detail(
 def download(token: str, db: Session = Depends(get_db)):
     """Download an analytics export file by token."""
     job = db.query(WorkbenchExportJob).filter_by(file_token=token).first()
-    if not job or not job.filename:
+    if not job or not job.filename or is_dispatch_export_job(job):
         raise HTTPException(status_code=404, detail="文件不存在或已过期")
 
     from pathlib import Path

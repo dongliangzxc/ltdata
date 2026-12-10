@@ -139,3 +139,25 @@ def test_cannot_disable_or_downgrade_last_admin(client):
 def test_invalid_permission_returns_422(client):
     res = client.post("/api/users", json={"username": "analyst", "password": "secret123", "permissions": ["bad"]})
     assert res.status_code == 422
+
+
+def test_dispatch_export_grants_create_update_validate_and_revoke(client):
+    # No grant is ever inferred from a directory or general category permission.
+    created = client.post("/api/users", json={"username": "exporter", "password": "secret123", "permissions": ["data_management"]}).json()["data"]
+    assert created["dispatch_export_categories"] == []
+    uid = created["id"]
+    from app.models.schemas import Category
+    gen = client.app.dependency_overrides[get_db]()
+    db = next(gen)
+    db.add(Category(code="headphone", name="耳机")); db.commit()
+    gen.close()
+    granted = client.patch(f"/api/users/{uid}", json={"dispatch_export_categories": ["headphone", "headphone"]})
+    assert granted.json()["data"]["dispatch_export_categories"] == ["headphone"]
+    preserved = client.patch(f"/api/users/{uid}", json={"name": "下载人员"})
+    assert preserved.json()["data"]["dispatch_export_categories"] == ["headphone"]
+    assert client.get("/api/users", params={"keyword": "exporter"}).json()["data"][0]["dispatch_export_categories"] == ["headphone"]
+    assert client.patch(f"/api/users/{uid}", json={"dispatch_export_categories": ["missing"]}).status_code == 422
+    assert client.patch(f"/api/users/{uid}", json={"dispatch_export_categories": "all"}).status_code == 422
+    # Empty is a valid explicit revocation; omission preserves the stored value.
+    result = client.patch(f"/api/users/{uid}", json={"dispatch_export_categories": []})
+    assert result.status_code == 200 and result.json()["data"]["dispatch_export_categories"] == []

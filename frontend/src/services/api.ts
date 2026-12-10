@@ -57,6 +57,7 @@ export interface UserProfile {
   is_admin: number
   permissions: PermissionKey[]
   category_permissions: string[]
+  dispatch_export_categories: string[]
   created_at: string
   updated_at?: string | null
   last_login_at?: string | null
@@ -74,6 +75,7 @@ export interface CreateUserPayload {
   is_admin?: number
   permissions?: PermissionKey[]
   category_permissions?: string[]
+  dispatch_export_categories?: string[]
 }
 
 export interface UpdateUserPayload {
@@ -84,6 +86,7 @@ export interface UpdateUserPayload {
   is_admin?: number
   permissions?: PermissionKey[]
   category_permissions?: string[]
+  dispatch_export_categories?: string[]
 }
 
 interface ApiResponse<T> {

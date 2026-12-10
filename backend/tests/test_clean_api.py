@@ -1859,6 +1859,11 @@ def test_upsert_monthly_clean_task_rolls_back_failed_rerun_and_allows_retry(db, 
     assert db.query(CleanedDataRecord).count() == 0
     assert db.query(MatchResult).count() == 0
 
+    # This harness reuses a Session across requests; production get_db creates
+    # a fresh one. Drop expired identities left by synchronize_session=False
+    # before SQLite reuses the rolled-back/deleted job ID on the next request.
+    db.expunge_all()
+
     monkeypatch.setattr("app.api.clean.run_clean", lambda *args, **kwargs: 1)
     monkeypatch.setattr("app.api.clean.run_match", lambda match_db, clean_job_id, **kwargs: {"total": 1, "matched": 0})
 

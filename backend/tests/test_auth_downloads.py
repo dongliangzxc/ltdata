@@ -10,7 +10,7 @@ from app.models import database as database_module
 from app.models.schemas import Base, UploadDownloadJob, UploadFileRecord, WorkbenchExportJob
 
 
-def test_dispatch_export_download_skips_auth_like_other_downloads(monkeypatch, tmp_path):
+def test_dispatch_export_download_requires_login(monkeypatch, tmp_path):
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -36,7 +36,7 @@ def test_dispatch_export_download_skips_auth_like_other_downloads(monkeypatch, t
 
         response = TestClient(main_module.app).get("/api/dispatch/export/download/dispatch-token")
 
-        assert response.status_code == 200
+        assert response.status_code == 401
     finally:
         db.close()
         Base.metadata.drop_all(engine)

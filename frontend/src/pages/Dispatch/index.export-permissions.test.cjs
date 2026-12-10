@@ -1,0 +1,26 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+const ts = require('typescript')
+const source = fs.readFileSync(path.join(__dirname, '../../auth/permissions.ts'), 'utf8')
+const sandbox = { exports: {} }
+vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, sandbox)
+const select = sandbox.exports.getDispatchExportCategories
+const categories = [{ value: 'a' }, { value: 'b' }]
+const profile = { is_admin: 0, permissions: ['data_management'], category_permissions: [] }
+const codes = user => Array.from(select(user, categories), c => c.value)
+assert.deepEqual(codes(null), [])
+assert.deepEqual(codes(profile), [])
+assert.deepEqual(codes({ ...profile, dispatch_export_categories: [] }), [])
+assert.deepEqual(codes({ ...profile, dispatch_export_categories: ['a', 'gone'] }), ['a'])
+assert.deepEqual(codes({ ...profile, dispatch_export_categories: ['a', 'b'], category_permissions: ['b'] }), ['b'])
+assert.deepEqual(codes({ ...profile, dispatch_export_categories: ['a'], permissions: [] }), [])
+assert.deepEqual(codes({ ...profile, is_admin: 1, category_permissions: ['gone'] }), ['a', 'b'])
+const page = fs.readFileSync(path.join(__dirname, 'index.tsx'), 'utf8')
+assert.match(page, /exportCategories.length > 0/)
+assert.match(page, /DispatchExportTab visibleCategories=\{exportCategories\}/)
+const users = fs.readFileSync(path.join(__dirname, '../Users/index.tsx'), 'utf8')
+assert.match(users, /name="dispatch_export_categories"/)
+assert.match(users, /dispatch_export_categories: values.dispatch_export_categories \?\? \[\]/)
+console.log('Dispatch export grant defaults, intersection, directory gate and UI wiring passed')

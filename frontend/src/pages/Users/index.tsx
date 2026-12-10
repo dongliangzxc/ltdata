@@ -25,6 +25,7 @@ type UserFormValues = {
   is_admin?: number
   permissions?: PermissionKey[]
   category_permissions?: string[]
+  dispatch_export_categories?: string[]
 }
 
 export default function UsersPage() {
@@ -59,7 +60,7 @@ export default function UsersPage() {
   const openCreate = () => {
     setEditing(null)
     form.resetFields()
-    form.setFieldsValue({ is_active: 1, is_admin: 0, permissions: [], category_permissions: [] })
+    form.setFieldsValue({ is_active: 1, is_admin: 0, permissions: [], category_permissions: [], dispatch_export_categories: [] })
     setModalOpen(true)
   }
 
@@ -74,6 +75,7 @@ export default function UsersPage() {
       is_admin: row.is_admin,
       permissions: row.permissions,
       category_permissions: row.category_permissions,
+      dispatch_export_categories: row.dispatch_export_categories ?? [],
     })
     setModalOpen(true)
   }
@@ -90,6 +92,7 @@ export default function UsersPage() {
         is_admin: values.is_admin ?? 0,
         permissions: values.is_admin ? [] : (values.permissions ?? []),
         category_permissions: values.category_permissions ?? [],
+        dispatch_export_categories: values.dispatch_export_categories ?? [],
       }
       if (editing) {
         await updateUser(editing.id, payload)
@@ -182,6 +185,13 @@ export default function UsersPage() {
         )
       },
     },
+    {
+      title: '分发结果下载品类', dataIndex: 'dispatch_export_categories', width: 240,
+      render: (codes: string[], row: ManagedUser) => row.is_admin
+        ? <Text type="secondary">全部品类</Text>
+        : codes?.length ? codes.map(code => <Tag key={code} color="gold">{categoryLabelMap.get(code) ?? code}</Tag>)
+          : <Text type="secondary">未授权</Text>,
+    },
     { title: '最后登录', dataIndex: 'last_login_at', width: 170, render: (v: string | null) => v || '-' },
     { title: '创建时间', dataIndex: 'created_at', width: 170 },
     {
@@ -202,7 +212,7 @@ export default function UsersPage() {
         </Space>
       ),
     },
-  ], [])
+  ], [categoryLabelMap])
 
   return (
     <Card
@@ -239,7 +249,7 @@ export default function UsersPage() {
         dataSource={users ?? []}
         columns={columns}
         loading={loading}
-        scroll={{ x: 1790 }}
+        scroll={{ x: 2030 }}
         pagination={{ pageSize: 20 }}
         size="small"
       />
@@ -282,6 +292,11 @@ export default function UsersPage() {
               <>
                 <Form.Item name="permissions" label="目录权限" initialValue={[]}>
                   <Checkbox.Group options={permissionOptions} />
+                </Form.Item>
+                <Form.Item name="dispatch_export_categories" label="分发结果下载品类" initialValue={[]}
+                  extra="留空表示无下载权限；还需数据管理目录权限。实际范围与品类权限取交集，保存后接口立即生效，刷新页面更新Tab。">
+                  <Select mode="multiple" allowClear showSearch optionFilterProp="label"
+                    placeholder="选择允许下载分发结果的品类" options={categoryOptions} loading={categoryLoading} />
                 </Form.Item>
                 <Form.Item
                   name="category_permissions"

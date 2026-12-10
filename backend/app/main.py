@@ -37,7 +37,6 @@ _SKIP_AUTH_PREFIXES = (
     "/api/export/download/",
     "/api/workbench/download/",
     "/api/analytics/download/",
-    "/api/dispatch/export/download/",
 )
 _UPLOAD_DOWNLOAD_PATH = re.compile(r"/api/upload/download-jobs/[0-9]+/download")
 

@@ -59,6 +59,16 @@ def visible_category_codes(user: Any, all_category_codes: list[str]) -> list[str
     return [code for code in all_category_codes if code in allowed]
 
 
+def dispatch_export_category_codes(user: Any, all_category_codes: list[str]) -> list[str] | None:
+    """None means administrator; missing/empty grants always deny ordinary users."""
+    if getattr(user, "is_admin", 0) == 1:
+        return None
+    grants = getattr(user, "dispatch_export_categories", None)
+    if not isinstance(grants, list):
+        return []
+    return [code for code in visible_category_codes(user, all_category_codes) if code in grants]
+
+
 def validate_permissions(value: Any) -> list[str]:
     if not value:
         return []

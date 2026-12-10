@@ -1748,6 +1748,7 @@ class User(Base):
     is_admin        = Column(SmallInteger, nullable=False, default=0)
     permissions     = Column(JSON, nullable=True)
     category_permissions = Column(JSON, nullable=True)
+    dispatch_export_categories = Column(JSON, nullable=True)
     created_at      = Column(DateTime, default=datetime.utcnow)
     updated_at      = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     last_login_at   = Column(DateTime, nullable=True)
@@ -1763,11 +1764,12 @@ class UserOut(BaseModel):
     is_admin:      int = 0
     permissions:   list[str] = []
     category_permissions: list[str] = []
+    dispatch_export_categories: list[str] = []
     created_at:    datetime
     updated_at:    Optional[datetime] = None
     last_login_at: Optional[datetime] = None
 
-    @field_validator("permissions", "category_permissions", mode="before")
+    @field_validator("permissions", "category_permissions", "dispatch_export_categories", mode="before")
     @classmethod
     def normalize_permission_lists(cls, value):
         return value or []

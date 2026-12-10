@@ -1,0 +1,11 @@
+FROM ltdata-backend:before-dispatch-grants-20261210
+COPY backend/app/api/analytics_api.py /app/app/api/analytics_api.py
+COPY backend/app/api/dispatch_api.py /app/app/api/dispatch_api.py
+COPY backend/app/api/users_api.py /app/app/api/users_api.py
+COPY backend/app/api/workbench_api.py /app/app/api/workbench_api.py
+COPY backend/app/core/permissions.py /app/app/core/permissions.py
+COPY backend/app/main.py /app/app/main.py
+COPY backend/app/models/schemas.py /app/app/models/schemas.py
+COPY backend/app/services/export_sources.py /app/app/services/export_sources.py
+COPY backend/alembic/versions/p87a1b2c3d4e5_dispatch_export_permissions.py /app/alembic/versions/p87a1b2c3d4e5_dispatch_export_permissions.py
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

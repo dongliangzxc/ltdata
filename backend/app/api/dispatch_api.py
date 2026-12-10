@@ -25,9 +25,10 @@ from openpyxl import Workbook
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
+from app.services.export_sources import is_dispatch_export_job as _is_dispatch_export_job
 from app.core.auth_deps import get_current_user
 from app.core.config import settings
-from app.core.permissions import visible_category_codes
+from app.core.permissions import dispatch_export_category_codes, visible_category_codes
 from app.utils.time_utils import format_beijing_datetime
 from app.models.database import get_db, SessionLocal
 from app.models.schemas import (
@@ -68,23 +69,18 @@ def _ensure_category_in_scope(db: Session, current_user, category_code: str) -> 
         raise HTTPException(status_code=403, detail="无权限访问该品类")
 
 
+def _export_scope_codes(db: Session, current_user) -> list[str] | None:
+    all_codes = [code for code, in db.query(Category.code).order_by(Category.sort_order, Category.code).all()]
+    codes = dispatch_export_category_codes(current_user, all_codes)
+    if codes == []:
+        raise HTTPException(status_code=403, detail="无分发结果下载权限，请联系管理员授权品类")
+    return codes
+
+
 def _apply_category_scope(query, column, scoped_codes: list[str] | None):
     if scoped_codes is None:
         return query
     return query.filter(column.in_(scoped_codes))
-
-
-def _is_dispatch_export_job(job: WorkbenchExportJob) -> bool:
-    params = job.params if isinstance(job.params, dict) else {}
-    source = params.get("export_source")
-    if source is not None:
-        return source == "dispatch"
-    # Existing dispatch jobs predate the source marker; the other export
-    # modules leave these dispatch-specific fields unset.
-    return bool(
-        job.category_code or "months" in params or "allowed_category_codes" in params
-        or (job.filename or "").startswith("分发结果_")
-    )
 
 
 def _job_matches_category_scope(job: WorkbenchExportJob, scoped_codes: list[str] | None) -> bool:
@@ -1298,6 +1294,9 @@ def export_batch_raw_data(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    scoped_codes = _export_scope_codes(db, current_user)
+    if scoped_codes is not None and category_code not in scoped_codes:
+        raise HTTPException(status_code=403, detail="无分发结果下载品类权限")
     batch = db.query(DispatchBatch).filter(DispatchBatch.id == batch_id).first()
     if not batch:
         raise HTTPException(status_code=404, detail="批次不存在")
@@ -1398,15 +1397,16 @@ def _run_dispatch_export_thread(job_id: int, params: dict):
 
 @router.post("/export", status_code=202)
 def create_dispatch_export_job(payload: DispatchExportParams, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    category_code = payload.category_code.strip() if payload.category_code else None
-    platform = payload.platform.strip() if payload.platform else None
+    scoped_codes = _export_scope_codes(db, current_user)
+    category_code = (payload.category_code or "").strip() or None
+    platform = (payload.platform or "").strip() or None
     months = _normalize_export_months(payload.month, payload.months)
     primary_month = months[0] if months else None
     if not category_code and not platform and not months:
         raise HTTPException(status_code=400, detail="请选择品类、平台或月份后再导出")
-    scoped_codes = _category_scope_codes(db, current_user)
     if category_code:
-        _ensure_category_in_scope(db, current_user, category_code)
+        if scoped_codes is not None and category_code not in scoped_codes:
+            raise HTTPException(status_code=403, detail="无分发结果下载品类权限")
     elif scoped_codes is not None and not scoped_codes:
         raise HTTPException(status_code=403, detail="无权限访问该品类")
     if payload.weeks and payload.period_type != "week":
@@ -1509,7 +1509,7 @@ def list_dispatch_export_jobs(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    scoped_codes = _category_scope_codes(db, current_user)
+    scoped_codes = _export_scope_codes(db, current_user)
     query = db.query(WorkbenchExportJob).order_by(WorkbenchExportJob.created_at.desc(), WorkbenchExportJob.id.desc())
     visible_jobs = [
         job for job in query.all()
@@ -1523,11 +1523,12 @@ def list_dispatch_export_jobs(
 
 @router.delete("/export/jobs/{job_id}")
 def delete_dispatch_export_job(job_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    scoped_codes = _export_scope_codes(db, current_user)
     job = db.query(WorkbenchExportJob).filter(WorkbenchExportJob.id == job_id).first()
     if not job or not _is_dispatch_export_job(job):
         raise HTTPException(status_code=404, detail="导出任务不存在")
 
-    if not _job_matches_category_scope(job, _category_scope_codes(db, current_user)):
+    if not _job_matches_category_scope(job, scoped_codes):
         raise HTTPException(status_code=403, detail="无权限访问该品类")
 
     file_path = _dispatch_export_file_path(job)
@@ -1545,20 +1546,22 @@ def delete_dispatch_export_job(job_id: int, db: Session = Depends(get_db), curre
 
 @router.get("/export/jobs/{job_id}")
 def get_dispatch_export_job(job_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    scoped_codes = _export_scope_codes(db, current_user)
     job = db.query(WorkbenchExportJob).filter(WorkbenchExportJob.id == job_id).first()
     if not job or not _is_dispatch_export_job(job):
         raise HTTPException(status_code=404, detail="导出任务不存在")
-    if not _job_matches_category_scope(job, _category_scope_codes(db, current_user)):
+    if not _job_matches_category_scope(job, scoped_codes):
         raise HTTPException(status_code=403, detail="无权限访问该品类")
     return _dispatch_export_job_out(job)
 
 
 @router.get("/export/download/{token}")
 def download_dispatch_export(token: str, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    scoped_codes = _export_scope_codes(db, current_user)
     job = db.query(WorkbenchExportJob).filter(WorkbenchExportJob.file_token == token).first()
     if not job or not job.filename or not _is_dispatch_export_job(job):
         raise HTTPException(status_code=404, detail="文件不存在或已过期")
-    if not _job_matches_category_scope(job, _category_scope_codes(db, current_user)):
+    if not _job_matches_category_scope(job, scoped_codes):
         raise HTTPException(status_code=403, detail="无权限访问该品类")
     file_path = DISPATCH_EXPORT_DIR / f"{token}_{job.filename}"
     if not file_path.exists():

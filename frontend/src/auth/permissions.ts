@@ -36,6 +36,13 @@ export function hasPermission(user: UserProfile | null, permission?: PermissionK
   return user.permissions.includes(permission)
 }
 
+export function getDispatchExportCategories<T extends { value: string }>(user: UserProfile | null, categories: T[]): T[] {
+  if (!hasPermission(user, 'data_management')) return []
+  return categories.filter(category => user?.is_admin === 1
+    || (user?.dispatch_export_categories?.includes(category.value)
+      && (!user.category_permissions?.length || user.category_permissions.includes(category.value))))
+}
+
 export function canAccessPath(user: UserProfile | null, path: string) {
   if (!user) return false
   if (path === '/upload' || path.startsWith('/upload/')) return user.is_admin === 1

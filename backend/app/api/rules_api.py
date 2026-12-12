@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.core.auth_deps import get_current_user
 from app.core.permissions import visible_category_codes, user_has_permission, PERMISSION_PROCESSING_WORKBENCH
 from app.models.database import get_db
+from app.services.review_search import contains_any
 from app.services.currency_service import build_rate_map, currency_amounts
 from app.models.schemas import (
     NoiseWord, FilteredItem, BrandAlias, MatchRule, CleanJobRecord,
@@ -859,16 +860,12 @@ def list_filtered_items(
         q = q.filter(FilteredItem.clean_job_id == clean_job_id)
     q = _filter_visible_filtered_items(q, db, current_user)
 
-    allowed_search_fields = {"item_name", "brand_raw"}
+    allowed_search_fields = {"item_name", "brand_raw", "item_id"}
     if search_by not in allowed_search_fields:
         search_by = "item_name"
-
-    if keyword:
-        pattern = f"%{keyword}%"
-        if search_by == "brand_raw":
-            q = q.filter(RawDataRecord.brand_raw.ilike(pattern))
-        else:  # item_name
-            q = q.filter(RawDataRecord.item_name.ilike(pattern))
+    condition = contains_any([getattr(RawDataRecord, search_by)], keyword)
+    if condition is not None:
+        q = q.filter(condition)
 
     total = q.count()
     rows = q.order_by(FilteredItem.id.desc()).offset((page - 1) * page_size).limit(page_size).all()

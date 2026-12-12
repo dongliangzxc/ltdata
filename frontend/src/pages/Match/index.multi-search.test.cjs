@@ -1,0 +1,13 @@
+const fs = require('node:fs'), assert = require('node:assert/strict'), path = require('node:path');
+const source = fs.readFileSync(path.join(__dirname, 'index.tsx'), 'utf8');
+assert.match(source, /item_id: '商品ID'/);
+assert.match(source, /item_id: '搜索商品ID'/);
+assert.match(source, /\['item_name', 'item_id', 'brand_raw'\] as SearchBy\[\]/);
+assert.match(source, /多个条件用空格、换行、逗号、分号或顿号分隔，匹配任一条件/);
+assert.match(source, /onPaste=\{e =>/);
+assert.ok(source.includes("text.replace(/\\s+/g, ' ')"));
+assert.match(source, /onSearch=\{v => \{ setInputValue\(v\); setKeyword\(v\); setPage\(1\); resetBatchSelection\(\)/);
+const manual = JSON.parse(fs.readFileSync(path.join(__dirname, '../Manual/content.json'), 'utf8'));
+const note = manual.sections.find(s => s.id === 'review').blocks.find(b => b.title === '商品ID与多个条件搜索');
+for (const text of ['商品ID', '包含任一条件', '前导零', '长数字', '跨页', '批量', '干扰项', '权限', '分隔符', '状态统计', '普通字符']) assert.ok(note.text.includes(text), text);
+console.log('Multi-search UI controls, selection reset and manual coverage passed');

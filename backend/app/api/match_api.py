@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import Response
 from openpyxl import Workbook
 from sqlalchemy.orm import Session
+from app.services.review_search import contains_any, search_terms
 from app.services.brand_display import first_brand_text
 from app.core.auth_deps import get_current_user
 from app.core.permissions import visible_category_codes
@@ -412,6 +413,33 @@ def get_match_progress(clean_job_id: int):
     return result
 
 
+_REVIEW_SEARCH_FIELDS = {"item_name", "item_id", "brand_raw", "brand_code", "shop_name", "model_code", "series"}
+
+
+def _review_search_by(search_by: str) -> str:
+    return search_by if search_by in _REVIEW_SEARCH_FIELDS else "item_name"
+
+
+def _apply_review_keyword_filter(q, search_by: str, keyword: Optional[str], *, group_brand: bool = False):
+    search_by = _review_search_by(search_by)
+    if not any(search_terms(keyword)):
+        return q
+    columns = {
+        "item_name": [RawDataRecord.item_name],
+        "item_id": [RawDataRecord.item_id],
+        "brand_raw": [RawDataRecord.brand_raw],
+        "shop_name": [RawDataRecord.shop_name],
+        "model_code": [ModelRecord.model_code],
+        "series": [ModelRecord.series],
+        "brand_code": [ModelRecord.brand_code, BrandRecord.brand_name],
+    }
+    if search_by == "brand_code":
+        q = q.outerjoin(BrandRecord, BrandRecord.brand_code == ModelRecord.brand_code)
+        if group_brand:
+            q = q.group_by(BrandRecord.id)
+    return q.filter(contains_any(columns[search_by], keyword))
+
+
 @router.get("/{clean_job_id}/summary", response_model=MatchSummary)
 def get_match_summary(
     clean_job_id: int,
@@ -441,17 +469,14 @@ def get_match_summary(
     else:
         di_join_cond = (DispatchItem.raw_data_id == None)  # noqa: E711
 
-    allowed_search_fields = {"item_name", "brand_raw", "brand_code", "shop_name", "model_code", "series"}
-    if search_by not in allowed_search_fields:
-        search_by = "item_name"
-    if search_by == "series":
-        keyword = (keyword or "").strip() or None
+    search_by = _review_search_by(search_by)
+    keyword = keyword if any(search_terms(keyword)) else None
 
     # The default summary has no row-level filters.  Keep that query on the
     # match_results job/status index and only add joins when a supplied filter
     # actually needs the related table.
     needs_raw = (
-        (keyword is not None and search_by in {"item_name", "brand_raw", "shop_name"})
+        (keyword is not None and search_by in {"item_name", "item_id", "brand_raw", "shop_name"})
         or price_min is not None
         or price_max is not None
         or sales_min is not None
@@ -470,26 +495,7 @@ def get_match_summary(
             Category, DispatchItem.category_code == Category.code
         )
 
-    if keyword:
-        pattern = f"%{keyword}%"
-        if search_by == "brand_raw":
-            q = q.filter(RawDataRecord.brand_raw.ilike(pattern))
-        elif search_by == "brand_code":
-            q = (
-                q.outerjoin(BrandRecord, BrandRecord.brand_code == ModelRecord.brand_code)
-                 .filter(
-                     (ModelRecord.brand_code.ilike(pattern))
-                     | (BrandRecord.brand_name.ilike(pattern))
-                 )
-            )
-        elif search_by == "shop_name":
-            q = q.filter(RawDataRecord.shop_name.ilike(pattern))
-        elif search_by == "series":
-            q = q.filter(ModelRecord.series.ilike(pattern))
-        elif search_by == "model_code":
-            q = q.filter(ModelRecord.model_code.ilike(pattern))
-        else:
-            q = q.filter(RawDataRecord.item_name.ilike(pattern))
+    q = _apply_review_keyword_filter(q, search_by, keyword)
     if category_name:
         q = q.filter(Category.code == category_name)
     if price_min is not None:
@@ -682,31 +688,7 @@ def _build_review_queue_query(
         .filter(MatchResult.clean_job_id == clean_job_id, MatchResult.match_status == tab)
     )
 
-    allowed_search_fields = {"item_name", "brand_raw", "brand_code", "shop_name", "model_code", "series"}
-    if search_by not in allowed_search_fields:
-        search_by = "item_name"
-    if search_by == "series":
-        keyword = (keyword or "").strip() or None
-    if keyword:
-        pattern = f"%{keyword}%"
-        if search_by == "brand_raw":
-            q = q.filter(RawDataRecord.brand_raw.ilike(pattern))
-        elif search_by == "brand_code":
-            q = (
-                q.outerjoin(BrandRecord, BrandRecord.brand_code == ModelRecord.brand_code)
-                 .filter(
-                     (ModelRecord.brand_code.ilike(pattern))
-                     | (BrandRecord.brand_name.ilike(pattern))
-                 )
-            )
-        elif search_by == "shop_name":
-            q = q.filter(RawDataRecord.shop_name.ilike(pattern))
-        elif search_by == "series":
-            q = q.filter(ModelRecord.series.ilike(pattern))
-        elif search_by == "model_code":
-            q = q.filter(ModelRecord.model_code.ilike(pattern))
-        else:
-            q = q.filter(RawDataRecord.item_name.ilike(pattern))
+    q = _apply_review_keyword_filter(q, search_by, keyword)
     if category_name:
         q = q.filter(Category.code == category_name)
     if top_brands and top_brands > 0:
@@ -790,33 +772,7 @@ def list_pending(
     else:
         q = q.filter(MatchResult.match_status == status)
 
-    allowed_search_fields = {"item_name", "brand_raw", "brand_code", "shop_name", "model_code", "series"}
-    if search_by not in allowed_search_fields:
-        search_by = "item_name"
-    if search_by == "series":
-        keyword = (keyword or "").strip() or None
-
-    if keyword:
-        pattern = f"%{keyword}%"
-        if search_by == "brand_raw":
-            q = q.filter(RawDataRecord.brand_raw.ilike(pattern))
-        elif search_by == "brand_code":
-            q = (
-                q.outerjoin(BrandRecord, BrandRecord.brand_code == ModelRecord.brand_code)
-                 .filter(
-                     (ModelRecord.brand_code.ilike(pattern))
-                     | (BrandRecord.brand_name.ilike(pattern))
-                 )
-                 .group_by(BrandRecord.id)
-            )
-        elif search_by == "shop_name":
-            q = q.filter(RawDataRecord.shop_name.ilike(pattern))
-        elif search_by == "series":
-            q = q.filter(ModelRecord.series.ilike(pattern))
-        elif search_by == "model_code":
-            q = q.filter(ModelRecord.model_code.ilike(pattern))
-        else:  # item_name（默认）
-            q = q.filter(RawDataRecord.item_name.ilike(pattern))
+    q = _apply_review_keyword_filter(q, search_by, keyword, group_brand=True)
     if brand_identified is not None:
         q = q.filter(MatchResult.brand_identified == brand_identified)
     if white_label:
@@ -1807,26 +1763,9 @@ def _batch_status_filter_query(
             MatchResult.match_status.in_(list(statuses)),
         )
     )
-    keyword = (filter_payload.get("keyword") or "").strip()
-    search_by = filter_payload.get("search_by") or "item_name"
-    if keyword:
-        pattern = f"%{keyword}%"
-        if search_by == "brand_raw":
-            q = q.filter(RawDataRecord.brand_raw.ilike(pattern))
-        elif search_by == "shop_name":
-            q = q.filter(RawDataRecord.shop_name.ilike(pattern))
-        elif search_by == "item_id":
-            q = q.filter(RawDataRecord.item_id.ilike(pattern))
-        elif search_by == "brand_code":
-            q = q.outerjoin(BrandRecord, BrandRecord.brand_code == ModelRecord.brand_code).filter(
-                ModelRecord.brand_code.ilike(pattern) | BrandRecord.brand_name.ilike(pattern)
-            )
-        elif search_by == "series":
-            q = q.filter(ModelRecord.series.ilike(pattern))
-        elif search_by == "model_code":
-            q = q.filter(ModelRecord.model_code.ilike(pattern))
-        else:
-            q = q.filter(RawDataRecord.item_name.ilike(pattern))
+    q = _apply_review_keyword_filter(
+        q, filter_payload.get("search_by") or "item_name", filter_payload.get("keyword")
+    )
     if filter_payload.get("category_name"):
         category_name = filter_payload["category_name"]
         if dispatch_batch_id is None:

@@ -197,9 +197,10 @@ type MatchProgress = {
 
 type ReviewTabKey = 'text_only' | 'pending' | 'unidentified_brand' | 'disputed' | 'matched' | 'confirmed' | 'invalid_model' | 'excluded' | 'ignored' | 'filtered' | 'model_pending' | 'attrs_pending' | 'ai_confirmed'
 
-type SearchBy = 'item_name' | 'brand_raw' | 'brand_code' | 'shop_name' | 'model_code' | 'series'
+type SearchBy = 'item_id' | 'item_name' | 'brand_raw' | 'brand_code' | 'shop_name' | 'model_code' | 'series'
 
 const searchByLabelMap: Record<SearchBy, string> = {
+  item_id: '商品ID',
   item_name: '商品名称',
   brand_raw: '原品牌',
   brand_code: '入库品牌',
@@ -209,6 +210,7 @@ const searchByLabelMap: Record<SearchBy, string> = {
 }
 
 const searchByPlaceholderMap: Record<SearchBy, string> = {
+  item_id: '搜索商品ID',
   item_name: '搜索宝贝名称',
   brand_raw: '搜索原品牌',
   brand_code: '搜索入库品牌',
@@ -2155,16 +2157,26 @@ export default function MatchPage() {
                 }}
                 style={{ width: 130 }}
                 options={(activeTab === 'filtered'
-                  ? (['item_name', 'brand_raw'] as SearchBy[])
-                  : (['item_name', 'brand_raw', 'brand_code', 'shop_name', 'model_code', 'series'] as SearchBy[])
+                  ? (['item_name', 'item_id', 'brand_raw'] as SearchBy[])
+                  : (['item_name', 'item_id', 'brand_raw', 'brand_code', 'shop_name', 'model_code', 'series'] as SearchBy[])
                 ).map(value => ({ value, label: searchByLabelMap[value] }))}
               />
               <Input.Search
                 placeholder={searchByPlaceholderMap[searchBy]}
+                title="多个条件用空格、换行、逗号、分号或顿号分隔，匹配任一条件"
                 allowClear
                 style={{ width: 180 }}
                 value={inputValue}
                 onChange={e => setInputValue(e.target.value)}
+                onPaste={e => {
+                  const text = e.clipboardData.getData('text')
+                  if (!/[\r\n\t]/.test(text)) return
+                  e.preventDefault()
+                  const input = e.target as HTMLInputElement
+                  const start = input.selectionStart ?? inputValue.length
+                  const end = input.selectionEnd ?? start
+                  setInputValue(inputValue.slice(0, start) + text.replace(/\s+/g, ' ') + inputValue.slice(end))
+                }}
                 onSearch={v => { setInputValue(v); setKeyword(v); setPage(1); resetBatchSelection() }}
               />
               <Popover

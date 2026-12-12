@@ -17,3 +17,5 @@
 [发布流程与复跑](clean-multi-search-release-20261213/README.md) · [开发用例与影响范围](clean-multi-search-acceptance-20261213/用例与影响范围.md)。完整证据固定目录`/Users/linli04/Downloads/luotu/outputs/clean-multi-search-release-20261213`，包括test-comparison-final.json、isolated-final/、related-isolated-final/、position-isolated/、源码清单、截图、下载、轨迹和部署日志。操作手册的站内共享源、生成Markdown及实际下载同步；上线状态以后续实际核验为准。
 
 首次独立MySQL检查在正式切换前因验收脚本错误停止：已排除记录误调用只处理已忽略记录的批量恢复，接口正确返回0。已改为逐条撤销排除后继续验证；业务代码与已验收前端产物未改，正式API/前端一直保持原镜像。保留首轮日志，不把失败尝试计为通过。
+
+第二轮MySQL检查中七字段、分隔符、MySQL排序、批量状态及撤销均通过，随后映射断言因测试夹具未填商品链接失败：既有逻辑对无链接商品不生成映射。已补齐真实格式链接，继续保留两条映射的严格断言。生产服务仍未切换，业务源码和前端构建均未改。

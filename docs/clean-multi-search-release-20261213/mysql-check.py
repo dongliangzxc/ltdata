@@ -42,7 +42,8 @@ with SessionLocal() as db:
         ('00123-HIDDEN','隐藏商品','Huawei/华为','甲店','pending'),
     ]):
         raw=RawDataRecord(file_id=upload.id, platform='jd', month=202612, country_code='CN',
-                          item_id=item_id, item_name=name, brand_raw=brand, shop_name=shop,
+                          item_id=item_id, item_url=f'https://item.jd.com/{item_id}.html',
+                          item_name=name, brand_raw=brand, shop_name=shop,
                           price=(100 if i==0 else 200), sales_qty=10)
         db.add(raw);db.flush();raw_ids.append(raw.id)
         mr=MatchResult(clean_job_id=jobs[int(i==4)].id,raw_data_id=raw.id,

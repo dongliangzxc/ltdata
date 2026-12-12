@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert, Button, Col, Divider, Form, Input, InputNumber,
-  Modal, Row, Select, Typography, Checkbox, Spin,
+  Modal, Row, Select, Typography, Radio, Spin,
 } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { useRequest } from 'ahooks'
@@ -83,7 +83,7 @@ export default function CreateModelModal({
   const [brandsLoading, setBrandsLoading] = useState(false)
   const brandSearchSeqRef = useRef(0)
   const [saving, setSaving] = useState(false)
-  const [fillSpecsNow, setFillSpecsNow] = useState(false)
+  const [fillSpecsNow, setFillSpecsNow] = useState(true)
   const deferSpecs = allowDeferredSpecs && !fillSpecsNow
   const [brandModalOpen, setBrandModalOpen] = useState(false)
   const [metadataState, setMetadataState] = useState<{
@@ -161,7 +161,7 @@ export default function CreateModelModal({
   useEffect(() => {
     if (!open) return
     form.resetFields()
-    setFillSpecsNow(false)
+    setFillSpecsNow(true)
     form.setFieldsValue({ status: 'active', spec_values: {}, extra_values: {} })
     void loadBrands()
     return () => { brandSearchSeqRef.current += 1 }
@@ -345,7 +345,17 @@ export default function CreateModelModal({
 
           <Divider orientation="left" plain style={{ fontSize: 13, color: '#666' }}>品类属性 / 品类字段要求</Divider>
           {allowDeferredSpecs && <div style={{ marginBottom: 12 }}>
-            <Checkbox checked={fillSpecsNow} onChange={event => setFillSpecsNow(event.target.checked)}>现在同时填写型号属性</Checkbox>
+            <Radio.Group
+              aria-label="新建型号填写方式"
+              optionType="button"
+              value={fillSpecsNow}
+              disabled={saving}
+              onChange={event => setFillSpecsNow(event.target.value)}
+              options={[
+                { label: '补型号并补属性', value: true },
+                { label: '只补型号', value: false },
+              ]}
+            />
             {deferSpecs && <div><Text type="secondary">可以先只保存型号基础信息，导出核对后再补属性。</Text></div>}
           </div>}
           {!deferSpecs && <>

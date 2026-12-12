@@ -1,0 +1,8 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const content = JSON.parse(fs.readFileSync(path.join(__dirname, 'content.json'), 'utf8'))
+const review = JSON.stringify(content.sections.find(s => s.id === 'model-review'))
+for (const phrase of ['默认选择「补型号并补属性」', '主动点击「只补型号」', '再次打开均恢复默认', '字段仍在加载或加载失败', '基础必填资料和品类权限']) assert(review.includes(phrase), phrase)
+assert(!JSON.stringify(content).includes('现在同时填写型号属性'))
+console.log('Manual default attributes and explicit model-only instructions passed')

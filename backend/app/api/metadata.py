@@ -323,7 +323,7 @@ def list_metadata(
         q = q.filter(MetadataSpec.spec_name.ilike(f"%{spec_name}%"))
 
     total = q.count()
-    items = q.order_by(MetadataSpec.category_code, MetadataSpec.spec_name)\
+    items = q.order_by(MetadataSpec.category_code, MetadataSpec.sort_order, MetadataSpec.spec_name, MetadataSpec.id)\
              .offset((page - 1) * page_size).limit(page_size).all()
 
     return PaginatedResponse(
@@ -357,6 +357,7 @@ def create_metadata(
         required=1 if payload.required else 0,
         decimal_places=payload.decimal_places,
         single_select=1 if payload.single_select else 0,
+        sort_order=payload.sort_order,
     )
     db.add(obj)
     db.commit()
@@ -378,6 +379,16 @@ def update_metadata(
     _ensure_metadata_category_visible(db, current_user, obj.category_code)
     _ensure_metadata_category_visible(db, current_user, payload.category_code)
 
+    duplicate = db.query(MetadataSpec).filter(
+        MetadataSpec.category_code == payload.category_code,
+        MetadataSpec.spec_name == payload.spec_name, MetadataSpec.id != spec_id,
+    ).first()
+    if duplicate:
+        raise HTTPException(status_code=409, detail="该品类码+规格名称已存在")
+
+    # Older clients and Excel updates must not reset a category's configured order.
+    if "sort_order" in payload.model_fields_set:
+        obj.sort_order = payload.sort_order
     obj.category_code  = payload.category_code
     obj.spec_name      = payload.spec_name
     obj.spec_type      = payload.spec_type

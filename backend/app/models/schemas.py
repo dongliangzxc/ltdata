@@ -709,6 +709,7 @@ class MetadataSpec(Base):
     required       = Column(Integer, default=0)           # 0/1
     decimal_places = Column(Integer, default=None)
     single_select  = Column(Integer, default=1)           # 0/1
+    sort_order     = Column(Integer, nullable=False, default=0, server_default="0")
     created_at     = Column(DateTime, default=datetime.utcnow)
     updated_at     = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -721,6 +722,7 @@ class MetadataSpecIn(BaseModel):
     required:       bool = False
     decimal_places: Optional[int] = None
     single_select:  bool = True
+    sort_order:     int = Field(default=0, ge=0, le=2147483647, strict=True)
 
 
 class MetadataSpecOut(BaseModel):
@@ -732,6 +734,7 @@ class MetadataSpecOut(BaseModel):
     required:       bool
     decimal_places: Optional[int]
     single_select:  bool
+    sort_order:     int
     created_at:     datetime
     updated_at:     datetime
 

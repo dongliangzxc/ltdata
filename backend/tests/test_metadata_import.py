@@ -1,4 +1,5 @@
 import io
+from types import SimpleNamespace
 
 import pandas as pd
 from fastapi import FastAPI
@@ -8,6 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.api.metadata import router
+from app.core.auth_deps import get_current_user
 from app.models.database import get_db
 from app.models.schemas import Base, Category
 
@@ -59,6 +61,7 @@ def _client():
 
     app = FastAPI()
     app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(is_admin=1, category_permissions=[])
 
     def override_db():
         try:

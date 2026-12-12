@@ -175,7 +175,7 @@ def group_items(clean_job_id: int, key: int,
             "definitions": [{"spec_name": s.spec_name, "spec_type": s.spec_type, "required": bool(s.required),
                              "spec_values": s.spec_values, "single_select": bool(s.single_select),
                              "decimal_places": s.decimal_places}
-                            for s in db.query(MetadataSpec).filter_by(category_code=model.category_code).order_by(MetadataSpec.id)] if model else []}
+                            for s in db.query(MetadataSpec).filter_by(category_code=model.category_code).order_by(MetadataSpec.category_code, MetadataSpec.sort_order, MetadataSpec.spec_name, MetadataSpec.id)] if model else []}
 
 
 @router.get("/spec-suggestions")

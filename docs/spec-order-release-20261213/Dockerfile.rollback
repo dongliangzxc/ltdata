@@ -1,0 +1,2 @@
+FROM ltdata-backend:before-spec-order-20261213
+COPY backend/alembic/versions/p88a1b2c3d4e5_metadata_sort_order.py /app/alembic/versions/p88a1b2c3d4e5_metadata_sort_order.py

@@ -30,6 +30,7 @@ type MetadataItem = {
   required: boolean
   decimal_places: number | null
   single_select: boolean
+  sort_order: number
 }
 
 type PreviewResult = {
@@ -98,7 +99,7 @@ export default function MetadataPage() {
   const openCreate = () => {
     setEditingItem(null)
     form.resetFields()
-    form.setFieldsValue({ spec_type: '文本型', required: false, single_select: true })
+    form.setFieldsValue({ category_code: search.category_code, spec_type: '文本型', required: false, single_select: true, sort_order: 0 })
     setModalOpen(true)
   }
 
@@ -108,17 +109,18 @@ export default function MetadataPage() {
       category_code:  item.category_code,
       spec_name:      item.spec_name,
       spec_type:      item.spec_type,
-      spec_values:    item.spec_values ?? '',
+      spec_values:    item.spec_values ?? undefined,
       required:       item.required,
       decimal_places: item.decimal_places,
       single_select:  item.single_select,
+      sort_order:     item.sort_order,
     })
     setModalOpen(true)
   }
 
   const handleSubmit = async () => {
-    const values = await form.validateFields()
     try {
+      const values = await form.validateFields()
       if (editingItem) {
         await updateMetadata(editingItem.id, values)
         message.success('更新成功')
@@ -179,6 +181,7 @@ export default function MetadataPage() {
   const columns = [
     { title: '品类码', dataIndex: 'category_code', width: 120 },
     { title: '规格名称', dataIndex: 'spec_name', width: 150 },
+    { title: '排序值', dataIndex: 'sort_order', width: 100 },
     {
       title: '规格类型', dataIndex: 'spec_type', width: 100,
       render: (v: string) => <Tag color={v === '数值型' ? 'blue' : v === '布尔型' ? 'purple' : 'default'}>{v}</Tag>
@@ -202,9 +205,9 @@ export default function MetadataPage() {
       title: '操作', width: 100, fixed: 'right' as const,
       render: (_: unknown, row: MetadataItem) => (
         <Space size={4}>
-          <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(row)} />
+          <Button type="link" size="small" aria-label={`编辑${row.spec_name}`} icon={<EditOutlined />} onClick={() => openEdit(row)} />
           <Popconfirm title="确认删除？" onConfirm={() => handleDelete(row.id)} okText="删除" cancelText="取消">
-            <Button type="link" size="small" danger icon={<DeleteOutlined />} />
+            <Button type="link" size="small" danger aria-label={`删除${row.spec_name}`} icon={<DeleteOutlined />} />
           </Popconfirm>
         </Space>
       )
@@ -251,7 +254,7 @@ export default function MetadataPage() {
         rowKey="id"
         size="small"
         loading={loading}
-        scroll={{ x: 900 }}
+        scroll={{ x: 1000 }}
         pagination={{
           current: page,
           pageSize,
@@ -384,6 +387,10 @@ export default function MetadataPage() {
               </Form.Item>
             </Col>
           </Row>
+          <Form.Item label="排序值" name="sort_order" extra="仅影响当前品类，数值越小越靠前；同值按规格名称排序。"
+            rules={[{ required: true, message: '请填写排序值' }, { type: 'integer', min: 0, max: 2147483647, message: '请输入0至2147483647的整数' }]}>
+            <InputNumber min={0} max={2147483647} precision={0} style={{ width: '100%' }} />
+          </Form.Item>
           <Form.Item
             label="规格值（可选项）"
             name="spec_values"

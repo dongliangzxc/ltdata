@@ -815,22 +815,23 @@ def test_review_detail_returns_category_model_specs_and_match_attrs(db, match_cl
     body = response.json()
     assert body["category_code"] == "headphone"
     assert body["category_name"] == "耳机"
+    # Equal default sort values use specification name as a stable tie-breaker.
     assert body["metadata_specs"] == [
-        {
-            "id": metadata_spec_noise.id,
-            "spec_name": "降噪",
-            "spec_type": "text",
-            "spec_values": "主动降噪,被动降噪",
-            "required": True,
-            "decimal_places": None,
-            "single_select": True,
-        },
         {
             "id": metadata_spec_fit.id,
             "spec_name": "佩戴方式",
             "spec_type": "text",
             "spec_values": "头戴式,入耳式",
             "required": False,
+            "decimal_places": None,
+            "single_select": True,
+        },
+        {
+            "id": metadata_spec_noise.id,
+            "spec_name": "降噪",
+            "spec_type": "text",
+            "spec_values": "主动降噪,被动降噪",
+            "required": True,
             "decimal_places": None,
             "single_select": True,
         },

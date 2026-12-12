@@ -1067,7 +1067,7 @@ def get_match_review_detail(match_id: int, db: Session = Depends(get_db)):
             }
             for spec in db.query(MetadataSpec)
             .filter(MetadataSpec.category_code == category_code)
-            .order_by(MetadataSpec.id)
+            .order_by(MetadataSpec.category_code, MetadataSpec.sort_order, MetadataSpec.spec_name, MetadataSpec.id)
             .all()
         ]
 

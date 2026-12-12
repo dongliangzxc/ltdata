@@ -1130,6 +1130,7 @@ export const previewMetadata = (formData: FormData) =>
 export const listMetadata = (params: Record<string, unknown>) => api.get('/metadata', { params })
 
 export type MetadataSpecPayload = {
+  sort_order?: number
   category_code: string
   spec_name: string
   spec_type: string

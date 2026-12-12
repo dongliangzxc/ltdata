@@ -47,7 +47,7 @@ def model_spec_states(db, models):
         return {m.id: {"attribute_workflow": False, "attributes_complete": True, "missing_required_specs": []}
                 for m in models}
     definitions = {}
-    for spec in db.query(MetadataSpec).filter(MetadataSpec.category_code.in_(categories), MetadataSpec.required != 0).order_by(MetadataSpec.id):
+    for spec in db.query(MetadataSpec).filter(MetadataSpec.category_code.in_(categories), MetadataSpec.required != 0).order_by(MetadataSpec.category_code, MetadataSpec.sort_order, MetadataSpec.spec_name, MetadataSpec.id):
         definitions.setdefault(spec.category_code, []).append(spec)
     values = {}
     required_model_ids = [m.id for m in models if definitions.get(m.category_code)]

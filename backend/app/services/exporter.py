@@ -377,7 +377,7 @@ def _export_match_jobs(
     }
     custom_fields_by_category = load_fields_by_category(db, export_only=True)
 
-    all_spec_defs = db.query(MetadataSpec).order_by(MetadataSpec.id).all()
+    all_spec_defs = db.query(MetadataSpec).order_by(MetadataSpec.category_code, MetadataSpec.sort_order, MetadataSpec.spec_name, MetadataSpec.id).all()
     category_spec_names: dict[str, list[str]] = {}
     for s in all_spec_defs:
         category_spec_names.setdefault(s.category_code, []).append(s.spec_name)

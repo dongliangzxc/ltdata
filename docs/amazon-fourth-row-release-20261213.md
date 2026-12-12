@@ -33,3 +33,17 @@
 未覆盖正式商品写入、生产MySQL并发/压力以及后续人工复核→发布→分析统计全链路页面；自动化既有失败如上，不将专项或页面验收通过表述为全量全绿。部署使用全局锁串行，发布前再次核对最新正式Git、API/前端/worker镜像和所有运行模块，避免覆盖同期发布。
 
 首次镜像构建在正式切换前被产物核对拦截：继承正式前端镜像后COPY新文件会保留旧哈希资源，完整文件清单不一致。已修正为先清空镜像内静态目录再复制已验收产物；业务代码、前端源码/产物和测试断言未变，正式API/前端仍为此前镜像，未执行迁移或回退。保留首次deploy.log，后续镜像必须逐项匹配后才切换。
+
+## 实际上线完成
+
+已上线：[数据上传](https://data.runtotech.com/upload)、[使用手册](https://data.runtotech.com/manual)。功能提交0fef313、静态目录打包修正1d91c9d已推送，服务器拉取已提交代码后部署。API镜像dbb2d1183939、前端5ed0f6020cdb运行正常，API健康，重启计数0；原worker容器及76274db2dd6a镜像保持。p89不变，无数据库迁移，未回退。
+
+正式6组最终检查通过：管理员上传页面/模板/历史、正式镜像纯解析3格式和10种平台边界、手册正文搜索及完整下载与生成版逐字一致（保留汇率和规格排序章节）、4个关联只读接口、普通账号上传页按既有管理员规则拒绝而原数据管理只读接口200、匿名401，以及零业务写入/页面异常/API500审计。95个运行模块、204份声明源码输入、6份公网静态资源逐项匹配已验收版本。站内共享源、生成手册和实际下载一致，手册已上线。
+
+正式环境没有不带data_management权限的现有活跃账号，因此未在正式验证该类账号的后台403，隔离账号的模板/确认403及拒绝无写入已经通过。初轮正式脚本选账号条件与现有角色不符、次轮误将普通账号视为可打开管理员上传页，已按原有权限规则修正验收脚本，权限业务代码未改；失败尝试保留。最初公网抓取发生一次TLS握手超时，使用有界重试后6份资源全部匹配；未放宽哈希或证书检查。
+
+正式浏览器未上传测试文件、创建账号、修改权限或写入商品；纯解析探针仅使用临时合成文件，未写业务库或正式上传目录。数据库版本、声明范围表计数/最大ID、进行中ID、字段内容/排序、旧汇率和国家哈希、月度汇率条数在切换后及浏览器后相同。这是限定采样，不能代表全库逐字节比对。
+
+已保留旧API/前端镜像标签ltdata-backend:before-amazon-fourth-row-20261213和ltdata-frontend:before-amazon-fourth-row-20261213；回退入口为服务器/tmp/luotu-amazon-fourth-row-release-20261213/source/docs/amazon-fourth-row-release-20261213/rollback.sh。全局发布锁已在核验后释放。
+
+[最终核验](../outputs/amazon-fourth-row-release-20261213/final-verification.json) · [正式逐项结果](../outputs/amazon-fourth-row-release-20261213/production-browser-results.json) · [正式解析探针](../outputs/amazon-fourth-row-release-20261213/production-parser-smoke.json) · [线上手册](../outputs/amazon-fourth-row-release-20261213/production-manual.md) · [公网资源](../outputs/amazon-fourth-row-release-20261213/public-assets.json) · [切换日志](../outputs/amazon-fourth-row-release-20261213/deploy.log) · [首次打包拦截](../outputs/amazon-fourth-row-release-20261213/deploy-attempt-1.log) · [正式后采样](../outputs/amazon-fourth-row-release-20261213/data-after-browser.json)。正式token、trace及HAR未保存。

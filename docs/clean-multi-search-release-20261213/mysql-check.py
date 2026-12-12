@@ -97,12 +97,17 @@ try:
         assert status==200 and body['total']==2
     checks.append('filtered archive ID/brand/name OR query')
     filter_payload=dict(tab='pending',search_by='item_id',keyword=fields[0][1])
-    for action,status_key in [('ignore','ignored'),('restore','pending'),('exclude','excluded'),('restore','pending')]:
+    for action,status_key in [('ignore','ignored'),('restore','pending'),('exclude','excluded')]:
         status,body=api(f'/api/match/{job}/batch-{action}','POST',dict(mode='filter',filter=filter_payload))
         assert status==200 and body['total']==2,(action,status,body)
         summary=get('summary',dict(search_by='item_id',keyword=fields[0][1]));assert summary[status_key]==2
         filter_payload['tab']=status_key
-    checks.append('filter-mode two-ID batch ignore/restore/exclude/restore and scoped counter transitions')
+    for match_id in match_ids[:2]:
+        status,body=api(f'/api/match/items/{match_id}/revert','POST',{})
+        assert status==200 and body['match_status']=='pending',(status,body)
+    filter_payload['tab']='pending'
+    assert get('summary',dict(search_by='item_id',keyword=fields[0][1]))['pending']==2
+    checks.append('filter-mode two-ID batch ignore/restore/exclude, per-item exclusion revert and scoped counters')
     status,body=api(f'/api/match/{job}/batch-confirm','POST',dict(mode='filter',filter=filter_payload,model_id=model))
     assert status==200 and body['success']==2,(status,body)
     with SessionLocal() as db:

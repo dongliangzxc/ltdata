@@ -15,3 +15,5 @@
 实际切换、MySQL及正式只读结果完成后在本地交付记录补录，未完成核验前不称已上线。正式写链路、生产吞吐/压力、多用户并发和全库逐字节比对未覆盖。限定表计数/最大ID、字段定义、汇率、任务状态及在途ID前后采样不能视为全库无变化证明。
 
 [发布流程与复跑](clean-multi-search-release-20261213/README.md) · [开发用例与影响范围](clean-multi-search-acceptance-20261213/用例与影响范围.md)。完整证据固定目录`/Users/linli04/Downloads/luotu/outputs/clean-multi-search-release-20261213`，包括test-comparison-final.json、isolated-final/、related-isolated-final/、position-isolated/、源码清单、截图、下载、轨迹和部署日志。操作手册的站内共享源、生成Markdown及实际下载同步；上线状态以后续实际核验为准。
+
+首次独立MySQL检查在正式切换前因验收脚本错误停止：已排除记录误调用只处理已忽略记录的批量恢复，接口正确返回0。已改为逐条撤销排除后继续验证；业务代码与已验收前端产物未改，正式API/前端一直保持原镜像。保留首轮日志，不把失败尝试计为通过。

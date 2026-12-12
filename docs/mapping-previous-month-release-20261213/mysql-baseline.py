@@ -3,7 +3,9 @@ import json
 from sqlalchemy import text
 from app.models.database import Base,engine,SessionLocal
 from app.models.schemas import Category,Country,BrandRecord,ModelRecord,ItemUrlMapping,UploadFileRecord,RawDataRecord,CleanedDataRecord,CleanJobRecord
+from app.models.analytics_db import AnalyticsBase,analytics_engine
 Base.metadata.create_all(engine)
+AnalyticsBase.metadata.create_all(analytics_engine)
 with engine.begin() as c:
  c.execute(text('CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY)'))
  c.execute(text("INSERT INTO alembic_version VALUES ('p89a1b2c3d4e5')"))

@@ -23,6 +23,7 @@ import {
   updateMatchCustomField,
 } from '../../services/api'
 import type { CleanJobItem, MatchCandidateOut, MatchReviewDetail, FilteredItemOut, ModelItem, BatchConfirmFilter, BatchConfirmResult, BatchIgnoreFilter, BatchRestoreFilter, CleanTaskSearchItem, UserProfile, ExchangeRateOption, MatchCustomField, WhiteLabelModel } from '../../services/api'
+import { useCountryName } from '../../hooks/useCountryName'
 import { useCategoryOptions } from '../../hooks/useCategoryOptions'
 import ProgressModal from '../../components/ProgressModal'
 import AttributeInsightCard from './components/AttributeInsightCard'
@@ -369,6 +370,7 @@ export default function MatchPage() {
       </div>
     )
   }
+  const countryName = useCountryName()
   const rateOptions: ExchangeRateOption[] = rateOptionsData ?? []
   const rateMap = useMemo(
     () => Object.fromEntries(rateOptions.map(option => [option.country_code, option])),
@@ -2399,7 +2401,7 @@ export default function MatchPage() {
                             <Space direction="vertical" size={4} style={{ width: '100%' }}>
                               <Space wrap size={4}>
                                 <Tag color="orange">干扰过滤</Tag>
-                                {item.country_code && <Tag color="purple">{item.country_code}</Tag>}
+                                {item.country_code && <Tag color="purple">{countryName(item.country_code)}</Tag>}
                                 <Tag color="blue">{item.brand_raw || '无原品牌'}</Tag>
                                 {item.item_url && <Tag icon={<LinkOutlined />} color="green">有链接</Tag>}
                               </Space>
@@ -2469,7 +2471,7 @@ export default function MatchPage() {
                               <Space direction="vertical" size={4} style={{ width: '100%' }}>
                                 <Space wrap size={4}>
                                   <Tag>{item.category_name || '未归类'}</Tag>
-                                  {item.country_code && <Tag color="purple">{item.country_code}</Tag>}
+                                  {item.country_code && <Tag color="purple">{countryName(item.country_code)}</Tag>}
                                   <Tag color="blue">{item.brand_raw || '无原品牌'}</Tag>
                                   {(() => {
                                     const wl = (item.candidates ?? []).find(c => c.match_source === 'white_label')
@@ -2590,7 +2592,7 @@ export default function MatchPage() {
                         <Descriptions.Item label="店铺">{filteredDetail.shop_name || '-'}</Descriptions.Item>
                         <Descriptions.Item label="平台">{filteredDetail.platform || '-'}</Descriptions.Item>
                         <Descriptions.Item label="商品ID">{filteredDetail.item_id || '-'}</Descriptions.Item>
-                        <Descriptions.Item label="国家">{filteredDetail.country_code || '-'}</Descriptions.Item>
+                        <Descriptions.Item label="国家">{countryName(filteredDetail.country_code)}</Descriptions.Item>
                         <Descriptions.Item label="价格">{productPriceText(filteredDetail.price_raw) || formatConverted(filteredDetail.price, filteredDetail.price_cny, filteredDetail.country_code)}</Descriptions.Item>
                         <Descriptions.Item label="销量">{formatNumber(filteredDetail.sales_qty)}</Descriptions.Item>
                         <Descriptions.Item label="销售额">{formatConverted(filteredDetail.sales_amount, filteredDetail.sales_amount_cny, filteredDetail.country_code)}</Descriptions.Item>
@@ -2699,7 +2701,7 @@ export default function MatchPage() {
                           </Button>
                         </Space>
                       </Descriptions.Item>
-                      <Descriptions.Item label="国家">{reviewDetail.country_code || '-'}</Descriptions.Item>
+                      <Descriptions.Item label="国家">{countryName(reviewDetail.country_code)}</Descriptions.Item>
                       <Descriptions.Item label="价格">{productPriceText(reviewDetail.price_raw) || formatConverted(reviewDetail.price, reviewDetail.price_cny, reviewDetail.country_code)}</Descriptions.Item>
                       <Descriptions.Item label="销量">{formatNumber(reviewDetail.sales_qty)}</Descriptions.Item>
                       {(reviewDetail.custom_fields ?? []).map(field => (
@@ -2784,7 +2786,7 @@ export default function MatchPage() {
                 </Space>
               </Descriptions.Item>
               <Descriptions.Item label="原品牌">{reviewDetail.brand_raw || '-'}</Descriptions.Item>
-              <Descriptions.Item label="国家">{reviewDetail.country_code || '-'}</Descriptions.Item>
+              <Descriptions.Item label="国家">{countryName(reviewDetail.country_code)}</Descriptions.Item>
               <Descriptions.Item label="价格">
                 {productPriceText(reviewDetail.price_raw) || formatConverted(reviewDetail.price, reviewDetail.price_cny, reviewDetail.country_code)}
               </Descriptions.Item>

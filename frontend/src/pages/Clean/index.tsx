@@ -30,6 +30,7 @@ import type {
   CleanMatchedGroup, CleanMatchedItem, CleanMatchedResponse, ExchangeRateOption,
   SupplementCleanTaskResult,
 } from '../../services/api'
+import { useCountryName } from '../../hooks/useCountryName'
 import { useCategoryOptions } from '../../hooks/useCategoryOptions'
 import { isModelReviewCategory, modelReviewUrl } from '../../utils/modelReview'
 import { finishedCleanJobIds, formatCleanProgress, mergeCleanProgress, processingStatuses } from './cleanProgress'
@@ -358,6 +359,7 @@ const monthlyQueueColumns = (
 
 const buildPreviewCols = (
   displayCurrency: string,
+  countryName: (code?: string | null) => string,
   rates?: Record<string, { currency_code: string; rate_to_cny: number }>,
 ): ColumnsType<CleanPreviewRow> => {
   const targetRate = displayCurrency === 'CNY'
@@ -377,8 +379,8 @@ const buildPreviewCols = (
   }
   return [
     {
-      title: '国家', dataIndex: 'country_code', width: 90,
-      render: (v: string | null | undefined) => v || '-',
+      title: '国家', dataIndex: 'country_code', width: 120,
+      render: countryName,
     },
     {
       title: '平台', dataIndex: 'platform', width: 90,
@@ -430,11 +432,11 @@ const cleanReasonCol: ColumnsType<CleanMatchedItem>[number] = {
   />,
 }
 
-const matchedMappingCols: ColumnsType<CleanMatchedItem> = [
+const buildMatchedMappingCols = (countryName: (code?: string | null) => string): ColumnsType<CleanMatchedItem> => [
   { title: '处理状态', dataIndex: 'match_status', width: 110, render: cleanStatusLabel },
   {
-    title: '国家', dataIndex: 'country_code', width: 80,
-    render: (v: string | null | undefined) => v || '-',
+    title: '国家', dataIndex: 'country_code', width: 120,
+    render: countryName,
   },
   {
     title: '平台', dataIndex: 'platform', width: 80,
@@ -855,9 +857,11 @@ export default function CleanPage() {
     { refreshDeps: [] }
   )
   const rateOptions: ExchangeRateOption[] = rateOptionsData ?? []
+  const countryName = useCountryName()
+  const matchedMappingCols = useMemo(() => buildMatchedMappingCols(countryName), [countryName])
   const previewCols = useMemo(
-    () => buildPreviewCols(previewCurrency, currentPreviewData?.rates),
-    [previewCurrency, currentPreviewData?.rates],
+    () => buildPreviewCols(previewCurrency, countryName, currentPreviewData?.rates),
+    [previewCurrency, countryName, currentPreviewData?.rates],
   )
 
   const { data: matchedData, loading: matchedLoading } = useRequest(

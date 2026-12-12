@@ -7,3 +7,19 @@
 精确候选全量、隔离业务及SQL、部署、正式只读浏览器和公网资源结果将在完成后补录。证据目录outputs/review-search-counts-release-20261213；可复跑脚本见[发布目录](review-search-counts-release-20261213/README.md)。未完成切换和核验前不称已上线。
 
 提交前精确验证：78份前端测试、类型和构建通过；最新正式p88对应92个运行模块逐项哈希相同的副本完整执行1985项，1896通过、73既有失败、6既有错误、1跳过、7预期失败、2意外通过。与已有正式回归逐项对照无新增失败，6项旧metadata导入预期已随同期版本通过；本次23项全部通过。合并规格排序及发布保护补充后，全新隔离库11组页面、SQL、URL映射和真实手册下载再次全部通过。不中途跳过、未修改后端业务代码来迁就测试。
+
+## 实际上线与核验
+
+已上线：[任务处理](https://data.runtotech.com/match)、[使用手册](https://data.runtotech.com/manual)。功能提交 `e58c331906453427b66afcaf516aa53305c61cf5` 已推送并由服务器拉取；前端镜像 `sha256:3d9353ac2071cafbaef455950eeac15963de5397b5d5d20de77c9dcc32ddf72d`。用户刷新页面加载新版后，保留检索条件处理商品会自动刷新模块数量，不必反复清空关键词。
+
+最终基于最新规格排序及其d45ae0a发布保护修正，保留自动保存、新建默认补属性、规格排序；未发布原工作区其他在途功能。最新78份前端测试、类型/构建、全新库11组Playwright和SQL/URL映射/真实手册下载全部通过。1985项后端完整执行：1896通过、73既有失败、6既有错误、1跳过、7预期失败、2意外通过；所有剩余失败/错误与既有正式回归同名分类，新增0。本次新增23项全部通过，不声称全量全绿。
+
+正式7组只读检查通过：真实任务各模块与统计接口一致、商品名称检索、无结果/清空恢复、产品系列及型号视图返回保留条件、手册搜索与真实下载、受限账号404和匿名401、写请求及错误审计。正式业务写请求0，页面异常0，API500为0；真实确认、忽略、排除、撤销和批量状态流转已在隔离库完成，未在正式商品上提交处理操作。
+
+公网6份资源与已验收构建逐项哈希相同；站内手册共享源、生成文档与实际下载逐字一致。API、清洗worker容器ID及镜像完全未变、重启计数不变，API健康；前端重启计数0。p88、92份运行源码、限定表计数/最大ID、字段定义（含排序值）、在途ID及采样任务状态在切换和浏览器后均一致。此为限定采样，不代表全库逐字节比对；本次未执行迁移。
+
+首轮打包带入macOS AppleDouble元数据文件，镜像资源清单保护在切换前中止，未将不匹配镜像投入服务。改为仅打包已验证六份文件后再次构建并切换，未放宽哈希校验。保留旧前端镜像 `ltdata-frontend:before-review-search-counts-20261213` 及服务器 `/tmp/luotu-review-search-counts-release-20261213/rollback.sh`；本轮没有切换后回退。
+
+未覆盖正式写链路、生产MySQL新写入、压力和真实多用户并发；其他共享刷新入口未逐个进行正式写入验证，不把本次及关联验收说成全系统全绿。
+
+[最终核验](../outputs/review-search-counts-release-20261213/final-verification.json) · [正式逐项结果](../outputs/review-search-counts-release-20261213/production-browser-results.json) · [全量失败对比](../outputs/review-search-counts-release-20261213/test-comparison-final.json) · [隔离SQL](../outputs/review-search-counts-release-20261213/isolated-final/data-check.json) · [公网资源](../outputs/review-search-counts-release-20261213/public-assets.json)。源码清单、截图、下载样本、隔离轨迹和前后采样保存在同一证据目录；没有保存正式token、trace或HAR。

@@ -1,0 +1,4 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY backend/app/api/upload.py /app/app/api/upload.py
+COPY backend/app/services/excel_parser.py backend/app/services/sales_workbook.py /app/app/services/

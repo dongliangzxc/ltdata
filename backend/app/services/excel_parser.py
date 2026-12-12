@@ -20,6 +20,7 @@ from app.services.kuaishou import is_kuaishou_mapping
 from app.services.tiktok import numeric_price as tiktok_numeric_price
 from app.services.price_values import price_range
 from app.utils.url_utils import extract_item_id
+from app.services.sales_workbook import is_amazon_file, sales_header, tabular_sales_header
 
 
 # 京东原始数据列映射
@@ -179,21 +180,24 @@ def iter_source_chunks(
     """
     fp = Path(file_path)
     suffix = fp.suffix.lower()
+    amazon = is_amazon_file(fp)
 
     if suffix == ".csv":
         encoding = _detect_csv_encoding(fp)
+        header_number = tabular_sales_header(fp, encoding=encoding)[0] if amazon else 1
         reader = pd.read_csv(
             fp,
             dtype=str,
             encoding=encoding,
             chunksize=chunk_size,
+            header=header_number - 1,
             keep_default_na=not preserve_values,
-            skip_blank_lines=not preserve_values,
+            skip_blank_lines=not preserve_values if header_number == 1 else False,
         )
         for df in reader:
             df.columns = [str(c).strip() for c in df.columns]
-            df.index = df.index + 2
-            if preserve_values:
+            df.index = df.index + header_number + 1
+            if preserve_values or header_number > 1:
                 empty_rows = df.fillna("").apply(lambda col: col.str.strip().eq("")).all(axis=1)
                 df = df.loc[~empty_rows]
             yield df
@@ -204,9 +208,13 @@ def iter_source_chunks(
 
         workbook = openpyxl.load_workbook(fp, read_only=True, data_only=True)
         try:
-            sheet = workbook.active
-            rows = sheet.iter_rows(values_only=True)
-            header = next(rows, None)
+            sheet = workbook.worksheets[0] if amazon else workbook.active
+            if amazon:
+                header_number, header = sales_header(sheet)
+                rows = sheet.iter_rows(min_row=header_number + 1, values_only=True)
+            else:
+                rows = sheet.iter_rows(values_only=True)
+                header_number, header = 1, next(rows, None)
             if header is None:
                 return
             columns = _dedupe_columns(list(header))
@@ -214,7 +222,7 @@ def iter_source_chunks(
             batch: list[list] = []
             source_rows: list[int] = []
 
-            for row_number, row in enumerate(rows, start=2):
+            for row_number, row in enumerate(rows, start=header_number + 1):
                 values = list(row[:width])
                 if len(values) < width:
                     values.extend([None] * (width - len(values)))
@@ -233,13 +241,14 @@ def iter_source_chunks(
         return
 
     # .xls：pandas 全量读取，按块切分（文件本身最多 65536 行）
-    df = pd.read_excel(fp, sheet_name=0, dtype=object if typed_columns else str, keep_default_na=not preserve_values)
+    header_number = tabular_sales_header(fp)[0] if amazon else 1
+    df = pd.read_excel(fp, sheet_name=0, header=header_number - 1, dtype=object if typed_columns else str, keep_default_na=not preserve_values)
     if typed_columns:
         for col in df.columns:
             if col not in typed_columns:
                 df[col] = df[col].map(_stringify_cell)
     df.columns = [str(c).strip() for c in df.columns]
-    df.index = df.index + 2
+    df.index = df.index + header_number + 1
     for start in range(0, len(df), chunk_size):
         yield df.iloc[start:start + chunk_size].copy()
 
@@ -249,6 +258,8 @@ def count_data_rows(file_path: str | Path) -> Optional[int]:
     fp = Path(file_path)
     suffix = fp.suffix.lower()
     try:
+        if is_amazon_file(fp):
+            return sum(len(frame) for frame in iter_source_chunks(fp, preserve_values=True))
         if suffix == ".csv":
             with fp.open("rb") as f:
                 lines = sum(1 for _ in f)

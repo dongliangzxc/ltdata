@@ -12,7 +12,7 @@ export function UploadWarningDetails({ reports }: { reports: UploadValidationRep
         message="请核对以下数据，确认后仍可上传"
         description="继续上传后，缺失值和无法保存的数字将留空；异常月份可能影响按月查询。原文件会保留，方便后续核对。"
       />
-      <Text type="secondary">表头为第 1 行；CSV 中含换行的字段按一条记录计。</Text>
+      <Text type="secondary">行号对应原文件；亚马逊第 4 行表头后的首条明细为第 5 行。CSV 中含换行的字段按一条记录计。</Text>
       <div style={{ maxHeight: '50vh', overflowY: 'auto', width: '100%', paddingRight: 4 }}>
         {reports.map((report, index) => (
           <section key={index} style={{ marginBottom: index < reports.length - 1 ? 24 : 0 }}>

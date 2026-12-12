@@ -1063,7 +1063,27 @@ def _cleanup_old_tmp(tmp_dir: Path, max_age_hours: int = 24) -> None:
 
 
 def _read_columns(file_path) -> list:
-    return _ih_read_columns(Path(file_path))
+    from app.services.sales_workbook import is_amazon_file, sales_header, tabular_sales_header
+    path = Path(file_path)
+    if not is_amazon_file(path):
+        return _ih_read_columns(path)
+    from app.services.excel_parser import _detect_csv_encoding, _dedupe_columns
+    if path.suffix.lower() in {'.xlsx', '.xlsm'}:
+        from openpyxl import load_workbook
+        workbook = load_workbook(path, read_only=True, data_only=True)
+        try:
+            _, header = sales_header(workbook.worksheets[0])
+            return _dedupe_columns(list(header))
+        finally:
+            workbook.close()
+    encoding = _detect_csv_encoding(path) if path.suffix.lower() == '.csv' else None
+    header_number, _ = tabular_sales_header(path, encoding=encoding)
+    if header_number == 1:
+        return _ih_read_columns(path)
+    import pandas as pd
+    frame = (pd.read_csv(path, encoding=encoding, header=header_number - 1, nrows=0, skip_blank_lines=False)
+             if encoding else pd.read_excel(path, sheet_name=0, header=header_number - 1, nrows=0))
+    return [str(column).strip() for column in frame.columns]
 
 
 UPLOAD_SAMPLE_FILENAME = "数据上传示例.xlsx"

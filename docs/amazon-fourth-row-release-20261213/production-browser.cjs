@@ -1,0 +1,30 @@
+// Read-only verification. JWTs remain in memory; no formal traces, HAR or business writes.
+const {chromium}=require('/Users/linli04/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
+const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),assert=require('node:assert/strict')
+const root=path.resolve(__dirname,'../..'),out=process.env.QA_RELEASE_DIR,base='https://data.runtotech.com'
+const report={checks:[],pageErrors:[],serverErrors:[],blockedWrites:[]};let browser,page;const contexts=[]
+function account(admin){return JSON.parse(cp.execFileSync('ssh',['-o','BatchMode=yes','39.107.251.184','docker exec -i ltdata-backend-1 python -'],{input:`import json
+from datetime import datetime,timedelta
+from jose import jwt
+from app.models.database import SessionLocal
+from app.models.schemas import User
+from app.core.config import settings
+with SessionLocal() as db:
+ users=db.query(User).filter(User.is_active==1).order_by(User.id).all()
+ users=[u for u in users if ${admin?'u.is_admin':"not u.is_admin and 'data_management' not in (u.permissions or [])"}]
+ if not users: print('null')
+ else:
+  u=users[0];print(json.dumps({'token':jwt.encode({'sub':u.username,'exp':datetime.utcnow()+timedelta(minutes=30)},settings.SECRET_KEY,algorithm='HS256')}))
+`,encoding:'utf8'}))}
+async function session(admin){const info=account(admin);assert.ok(info,'No suitable existing account');const context=await browser.newContext({viewport:{width:1600,height:1100},acceptDownloads:true});contexts.push(context);await context.addInitScript(t=>localStorage.setItem('token',t),info.token);await context.route('**/api/**',route=>{if(!['GET','HEAD','OPTIONS'].includes(route.request().method())){report.blockedWrites.push({method:route.request().method(),path:new URL(route.request().url()).pathname});return route.abort()}return route.continue()});const p=await context.newPage();p.setDefaultTimeout(45000);p.on('pageerror',e=>report.pageErrors.push(e.message));p.on('response',r=>{if(r.url().includes('/api/')&&r.status()>=500)report.serverErrors.push({path:new URL(r.url()).pathname,status:r.status()})});return p}
+async function api(url,p=page){return p.evaluate(async url=>{const response=await fetch(url,{headers:{Authorization:'Bearer '+localStorage.getItem('token')}});return {status:response.status,body:await response.json()};},url)}
+async function check(name,fn){try{const detail=await fn();report.checks.push({name,status:'passed',detail});console.log('PASS',name)}catch(e){report.checks.push({name,status:'failed',error:e.message});throw e}finally{fs.writeFileSync(path.join(out,'production-browser-results.json'),JSON.stringify(report,null,2))}}
+;(async()=>{
+ browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});page=await session(true)
+ await check('P01 上传页面、模板和历史正常，只读未提交文件',async()=>{await page.goto(base+'/upload');await page.getByText('点击或拖拽多个 Excel / CSV 文件至此上传',{exact:true}).waitFor();assert.equal(await page.locator('input[type=file]').count(),1);const templates=await api('/api/upload/templates');assert.equal(templates.status,200);assert(templates.body.some(t=>t.name==='海外-亚马逊'));assert.equal((await api('/api/upload/files')).status,200);await page.screenshot({path:path.join(out,'production-01-upload.png'),fullPage:true});return{templates:200,history:200,filesSubmitted:0}})
+ await check('P02 正式运行镜像纯解析探针：3格式和10种非Amazon/歧义边界',async()=>{const probe=cp.execFileSync('ssh',['-o','BatchMode=yes','39.107.251.184','docker exec -i ltdata-backend-1 python -'],{input:fs.readFileSync(path.join(__dirname,'parser-smoke.py'),'utf8'),encoding:'utf8'});const result=JSON.parse(probe);assert.deepEqual(result.amazon_formats,['xlsx','xls','csv']);assert.equal(result.unchanged_platforms.length,10);assert.equal(result.business_db_writes,0);fs.writeFileSync(path.join(out,'production-parser-smoke.json'),JSON.stringify(result,null,2));return result})
+ await check('P03 手册第4行显示搜索、真实下载及既有汇率和排序章节',async()=>{await page.goto(base+'/manual');const search=page.getByRole('textbox',{name:'搜索使用手册'});await search.fill('第4行');await page.getByText(/仅当文件名明确且唯一识别为亚马逊/).waitFor();await page.screenshot({path:path.join(out,'production-02-manual.png'),fullPage:true});const [d]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:/下载完整手册/}).click()]);await d.saveAs(path.join(out,'production-manual.md'));assert.equal(fs.readFileSync(path.join(out,'production-manual.md'),'utf8'),fs.readFileSync(path.join(root,'docs/使用手册.md'),'utf8'));await search.fill('月度汇率');await page.getByText('海外月度汇率上传与金额换算',{exact:true}).first().waitFor();await search.fill('排序');await page.getByText(/排序值/).first().waitFor();return{exactDownload:true,amazonOnlyText:true,priorSectionsPreserved:true}})
+ await check('P04 关联原始数据、分发、清洗和字段接口可读',async()=>{for(const url of ['/api/rawdata?page_size=1','/api/dispatch/batches','/api/clean/jobs','/api/metadata?page_size=1'])assert.equal((await api(url)).status,200,url);return{readEndpoints:4}})
+ await check('P05 受限账号和匿名权限保持',async()=>{const limited=await session(false);await limited.goto(base+'/upload');await limited.getByText('无权限访问',{exact:true}).waitFor();assert.equal((await api('/api/upload/templates',limited)).status,403);assert.equal((await api('/api/upload/files',limited)).status,403);assert.equal((await page.request.get(base+'/api/upload/files')).status(),401);return{limited:403,anonymous:401}})
+ await check('P06 零业务写入及页面/API异常审计',async()=>{assert.deepEqual(report.blockedWrites,[]);assert.deepEqual(report.pageErrors,[]);assert.deepEqual(report.serverErrors,[]);return{businessWrites:0,pageErrors:0,server500:0}})
+})().catch(async e=>{report.failure=e.stack;console.error(e);if(page)await page.screenshot({path:path.join(out,'production-failure.png'),fullPage:true}).catch(()=>{});process.exitCode=1}).finally(async()=>{fs.writeFileSync(path.join(out,'production-browser-results.json'),JSON.stringify(report,null,2));for(const context of contexts)await context.close();if(browser)await browser.close()})

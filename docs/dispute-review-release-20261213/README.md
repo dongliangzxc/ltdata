@@ -9,3 +9,15 @@
 开发用例见 ../dispute-review-acceptance-20261213/测试用例.md；精确发布隔离入口仍为该目录rerun.py，QA_BACKEND_ROOT必须指向与候选镜像相同的后端副本。QA_SOURCE_ROOT指向本工作树，QA_OUTPUT_DIR指向独立证据目录。
 
 完整发布证据固定于 /Users/linli04/Downloads/luotu/outputs/dispute-review-release-20261213，当前状态与上线结果见 ../dispute-review-release-20261213.md。
+
+
+最终状态：b6122af已上线，24组隔离、严格MySQL及7组正式只读检查通过。正式token仅内存；P03唯一PUT在浏览器路由内abort，勿移除写请求拦截。正式0条争议，P04保留原有空队列自动切换预期，并用已绑定型号记录验证入口；成功写链路只在隔离执行。
+
+在本工作树使用 Node20、现有Playwright/Chrome，以已存证据目录运行正式复核：
+
+```sh
+QA_RELEASE_DIR=/Users/linli04/Downloads/luotu/outputs/dispute-review-release-20261213 /Users/linli04/.local/nodejs/node-v20.19.0-darwin-arm64/bin/node docs/dispute-review-release-20261213/production-browser.cjs
+QA_RELEASE_DIR=/Users/linli04/Downloads/luotu/outputs/dispute-review-release-20261213 backend/.venv/bin/python docs/dispute-review-release-20261213/final-check.py
+```
+
+脚本会访问已授权正式服务并依赖本次发布前快照；当前并发业务变化可能令一致性断言失败，应调查差异，不应回写或修改快照来强行通过。复跑请先归档原有结果，避免覆盖证据。正式既有样本成功修改、正式争议详情、压力及智能后台未覆盖；具体范围及失败见发布记录。

@@ -39,6 +39,7 @@ import type { TransferFilters, TransferSelectOption } from './utils/transferFilt
 import { formatModelLabel } from '../../utils/modelLabel'
 import { cleanJobIdFromParam, isModelReviewCategory, modelReviewStatusFromParam, modelReviewUrl, modelSelectionFeedback, reviewTodoCount } from '../../utils/modelReview'
 import { buildModelSelectOptions, createModelOptionsLoader } from './utils/modelOptions'
+import { nextReviewPosition } from './utils/reviewPosition'
 
 const { Text } = Typography
 
@@ -315,6 +316,17 @@ export default function MatchPage() {
     if (pollTimerRef.current) { clearInterval(pollTimerRef.current); pollTimerRef.current = null }
   }, [selectedJobId])
   const [selectedReviewId, setSelectedReviewId] = useState<number | null>(null)
+  const reviewQueryKey = JSON.stringify([selectedJobId, keyword, searchBy, page, activeTab, categoryName, sortBy, priceMin, priceMax, salesMin, salesMax, topBrandsOnly, whiteLabelOnly])
+  const reviewLocationKey = `${reviewQueryKey}:${selectedReviewId}`
+  const reviewLocationRef = useRef(reviewLocationKey)
+  reviewLocationRef.current = reviewLocationKey
+  const completedReviewQueueRef = useRef<string | null>(null)
+  const reviewQueueKey = `${selectedJobId}:${activeTab}`
+  if (completedReviewQueueRef.current !== reviewQueueKey) completedReviewQueueRef.current = null
+  const [reviewNavigation, setReviewNavigation] = useState<{
+    queryKey: string; locationKey: string; before: number[]; matchId: number;
+    result?: { items: PendingItem[]; total: number }; edge?: 'first' | 'last'
+  } | null>(null)
   const [selectedFilteredId, setSelectedFilteredId] = useState<number | null>(null)
   const [reviewDetail, setReviewDetail] = useState<MatchReviewDetail | null>(null)
   const [filteredDetail, setFilteredDetail] = useState<FilteredItemOut | null>(null)
@@ -632,7 +644,7 @@ export default function MatchPage() {
       sales_max: salesMax ?? undefined,
       top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : undefined,
       ...(activeTab === 'pending' && whiteLabelOnly ? { white_label: 1 } : {}),
-    }).then(r => r.data),
+    }).then(r => ({ ...r.data, reviewQueryKey })),
     {
       ready: selectedJobId != null && summary != null && summary.total > 0 && activeTab !== 'filtered',
       refreshDeps: [selectedJobId, keyword, searchBy, page, activeTab, categoryName, sortBy, priceMin, priceMax, salesMin, salesMax, topBrandsOnly, whiteLabelOnly],
@@ -679,6 +691,31 @@ export default function MatchPage() {
 
   useEffect(() => {
     if (rerunningRules || activeTab === 'filtered') return
+    // A previous page/task response cannot choose a row in the new queue.
+    if (pendingData?.reviewQueryKey !== reviewQueryKey) return
+    if (reviewNavigation && !reviewNavigation.edge && reviewNavigation.locationKey !== reviewLocationKey) {
+      setReviewNavigation(null)
+      return
+    }
+    if (reviewNavigation?.queryKey === reviewQueryKey) {
+      if (!reviewNavigation.edge && pendingData !== reviewNavigation.result) return
+      const ids = (pendingData.items ?? []).map((item: PendingItem) => item.id)
+      const next: ReturnType<typeof nextReviewPosition> = reviewNavigation.edge
+        ? { id: (reviewNavigation.edge === 'first' ? ids[0] : ids[ids.length - 1]) ?? null, page }
+        : nextReviewPosition(reviewNavigation.before, reviewNavigation.matchId, ids, pendingData.total, page)
+      if (next.page !== page) {
+        const query = JSON.parse(reviewQueryKey)
+        query[3] = next.page
+        setReviewNavigation({ ...reviewNavigation, queryKey: JSON.stringify(query), edge: next.edge, result: undefined })
+        setPage(next.page)
+        return
+      }
+      setReviewNavigation(null)
+      setSelectedReviewId(next.id)
+      if (next.id == null) setReviewDetail(null)
+      return
+    }
+    if (reviewNavigation) setReviewNavigation(null)
     const items = pendingData?.items ?? []
     if (items.length === 0) {
       setSelectedReviewId(null)
@@ -688,7 +725,12 @@ export default function MatchPage() {
     if (!selectedReviewId || !items.some((item: PendingItem) => item.id === selectedReviewId)) {
       setSelectedReviewId(items[0].id)
     }
-  }, [activeTab, pendingData, selectedReviewId, rerunningRules])
+  }, [activeTab, pendingData, selectedReviewId, rerunningRules, reviewQueryKey, reviewLocationKey, reviewNavigation, page])
+
+  useEffect(() => {
+    if (selectedReviewId == null) return
+    document.querySelector(`[data-review-id="${selectedReviewId}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [selectedReviewId, pendingData])
 
   useEffect(() => {
     if (rerunningRules || activeTab !== 'filtered') return
@@ -800,6 +842,9 @@ export default function MatchPage() {
 
   useEffect(() => {
     if (!summary || rerunningRules || activeTab === 'filtered') return
+    // Finishing the last row must show the empty current queue, rather than
+    // switch to another status and appear to jump back to its first record.
+    if (completedReviewQueueRef.current === reviewQueueKey) return
     const counts: Record<ReviewTabKey, number> = {
       text_only: summary.text_only ?? 0,
       pending: summary.pending ?? 0,
@@ -819,7 +864,7 @@ export default function MatchPage() {
       const nextTab = (Object.entries(counts).find(([, count]) => count > 0)?.[0] ?? 'text_only') as ReviewTabKey
       if (nextTab !== activeTab) setActiveTab(nextTab)
     }
-  }, [summary, activeTab, filteredData?.total, rerunningRules])
+  }, [summary, activeTab, filteredData?.total, rerunningRules, reviewQueueKey])
 
   // 组件卸载时清理轮询计时器，防止离开页面后仍持续请求
   useEffect(() => {
@@ -980,18 +1025,22 @@ export default function MatchPage() {
     startPolling(selectedJobId)
   }
 
-  const selectNextReview = (matchId: number) => {
-    const items = pendingData?.items ?? []
-    const index = items.findIndex((item: PendingItem) => item.id === matchId)
-    const next = items[index + 1] ?? items[index - 1] ?? null
-    setSelectedReviewId(next?.id ?? null)
-    if (!next) setReviewDetail(null)
-  }
-
-  const refreshReviewWorkbench = (matchId: number) => {
-    selectNextReview(matchId)
-    refreshPending()
+  const refreshReviewWorkbench = async (matchId: number) => {
+    // The handler captures the location at submission. A late save must not
+    // move the user away from a row/task/filter they selected in the meantime.
+    if (reviewLocationRef.current !== reviewLocationKey || selectedReviewId !== matchId) return
+    completedReviewQueueRef.current = reviewQueueKey
+    const navigation = { queryKey: reviewQueryKey, locationKey: reviewLocationKey, before: (pendingData?.items ?? []).map((item: PendingItem) => item.id), matchId }
+    setReviewNavigation(navigation)
     fetchSummary()
+    try {
+      const result = await refreshPendingAsync()
+      if (reviewLocationRef.current !== reviewLocationKey) return
+      setReviewNavigation({ ...navigation, result })
+    } catch {
+      setReviewNavigation(current => current?.queryKey === navigation.queryKey ? null : current)
+      message.error('列表刷新失败，请重试；已保存的处理结果不会撤销')
+    }
   }
 
   const doSearchCleanTasks = (keyword: string, overrideFilters?: TransferFilters) => {
@@ -1056,20 +1105,6 @@ export default function MatchPage() {
       setTransferError(e?.response?.data?.detail || '转移失败')
     } finally {
       setTransferSubmitting(false)
-    }
-  }
-
-  const refreshReviewDetailInPlace = async (matchId: number) => {
-    refreshPending()
-    fetchSummary()
-    setReviewDetailLoading(true)
-    try {
-      const res = await getMatchReviewDetail(matchId)
-      setReviewDetail(res.data)
-      setSelectedReviewId(matchId)
-      setReviewReason(res.data.dispute_reason || res.data.review_note || '')
-    } finally {
-      setReviewDetailLoading(false)
     }
   }
 
@@ -1566,8 +1601,7 @@ export default function MatchPage() {
     try {
       const result = await confirmMatch(matchId, { model_id: modelId })
       message.success(modelSelectionFeedback(result.data.match_status))
-      await refreshReviewDetailInPlace(matchId)
-      fetchSummary()
+      await refreshReviewWorkbench(matchId)
     } catch { /* API interceptor */ }
   }
 
@@ -1576,8 +1610,7 @@ export default function MatchPage() {
     try {
       const result = await confirmMatch(matchId, { model_id: modelId })
       message.success(modelSelectionFeedback(result.data.match_status))
-      await refreshReviewDetailInPlace(matchId)
-      fetchSummary()
+      await refreshReviewWorkbench(matchId)
     } catch { /* API interceptor */ }
   }
 
@@ -2431,6 +2464,7 @@ export default function MatchPage() {
                           : `${candValidation.reason}；仍可勾选后批量忽略`
                       return (
                         <List.Item
+                          data-review-id={item.id}
                           onClick={() => setSelectedReviewId(item.id)}
                           style={{
                             cursor: 'pointer',

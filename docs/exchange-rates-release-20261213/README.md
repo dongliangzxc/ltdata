@@ -15,3 +15,13 @@ QA_BACKEND=/absolute/evidence/test-candidate/backend QA_OUTPUT_DIR=/absolute/evi
 ```
 
 完整原始功能用例：[测试用例](../exchange-rates-acceptance-20261212/测试用例.md)。本轮正式结果补录至上一级发布记录；各阶段日志、源文件和静态产物指纹、MySQL记录、正式只读截图和下载手册保存在证据根目录。正式token仅在内存中使用，不保存trace/HAR。
+
+正式只读验收及证据复核（需要具备现有SSH只读读取条件；不执行业务写入）：
+
+```sh
+QA_RELEASE_DIR=/absolute/evidence node docs/exchange-rates-release-20261213/production-browser.cjs
+QA_RELEASE_DIR=/absolute/evidence backend/.venv/bin/python docs/exchange-rates-release-20261213/verify-assets.py
+QA_RELEASE_DIR=/absolute/evidence backend/.venv/bin/python docs/exchange-rates-release-20261213/final-check.py
+```
+
+final-check.py使用既有data-before-switch/data-after-browser等证据，重新核对正式迁移版本、93模块、抽查数据、worker、六组浏览器结果、静态文件、模板和手册。它不访问正式服务，不获取或保存凭据。

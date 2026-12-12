@@ -18,14 +18,15 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from typing import Annotated
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.core.auth_deps import get_current_user
-from app.core.permissions import visible_category_codes
+from app.core.permissions import visible_category_codes, user_has_permission, PERMISSION_PROCESSING_WORKBENCH
 from app.models.database import get_db
-from app.services.currency_service import amount_to_cny, build_rate_map
+from app.services.currency_service import build_rate_map, currency_amounts
 from app.models.schemas import (
-    NoiseWord, FilteredItem, BrandAlias, MatchRule,
+    NoiseWord, FilteredItem, BrandAlias, MatchRule, CleanJobRecord,
     AttrRule, MatchResultAttr,
     RawDataRecord, CleanedDataRecord, ModelRecord,
     AttrRuleIn, AttrRuleOut,
@@ -825,6 +826,20 @@ def delete_match_rule(
 # 干扰项存档
 # ═══════════════════════════════════════════════════════════
 
+def _filter_visible_filtered_items(query, db: Session, current_user: User):
+    if not user_has_permission(current_user, PERMISSION_PROCESSING_WORKBENCH):
+        raise HTTPException(403, "无权限访问该功能")
+    visible_codes = _visible_rule_category_codes(db, current_user)
+    if visible_codes is None:
+        return query
+    visible_jobs = db.query(CleanJobRecord.id).filter(or_(
+        CleanJobRecord.category_code.in_(visible_codes),
+        CleanJobRecord.dispatch_category_code.in_(visible_codes),
+        and_(CleanJobRecord.category_code.is_(None), CleanJobRecord.dispatch_category_code.is_(None)),
+    ))
+    return query.filter(FilteredItem.clean_job_id.in_(visible_jobs))
+
+
 @router.get("/filtered-items")
 def list_filtered_items(
     clean_job_id: Optional[int] = Query(None),
@@ -833,6 +848,7 @@ def list_filtered_items(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     q = (
         db.query(FilteredItem, RawDataRecord)
@@ -841,6 +857,7 @@ def list_filtered_items(
     )
     if clean_job_id:
         q = q.filter(FilteredItem.clean_job_id == clean_job_id)
+    q = _filter_visible_filtered_items(q, db, current_user)
 
     allowed_search_fields = {"item_name", "brand_raw"}
     if search_by not in allowed_search_fields:
@@ -874,13 +891,11 @@ def list_filtered_items(
             "platform": rd.platform,
             "item_id": rd.item_id,
             "country_code": rd.country_code,
-            "currency_code": (rates.get(rd.country_code or "") or {}).get("currency_code"),
+            **currency_amounts(rd, rates),
             "price": float(rd.price) if rd.price is not None else None,
             "price_raw": rd.price_raw,
-            "price_cny": amount_to_cny(rd.price, (rates.get(rd.country_code or "") or {}).get("rate_to_cny")),
             "sales_qty": rd.sales_qty,
             "sales_amount": float(rd.sales_amount) if rd.sales_amount is not None else None,
-            "sales_amount_cny": amount_to_cny(rd.sales_amount, (rates.get(rd.country_code or "") or {}).get("rate_to_cny")),
             "created_at": format_beijing_datetime(fi.created_at),
         }
         for fi, rd in rows
@@ -929,8 +944,8 @@ class BatchRecoverIn(BaseModel):
 
 
 @router.post("/filtered-items/recover-batch")
-def recover_filtered_items_batch(body: BatchRecoverIn, db: Session = Depends(get_db)):
-    rows = db.query(FilteredItem).filter(
+def recover_filtered_items_batch(body: BatchRecoverIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    rows = _filter_visible_filtered_items(db.query(FilteredItem), db, current_user).filter(
         FilteredItem.id.in_(body.ids), FilteredItem.is_recovered == 0
     ).all()
     for fi in rows:
@@ -940,8 +955,8 @@ def recover_filtered_items_batch(body: BatchRecoverIn, db: Session = Depends(get
 
 
 @router.post("/filtered-items/{fi_id}/recover")
-def recover_filtered_item(fi_id: int, db: Session = Depends(get_db)):
-    fi = db.query(FilteredItem).filter(FilteredItem.id == fi_id, FilteredItem.is_recovered == 0).first()
+def recover_filtered_item(fi_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    fi = _filter_visible_filtered_items(db.query(FilteredItem), db, current_user).filter(FilteredItem.id == fi_id, FilteredItem.is_recovered == 0).first()
     if not fi:
         raise HTTPException(404, "干扰项不存在或已恢复")
     _recover_one(fi, db)

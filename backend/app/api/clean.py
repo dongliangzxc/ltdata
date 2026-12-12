@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from app.core.auth_deps import get_current_user
 from app.core.config import settings
 from app.core.permissions import visible_category_codes
-from app.services.currency_service import amount_to_cny, build_rate_map, get_country
+from app.services.currency_service import build_rate_map, currency_amounts, get_country
 from app.models.database import get_db
 from app.services.clean_task_queue import (
     BUSY_CLEAN_STATUSES, clean_heavy_slot, enqueue_clean_job, ensure_clean_job_idle,
@@ -1713,14 +1713,12 @@ def preview_clean_job(
     rates = build_rate_map(db)
 
     def _item(r: CleanedDataRecord) -> dict:
-        info = rates.get(r.country_code or "")
-        rate = info["rate_to_cny"] if info else None
+
         return {
             "id": r.id,
             "clean_job_id": r.clean_job_id,
             "country_code": r.country_code,
-            "currency_code": info["currency_code"] if info else None,
-            "exchange_rate": rate,
+            **currency_amounts(r, rates),
             "platform": r.platform,
             "month": r.month,
             "week": r.week,
@@ -1731,14 +1729,11 @@ def preview_clean_job(
             "item_name": r.item_name,
             "item_url": r.item_url,
             "ref_price": float(r.ref_price) if r.ref_price is not None else None,
-            "ref_price_cny": amount_to_cny(r.ref_price, rate),
             "brand_raw": r.brand_raw,
             "shop_name": r.shop_name,
             "sales_qty": r.sales_qty,
             "sales_amount": float(r.sales_amount) if r.sales_amount is not None else None,
-            "sales_amount_cny": amount_to_cny(r.sales_amount, rate),
             "price": float(r.price) if r.price is not None else None,
-            "price_cny": amount_to_cny(r.price, rate),
             "brand_std": r.brand_std,
             "model_std": r.model_std,
         }
@@ -1856,8 +1851,7 @@ def list_clean_job_matched(
         items = []
         for record in rows:
             cleaned, rd, mr, model = record if group == "other" else (None, record[1], record[0], record[2])
-            info = rates.get(rd.country_code or "")
-            rate = info["rate_to_cny"] if info else None
+
             items.append({
                 "id": cleaned.id if cleaned is not None else mr.id,
                 "raw_data_id": rd.id,
@@ -1874,13 +1868,10 @@ def list_clean_job_matched(
                 "platform": rd.platform,
                 "item_id": rd.item_id,
                 "country_code": rd.country_code,
-                "currency_code": info["currency_code"] if info else None,
-                "exchange_rate": rate,
+                **currency_amounts(rd, rates),
                 "price": float(rd.price) if rd.price is not None else None,
-                "price_cny": amount_to_cny(rd.price, rate),
                 "sales_qty": rd.sales_qty,
                 "sales_amount": float(rd.sales_amount) if rd.sales_amount is not None else None,
-                "sales_amount_cny": amount_to_cny(rd.sales_amount, rate),
             })
     elif group == "duplicates":
         kept = aliased(RawDataRecord)
@@ -1941,12 +1932,10 @@ def list_clean_job_matched(
                 "platform": rd.platform,
                 "item_id": rd.item_id,
                 "country_code": rd.country_code,
-                "currency_code": (rates.get(rd.country_code or "") or {}).get("currency_code"),
+                **currency_amounts(rd, rates),
                 "price": float(rd.price) if rd.price is not None else None,
-                "price_cny": amount_to_cny(rd.price, (rates.get(rd.country_code or "") or {}).get("rate_to_cny")),
                 "sales_qty": rd.sales_qty,
                 "sales_amount": float(rd.sales_amount) if rd.sales_amount is not None else None,
-                "sales_amount_cny": amount_to_cny(rd.sales_amount, (rates.get(rd.country_code or "") or {}).get("rate_to_cny")),
                 "created_at": format_beijing_datetime(fi.created_at),
             }
             for fi, rd in rows

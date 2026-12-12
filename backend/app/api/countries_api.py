@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 from datetime import datetime
+from io import BytesIO
+from urllib.parse import quote
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi.responses import StreamingResponse
+from openpyxl import Workbook
 from sqlalchemy.orm import Session
 
 from app.core.auth_deps import get_current_user, require_admin
@@ -16,6 +20,7 @@ from app.models.schemas import (
     CountryOut,
     CountryUpdate,
     ExchangeRate,
+    MonthlyExchangeRate,
     ExchangeRateIn,
     ExchangeRateOptionOut,
     ExchangeRateOut,
@@ -247,3 +252,64 @@ def delete_exchange_rate(
     db.delete(rate)
     db.commit()
     return {"message": "已删除"}
+
+
+@router.get("/monthly-exchange-rates/template")
+def monthly_rate_template(_admin: User = Depends(require_admin)):
+    from app.services.monthly_exchange_rates import HEADERS
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "汇率"
+    sheet.append(HEADERS)
+    sheet.append(["亚马逊", 202612, "US", 1, 7.2])
+    output = BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    return StreamingResponse(output, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote("海外汇率上传模板.xlsx")})
+
+
+@router.get("/monthly-exchange-rates")
+def list_monthly_rates(db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    from sqlalchemy import func
+    latest = dict(((platform, code), month) for platform, code, month in
+                  db.query(MonthlyExchangeRate.platform, MonthlyExchangeRate.country_code,
+                           func.max(MonthlyExchangeRate.month)).group_by(
+                               MonthlyExchangeRate.platform, MonthlyExchangeRate.country_code).all())
+    rows = (db.query(MonthlyExchangeRate, Country)
+            .outerjoin(Country, Country.code == MonthlyExchangeRate.country_code)
+            .order_by(MonthlyExchangeRate.month.desc(), MonthlyExchangeRate.platform, MonthlyExchangeRate.country_code).all())
+    return [{"id": r.id, "platform": r.platform, "country_code": r.country_code,
+             "country_name": c.name_cn if c else r.country_code, "currency_code": r.currency_code,
+             "month": r.month, "rate_to_usd": float(r.rate_to_usd), "rate_to_cny": float(r.rate_to_cny),
+             "is_current": bool(c and c.is_active and latest[(r.platform, r.country_code)] == r.month),
+             "operator": r.operator, "updated_at": r.updated_at.isoformat() if r.updated_at else None}
+            for r, c in rows]
+
+
+@router.post("/monthly-exchange-rates/import")
+def upload_monthly_rates(file: UploadFile = File(...), db: Session = Depends(get_db),
+                               admin: User = Depends(require_admin)):
+    from app.services.monthly_exchange_rates import MAX_BYTES, parse_workbook, import_rates, RateImportConflict
+    try:
+        if not (file.filename or '').lower().endswith('.xlsx'):
+            raise ValueError('仅支持.xlsx文件，请使用汇率模板')
+        content = file.file.read(MAX_BYTES + 1)
+        rows = parse_workbook(content, db)
+        return import_rates(db, rows, admin.username)
+    except RateImportConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    finally:
+        file.file.close()
+
+
+@router.delete("/monthly-exchange-rates/{rate_id}")
+def delete_monthly_rate(rate_id: int, db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    record = db.query(MonthlyExchangeRate).filter_by(id=rate_id).first()
+    if record is None:
+        raise HTTPException(status_code=404, detail="汇率不存在")
+    db.delete(record)
+    db.commit()
+    return {"message": "已删除；该平台和国家自动使用剩余最新月份，无月度记录时回退旧版国家汇率"}

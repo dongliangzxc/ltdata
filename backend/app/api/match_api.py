@@ -37,7 +37,7 @@ from app.models.schemas import (
 from app.services.clean_task_snapshot import ACTIVE_TASK_STATUSES, touch_clean_job
 from app.services.data_cleaner import _load_brand_alias_map, manual_brand_std
 from app.services.export_guards import ensure_export_row_limit
-from app.services.currency_service import amount_to_cny, build_rate_map
+from app.services.currency_service import build_rate_map, currency_amounts
 from app.services.exclusion_store import (
     remove_exclusion_for_raw,
     upsert_exclusion_for_raw,
@@ -886,8 +886,7 @@ def list_pending(
     rates = build_rate_map(db)
     items = []
     for mr, rd, model, cat, attr_count in rows:
-        rate_info = rates.get(rd.country_code or "")
-        rate = rate_info["rate_to_cny"] if rate_info else None
+
         items.append(MatchResultOut(
             id=mr.id,
             clean_job_id=mr.clean_job_id,
@@ -913,11 +912,8 @@ def list_pending(
             sales_qty=rd.sales_qty,
             category_name=cat.name if cat else None,
             country_code=rd.country_code,
-            currency_code=rate_info["currency_code"] if rate_info else None,
+            **currency_amounts(rd, rates, mr.adjusted_price),
             price_raw=rd.price_raw,
-            price_cny=amount_to_cny(rd.price, rate),
-            ref_price_cny=amount_to_cny(rd.ref_price, rate),
-            sales_amount_cny=amount_to_cny(rd.sales_amount, rate),
         ))
 
     return PaginatedResponse(total=total, page=page, page_size=page_size, items=items)
@@ -1004,7 +1000,8 @@ def exclude_same_title_matches(match_id: int, payload: dict, db: Session = Depen
 
 
 @router.get("/items/{match_id}/review-detail")
-def get_match_review_detail(match_id: int, db: Session = Depends(get_db)):
+def get_match_review_detail(match_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _get_visible_match_result_or_404(db, current_user, match_id)
     row = (
         db.query(MatchResult, RawDataRecord, ModelRecord, Category)
         .join(RawDataRecord, MatchResult.raw_data_id == RawDataRecord.id)
@@ -1092,8 +1089,7 @@ def get_match_review_detail(match_id: int, db: Session = Depends(get_db)):
     custom_fields = get_review_fields(db, mr, category_code, rd.item_name)
 
     rates = build_rate_map(db)
-    rate_info = rates.get(rd.country_code or "")
-    rate = rate_info["rate_to_cny"] if rate_info else None
+
 
     return {
         "id": mr.id,
@@ -1131,17 +1127,12 @@ def get_match_review_detail(match_id: int, db: Session = Depends(get_db)):
         "brand_std": (cleaned.brand_std if cleaned else None) or live_brand_std or rd.brand_std,
         "shop_name": rd.shop_name,
         "country_code": rd.country_code,
-        "currency_code": rate_info["currency_code"] if rate_info else None,
-        "exchange_rate": rate,
+        **currency_amounts(rd, rates, mr.adjusted_price),
         "ref_price": float(rd.ref_price) if rd.ref_price is not None else None,
-        "ref_price_cny": amount_to_cny(rd.ref_price, rate),
         "price": float(rd.price) if rd.price is not None else None,
         "price_raw": rd.price_raw,
-        "price_cny": amount_to_cny(rd.price, rate),
-        "adjusted_price_cny": amount_to_cny(mr.adjusted_price, rate),
         "sales_qty": rd.sales_qty,
         "sales_amount": float(rd.sales_amount) if rd.sales_amount is not None else None,
-        "sales_amount_cny": amount_to_cny(rd.sales_amount, rate),
         "rates": rates,
         "url_mapping": {
             "id": mapping.id,
@@ -2289,8 +2280,7 @@ def _summarize_match_results_query(db: Session, query) -> dict:
 def _reviewed_row_payload(mr, rd, model=None, cat=None, attr_count: int = 0, cleaned_qty: Optional[int] = None, rate_map=None) -> MatchResultOut:
     corrected_qty, adjusted_qty = _quantity_preview(cleaned_qty, rd.sales_qty if rd else None, mr.sales_coefficient)
     country_code = getattr(rd, "country_code", None) if rd else None
-    rate_info = (rate_map or {}).get(country_code or "") if rd else None
-    rate = rate_info["rate_to_cny"] if rate_info else None
+
     return MatchResultOut(
         id=mr.id,
         clean_job_id=mr.clean_job_id,
@@ -2322,11 +2312,7 @@ def _reviewed_row_payload(mr, rd, model=None, cat=None, attr_count: int = 0, cle
         adjusted_sales_qty=adjusted_qty,
         category_name=cat.name if cat else None,
         country_code=country_code,
-        currency_code=rate_info["currency_code"] if rate_info else None,
-        price_cny=amount_to_cny(getattr(rd, "price", None), rate) if rd else None,
-        ref_price_cny=amount_to_cny(getattr(rd, "ref_price", None), rate) if rd else None,
-        sales_amount_cny=amount_to_cny(getattr(rd, "sales_amount", None), rate) if rd else None,
-        adjusted_price_cny=amount_to_cny(mr.adjusted_price, rate),
+        **currency_amounts(rd, rate_map or {}, mr.adjusted_price),
         revertible=_is_revertible(mr),
     )
 
@@ -2337,9 +2323,10 @@ def list_reviewed(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """分页查询已匹配/已确认行，用于量价审核与销量系数调整。"""
-    clean_job = db.query(CleanJobRecord).filter(CleanJobRecord.id == clean_job_id).first()
+    clean_job = _get_visible_match_clean_job_or_404(db, current_user, clean_job_id)
     dispatch_batch_id = clean_job.dispatch_batch_id if clean_job else None
     if dispatch_batch_id is not None:
         di_join_cond = (
@@ -2385,8 +2372,9 @@ def list_reviewed(
 
 
 @router.patch("/{match_id}/coefficient", response_model=MatchResultOut)
-def update_sales_coefficient(match_id: int, payload: _CoefficientIn, db: Session = Depends(get_db)):
+def update_sales_coefficient(match_id: int, payload: _CoefficientIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """设置或清除单条匹配结果的销量调整系数。"""
+    mr = _get_visible_match_result_or_404(db, current_user, match_id)
     coefficient = payload.coefficient
     if coefficient is not None:
         if isinstance(coefficient, bool) or not isinstance(coefficient, (int, float)):
@@ -2425,7 +2413,7 @@ def update_sales_coefficient(match_id: int, payload: _CoefficientIn, db: Session
         .group_by(MatchResult.id, RawDataRecord.id, ModelRecord.id, Category.id)
         .first()
     )
-    return _reviewed_row_payload(*row)
+    return _reviewed_row_payload(*row, rate_map=build_rate_map(db))
 
 
 @router.patch("/{match_id}/disable", response_model=MatchResultOut)

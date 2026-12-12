@@ -307,6 +307,9 @@ export interface CountryItem extends CountryOption {
 }
 
 export interface ExchangeRateOption {
+  platform?: string | null
+  rate_month?: number | null
+  rate_to_usd?: number | null
   country_code: string
   country_name: string
   currency_code: string
@@ -321,6 +324,28 @@ export interface ExchangeRateItem extends ExchangeRateOption {
   remark: string | null
   updated_at: string | null
 }
+
+export interface MonthlyExchangeRateItem {
+  id: number
+  platform: string
+  country_code: string
+  country_name: string
+  currency_code: string
+  month: number
+  rate_to_usd: number
+  rate_to_cny: number
+  is_current: boolean
+  operator: string | null
+  updated_at: string | null
+}
+export const listMonthlyExchangeRates = () => api.get<MonthlyExchangeRateItem[]>('/monthly-exchange-rates')
+export const importMonthlyExchangeRates = (file: File) => {
+  const data = new FormData()
+  data.append('file', file)
+  return api.post<{ inserted: number; updated: number; total: number }>('/monthly-exchange-rates/import', data)
+}
+export const downloadMonthlyExchangeRateTemplate = () => api.get<Blob>('/monthly-exchange-rates/template', { responseType: 'blob' })
+export const deleteMonthlyExchangeRate = (id: number) => api.delete(`/monthly-exchange-rates/${id}`)
 
 export const listCountryOptions = () =>
   api.get<CountryOption[]>('/countries/options')
@@ -684,6 +709,10 @@ export type CleanMatchedItem = {
   currency_code?: string | null
   price: number | null
   price_raw?: string | null
+  price_usd?: number | null
+  sales_amount_usd?: number | null
+  exchange_rate_month?: number | null
+  exchange_rate_source?: string | null
   price_cny?: number | null
   sales_qty: number | null
   sales_amount: number | null
@@ -2156,6 +2185,10 @@ export interface MatchResultOut {
   country_code?: string | null
   country_name?: string | null
   currency_code?: string | null
+  price_usd?: number | null
+  sales_amount_usd?: number | null
+  exchange_rate_month?: number | null
+  exchange_rate_source?: string | null
   price_cny?: number | null
   ref_price_cny?: number | null
   sales_amount_cny?: number | null
@@ -2178,6 +2211,10 @@ export interface MatchReviewDetail extends MatchResultOut {
   ref_price?: number | null
   ref_price_cny?: number | null
   price?: number | null
+  price_usd?: number | null
+  sales_amount_usd?: number | null
+  exchange_rate_month?: number | null
+  exchange_rate_source?: string | null
   price_cny?: number | null
   sales_amount?: number | null
   sales_amount_cny?: number | null

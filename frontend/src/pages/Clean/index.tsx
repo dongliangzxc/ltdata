@@ -1,3 +1,4 @@
+import { formatCurrencyAmount, rateDescription } from '../../utils/currency'
 import DataPeriodFilter from '../../components/DataPeriodFilter'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Key } from 'react'
@@ -56,6 +57,10 @@ type CleanPreviewRow = {
   item_name?: string | null
   sales_qty?: number | null
   sales_amount?: number | null
+  sales_amount_usd?: number | null
+  price_usd?: number | null
+  exchange_rate_month?: number | null
+  exchange_rate_source?: string | null
   sales_amount_cny?: number | null
   price?: number | null
   price_cny?: number | null
@@ -362,21 +367,6 @@ const buildPreviewCols = (
   countryName: (code?: string | null) => string,
   rates?: Record<string, { currency_code: string; rate_to_cny: number }>,
 ): ColumnsType<CleanPreviewRow> => {
-  const targetRate = displayCurrency === 'CNY'
-    ? 1
-    : displayCurrency !== 'original'
-      ? rates?.[displayCurrency]?.rate_to_cny
-      : undefined
-  const formatConverted = (row: CleanPreviewRow, original?: number | null, cny?: number | null) => {
-    if (displayCurrency === 'original') {
-      return original != null ? Number(original).toLocaleString() : '-'
-    }
-    if (cny == null) return '-'
-    if (displayCurrency === 'CNY') return `¥${Number(cny).toLocaleString()}`
-    if (!targetRate) return '-'
-    if (row.country_code === displayCurrency) return original != null ? Number(original).toLocaleString() : '-'
-    return Number(cny / targetRate).toLocaleString(undefined, { maximumFractionDigits: 2 })
-  }
   return [
     {
       title: '国家', dataIndex: 'country_code', width: 120,
@@ -404,8 +394,13 @@ const buildPreviewCols = (
     },
     {
       title: '销售额', dataIndex: 'sales_amount', width: 130,
-      render: (_: unknown, row) => formatConverted(row, row.sales_amount, row.sales_amount_cny),
+      render: (_: unknown, row) => formatCurrencyAmount(row, 'sales_amount', displayCurrency, rates),
     },
+    {
+      title: '价格', dataIndex: 'price', width: 130,
+      render: (_: unknown, row) => formatCurrencyAmount(row, 'price', displayCurrency, rates),
+    },
+    { title: '采用汇率', width: 200, render: (_: unknown, row) => rateDescription(row) },
   ]
 }
 
@@ -469,7 +464,7 @@ const buildMatchedMappingCols = (countryName: (code?: string | null) => string):
   },
   {
     title: '销售额', dataIndex: 'sales_amount', width: 110,
-    render: (v: number | null | undefined) => v != null ? `¥${Number(v).toLocaleString()}` : '-',
+    render: (v: number | null | undefined) => v != null ? Number(v).toLocaleString() : '-',
   },
 ]
 
@@ -497,7 +492,7 @@ const matchedFilteredCols: ColumnsType<CleanMatchedItem> = [
   },
   {
     title: '销售额', dataIndex: 'sales_amount', width: 110,
-    render: (v: number | null | undefined) => v != null ? `¥${Number(v).toLocaleString()}` : '-',
+    render: (v: number | null | undefined) => v != null ? Number(v).toLocaleString() : '-',
   },
 ]
 
@@ -1102,6 +1097,7 @@ export default function CleanPage() {
             <span>{`清洗结果预览（任务 #${previewJobId}）`}</span>
             <Text type="secondary" style={{ fontSize: 12 }}>显示币种</Text>
             <Select
+              aria-label="显示币种"
               size="small"
               style={{ width: 170 }}
               value={previewCurrency}
@@ -1109,7 +1105,8 @@ export default function CleanPage() {
               options={[
                 { value: 'original', label: '原币' },
                 { value: 'CNY', label: '人民币（CNY）' },
-                ...rateOptions.filter(option => option.country_code !== 'CN').map(option => ({
+                { value: 'USD', label: '美元（USD）' },
+                ...rateOptions.filter((option, index, all) => option.country_code !== 'CN' && option.country_code !== 'US' && all.findIndex(o => o.country_code === option.country_code) === index).map(option => ({
                   value: option.country_code,
                   label: `${option.country_name}（${option.currency_code}）`,
                 })),

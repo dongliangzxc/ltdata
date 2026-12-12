@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useRef } from 'react'
 import {
   Alert, Button, Card, Form, Input, InputNumber, Modal, Popconfirm,
-  Select, Space, Switch, Table, Tabs, Tag, Typography, message,
+  Select, Space, Switch, Table, Tabs, Tag, Typography, Upload, message,
 } from 'antd'
-import { PlusOutlined, ReloadOutlined } from '@ant-design/icons'
+import { PlusOutlined, ReloadOutlined, UploadOutlined, DownloadOutlined } from '@ant-design/icons'
 import { useRequest } from 'ahooks'
 import {
+  listMonthlyExchangeRates, importMonthlyExchangeRates, downloadMonthlyExchangeRateTemplate, deleteMonthlyExchangeRate,
+  type MonthlyExchangeRateItem,
   createCountry, createExchangeRate, deleteCountry, deleteExchangeRate,
   listCountries, listExchangeRates, updateCountry, updateExchangeRate,
   type CountryItem, type ExchangeRateItem,
@@ -31,11 +33,14 @@ type RateForm = {
 }
 
 export default function CountriesPage() {
-  const [activeTab, setActiveTab] = useState('countries')
+  const [activeTab, setActiveTab] = useState('monthly')
   const [countryModalOpen, setCountryModalOpen] = useState(false)
   const [editingCountry, setEditingCountry] = useState<CountryItem | null>(null)
   const [rateModalOpen, setRateModalOpen] = useState(false)
   const [editingRate, setEditingRate] = useState<ExchangeRateItem | null>(null)
+  const [importing, setImporting] = useState(false)
+  const importLock = useRef(false)
+  const [importResult, setImportResult] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const [countryForm] = Form.useForm<CountryForm>()
   const [rateForm] = Form.useForm<RateForm>()
@@ -46,6 +51,37 @@ export default function CountriesPage() {
   const { data: rates, loading: ratesLoading, refresh: refreshRates } = useRequest(
     () => listExchangeRates().then(r => r.data)
   )
+
+  const { data: monthlyRates, loading: monthlyLoading, refresh: refreshMonthly } = useRequest(
+    () => listMonthlyExchangeRates().then(r => r.data)
+  )
+  const uploadRates = async (file: File) => {
+    if (importLock.current) return false
+    importLock.current = true
+    setImporting(true)
+    setImportResult(null)
+    try {
+      const { data } = await importMonthlyExchangeRates(file)
+      setImportResult({ type: 'success', text: `已导入${data.total}条：新增${data.inserted}条、更新${data.updated}条。各平台和国家自动使用最新月份。` })
+      refreshMonthly()
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail
+      setImportResult({ type: 'error', text: typeof detail === 'string' ? detail : '上传失败，请检查文件后重试；未保存本次文件。' })
+    } finally {
+      importLock.current = false
+      setImporting(false)
+    }
+    return false
+  }
+  const downloadTemplate = async () => {
+    const { data } = await downloadMonthlyExchangeRateTemplate()
+    const url = URL.createObjectURL(data)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = '海外汇率上传模板.xlsx'
+    link.click()
+    URL.revokeObjectURL(url)
+  }
 
   const countryOptions = useMemo(
     () => (countries ?? [])
@@ -182,7 +218,7 @@ export default function CountriesPage() {
       <Alert
         type="info"
         showIcon
-        message="仅 master 可维护国家和汇率；普通用户上传数据时只能选择这里启用的国家。汇率含义：1 单位该国币种 = N 元人民币。"
+        message="仅 master 可维护国家和汇率。月度汇率按平台、国家匹配，各组合自动使用最新月份；1单位原币分别乘以美元/人民币汇率得到换算金额。"
       />
       <Card>
         <Tabs
@@ -190,15 +226,44 @@ export default function CountriesPage() {
           onChange={setActiveTab}
           tabBarExtraContent={
             <Space>
-              <Button icon={<ReloadOutlined />} onClick={() => { refreshCountries(); refreshRates() }}>
+              <Button icon={<ReloadOutlined />} onClick={() => { refreshCountries(); refreshRates(); refreshMonthly() }}>
                 刷新
               </Button>
-              {activeTab === 'countries'
+              {activeTab === 'monthly' ? <Space>
+                <Button icon={<DownloadOutlined />} onClick={downloadTemplate}>下载汇率模板</Button>
+                <Upload accept=".xlsx" showUploadList={false} beforeUpload={uploadRates} disabled={importing}>
+                  <Button type="primary" icon={<UploadOutlined />} loading={importing}>上传月度汇率</Button>
+                </Upload>
+              </Space> : activeTab === 'countries'
                 ? <Button type="primary" icon={<PlusOutlined />} onClick={openCreateCountry}>新增国家</Button>
                 : <Button type="primary" icon={<PlusOutlined />} onClick={openCreateRate}>新增汇率</Button>}
             </Space>
           }
           items={[
+            {
+              key: 'monthly',
+              label: `月度汇率（${monthlyRates?.length ?? 0}）`,
+              children: <Space direction="vertical" style={{ width: '100%' }}>
+                <Alert type="info" showIcon message="上传规则" description="仅支持单工作表.xlsx，最多5MB、10000行。表头：平台、月、国家/地区、换成美金汇率、换成人民币汇率。支持亚马逊、虾皮、TK；国家须已启用。月份为有效YYYYMM（如202612，不能填202613）。同平台/国家/月重新上传会更新该月；任一行错误则整份不保存。" />
+                <Text type="secondary">当前生效 = 每个平台和国家的最大月份，与商品数据月份无关。删除生效记录后回退到剩余最新月；没有月度记录时兼容旧版国家汇率。换算用于清洗/匹配展示，原始金额、导出及已发布金额保留原币。</Text>
+                {importResult && <Alert showIcon type={importResult.type} message={importResult.text} />}
+                <Table<MonthlyExchangeRateItem>
+                  rowKey="id" size="small" loading={monthlyLoading} dataSource={monthlyRates ?? []}
+                  pagination={{ pageSize: 20, showTotal: total => `共${total}条` }} scroll={{ x: 1100 }}
+                  columns={[
+                    { title: '平台', dataIndex: 'platform', width: 100, filters: [{ text: '亚马逊', value: 'amazon' }, { text: '虾皮', value: 'shopee' }, { text: 'TK', value: 'tiktok' }], onFilter: (value, row) => row.platform === value, render: value => ({ amazon: '亚马逊', shopee: '虾皮', tiktok: 'TK' }[value as string] || value) },
+                    { title: '月', dataIndex: 'month', width: 100, sorter: (a, b) => a.month - b.month },
+                    { title: '国家/地区', dataIndex: 'country_name', width: 140, filters: (countries ?? []).filter(c => c.region === 'overseas').map(c => ({ text: c.name_cn, value: c.code })), onFilter: (value, row) => row.country_code === value },
+                    { title: '原币', dataIndex: 'currency_code', width: 80 },
+                    { title: '换成美金汇率', dataIndex: 'rate_to_usd', width: 150 },
+                    { title: '换成人民币汇率', dataIndex: 'rate_to_cny', width: 160 },
+                    { title: '状态', dataIndex: 'is_current', width: 110, render: value => <Tag color={value ? 'green' : 'default'}>{value ? '当前生效' : '未生效'}</Tag> },
+                    { title: '操作人', dataIndex: 'operator', width: 110 },
+                    { title: '操作', width: 90, render: (_, record) => <Popconfirm title="确认删除此月汇率？" description="该平台和国家将自动使用剩余最新月；无月度记录时回退旧版国家汇率。" onConfirm={async () => { await deleteMonthlyExchangeRate(record.id); refreshMonthly(); message.success('汇率已删除') }}><Button type="link" danger size="small">删除</Button></Popconfirm> },
+                  ]}
+                />
+              </Space>,
+            },
             {
               key: 'countries',
               label: `国家与币种（${countries?.length ?? 0}）`,
@@ -244,7 +309,7 @@ export default function CountriesPage() {
             },
             {
               key: 'rates',
-              label: `汇率（${rates?.length ?? 0}）`,
+              label: `旧版国家汇率（${rates?.length ?? 0}）`,
               children: (
                 <Table<ExchangeRateItem>
                   rowKey="id"

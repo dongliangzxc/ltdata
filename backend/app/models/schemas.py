@@ -92,6 +92,25 @@ class ExchangeRate(Base):
     updated_at    = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class MonthlyExchangeRate(Base):
+    """1 unit of original currency to USD/CNY, latest per platform and country."""
+    __tablename__ = "monthly_exchange_rates"
+    __table_args__ = (
+        UniqueConstraint("platform", "country_code", "month", name="uq_monthly_fx_platform_country_month"),
+        Index("ix_monthly_fx_lookup", "platform", "country_code", "month"),
+    )
+    id = Column(Integer, primary_key=True)
+    platform = Column(String(50), nullable=False)
+    country_code = Column(String(8), nullable=False)
+    month = Column(Integer, nullable=False)
+    currency_code = Column(String(8), nullable=False)
+    rate_to_usd = Column(Numeric(18, 8), nullable=False)
+    rate_to_cny = Column(Numeric(18, 8), nullable=False)
+    operator = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class TranslationCache(Base):
     """商品名称翻译缓存。"""
     __tablename__ = "translation_cache"
@@ -407,6 +426,9 @@ class ExchangeRateUpdate(BaseModel):
 
 
 class ExchangeRateOptionOut(BaseModel):
+    platform: Optional[str] = None
+    rate_month: Optional[int] = None
+    rate_to_usd: Optional[float] = None
     country_code: str
     country_name: str
     currency_code: str
@@ -588,7 +610,18 @@ class CreateCleanTaskOut(BaseModel):
     match_status: str
 
 
-class CleanedDataOut(BaseModel):
+class CurrencyAmountsOut(BaseModel):
+    exchange_rate: Optional[float] = None
+    exchange_rate_usd: Optional[float] = None
+    exchange_rate_month: Optional[int] = None
+    exchange_rate_source: Optional[str] = None
+    price_usd: Optional[float] = None
+    ref_price_usd: Optional[float] = None
+    sales_amount_usd: Optional[float] = None
+    adjusted_price_usd: Optional[float] = None
+
+
+class CleanedDataOut(CurrencyAmountsOut):
     id: int
     clean_job_id: int
     country_code: Optional[str] = None
@@ -1422,7 +1455,7 @@ class MatchCandidateOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class MatchResultOut(BaseModel):
+class MatchResultOut(CurrencyAmountsOut):
     price_raw: Optional[str] = None
     id:           int
     clean_job_id: int

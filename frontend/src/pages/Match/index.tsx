@@ -1,3 +1,4 @@
+import { formatCurrencyAmount, rateDescription } from '../../utils/currency'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import { productPriceText } from '../../utils/productPrice'
 import {
@@ -140,6 +141,10 @@ type PendingItem = {
   price_cny?: number | null
   price_raw?: string | null
   ref_price_cny?: number | null
+  sales_amount_usd?: number | null
+  price_usd?: number | null
+  exchange_rate_month?: number | null
+  exchange_rate_source?: string | null
   sales_amount_cny?: number | null
 }
 
@@ -373,27 +378,14 @@ export default function MatchPage() {
   const countryName = useCountryName()
   const rateOptions: ExchangeRateOption[] = rateOptionsData ?? []
   const rateMap = useMemo(
-    () => Object.fromEntries(rateOptions.map(option => [option.country_code, option])),
+    () => Object.fromEntries(rateOptions.map(option => [option.platform ? `${option.platform}:${option.country_code}` : option.country_code, option])),
     [rateOptions]
   )
-  const currencySymbol = (countryCode?: string | null) => {
-    if (!countryCode) return ''
-    if (countryCode === 'CN') return '¥'
-    return rateMap[countryCode]?.currency_symbol || rateMap[countryCode]?.currency_code || ''
-  }
-  const formatConverted = (amount?: number | null, cny?: number | null, sourceCountry?: string | null) => {
-    if (amount == null) return '-'
-    if (displayCurrency === 'original') return `${currencySymbol(sourceCountry)}${Number(amount).toLocaleString()}`
-    if (displayCurrency === 'CNY') return cny == null ? '-' : `¥${Number(cny).toLocaleString()}`
-    if (displayCurrency === sourceCountry) return `${currencySymbol(sourceCountry)}${Number(amount).toLocaleString()}`
-    const target = rateMap[displayCurrency]
-    if (!target || cny == null) return '-'
-    return `${target.currency_symbol || target.currency_code}${(cny / target.rate_to_cny).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
-  }
   const displayCurrencyOptions = useMemo(() => [
     { value: 'original', label: '原币' },
     { value: 'CNY', label: '人民币（CNY）' },
-    ...rateOptions.filter(option => option.country_code !== 'CN').map(option => ({
+    { value: 'USD', label: '美元（USD）' },
+    ...rateOptions.filter((option, index, all) => option.country_code !== 'CN' && option.country_code !== 'US' && all.findIndex(o => o.country_code === option.country_code) === index).map(option => ({
       value: option.country_code,
       label: `${option.country_name}（${option.currency_code}）`,
     })),
@@ -1819,6 +1811,7 @@ export default function MatchPage() {
             <Space size={4}>
               <Text type="secondary">显示币种</Text>
               <Select
+                aria-label="显示币种"
                 style={{ width: 170 }}
                 value={displayCurrency}
                 onChange={setDisplayCurrency}
@@ -2593,9 +2586,10 @@ export default function MatchPage() {
                         <Descriptions.Item label="平台">{filteredDetail.platform || '-'}</Descriptions.Item>
                         <Descriptions.Item label="商品ID">{filteredDetail.item_id || '-'}</Descriptions.Item>
                         <Descriptions.Item label="国家">{countryName(filteredDetail.country_code)}</Descriptions.Item>
-                        <Descriptions.Item label="价格">{productPriceText(filteredDetail.price_raw) || formatConverted(filteredDetail.price, filteredDetail.price_cny, filteredDetail.country_code)}</Descriptions.Item>
+                      <Descriptions.Item label="采用汇率">{rateDescription(filteredDetail)}</Descriptions.Item>
+                        <Descriptions.Item label="价格">{(filteredDetail.price == null ? productPriceText(filteredDetail.price_raw) : null) || formatCurrencyAmount(filteredDetail, 'price', displayCurrency, rateMap)}</Descriptions.Item>
                         <Descriptions.Item label="销量">{formatNumber(filteredDetail.sales_qty)}</Descriptions.Item>
-                        <Descriptions.Item label="销售额">{formatConverted(filteredDetail.sales_amount, filteredDetail.sales_amount_cny, filteredDetail.country_code)}</Descriptions.Item>
+                        <Descriptions.Item label="销售额">{formatCurrencyAmount(filteredDetail, 'sales_amount', displayCurrency, rateMap)}</Descriptions.Item>
                         <Descriptions.Item label="过滤时间">{filteredDetail.created_at || '-'}</Descriptions.Item>
                         <Descriptions.Item label="命中规则">{filteredDetail.intervention_rule_name || '-'}</Descriptions.Item>
                         <Descriptions.Item label="命中关键词">{filteredDetail.matched_keyword || '-'}</Descriptions.Item>
@@ -2702,8 +2696,10 @@ export default function MatchPage() {
                         </Space>
                       </Descriptions.Item>
                       <Descriptions.Item label="国家">{countryName(reviewDetail.country_code)}</Descriptions.Item>
-                      <Descriptions.Item label="价格">{productPriceText(reviewDetail.price_raw) || formatConverted(reviewDetail.price, reviewDetail.price_cny, reviewDetail.country_code)}</Descriptions.Item>
+                      <Descriptions.Item label="采用汇率">{rateDescription(reviewDetail)}</Descriptions.Item>
+                      <Descriptions.Item label="价格">{(reviewDetail.price == null ? productPriceText(reviewDetail.price_raw) : null) || formatCurrencyAmount(reviewDetail, 'price', displayCurrency, rateMap)}</Descriptions.Item>
                       <Descriptions.Item label="销量">{formatNumber(reviewDetail.sales_qty)}</Descriptions.Item>
+                      <Descriptions.Item label="销售额">{formatCurrencyAmount(reviewDetail, 'sales_amount', displayCurrency, rateMap)}</Descriptions.Item>
                       {(reviewDetail.custom_fields ?? []).map(field => (
                         <Descriptions.Item key={field.field_key} label={field.field_label}>
                           {renderCustomFieldValue(field)}
@@ -2787,8 +2783,9 @@ export default function MatchPage() {
               </Descriptions.Item>
               <Descriptions.Item label="原品牌">{reviewDetail.brand_raw || '-'}</Descriptions.Item>
               <Descriptions.Item label="国家">{countryName(reviewDetail.country_code)}</Descriptions.Item>
+                      <Descriptions.Item label="采用汇率">{rateDescription(reviewDetail)}</Descriptions.Item>
               <Descriptions.Item label="价格">
-                {productPriceText(reviewDetail.price_raw) || formatConverted(reviewDetail.price, reviewDetail.price_cny, reviewDetail.country_code)}
+                {(reviewDetail.price == null ? productPriceText(reviewDetail.price_raw) : null) || formatCurrencyAmount(reviewDetail, 'price', displayCurrency, rateMap)}
               </Descriptions.Item>
               <Descriptions.Item label="商品ID">{reviewDetail.item_id || '-'}</Descriptions.Item>
               <Descriptions.Item label="当前任务">

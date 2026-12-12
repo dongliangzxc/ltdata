@@ -38,6 +38,7 @@ export function buildUrlMappingFilters(filters: UrlMappingFilters): UrlMappingFi
     month: filters.month,
     ...(filters.start_month != null ? { start_month: filters.start_month } : {}),
     ...(filters.end_month != null ? { end_month: filters.end_month } : {}),
+    ...(filters.processing_month != null ? { processing_month: filters.processing_month } : {}),
     ...(filters.enabled != null ? { enabled: filters.enabled } : {}),
   })
 }
@@ -54,6 +55,7 @@ export function describeUrlMappingFilters(filters: UrlMappingFilters, categoryLa
     ['关键词', filters.keyword || '无'],
   ]
   const formatMonth = (month: number) => `${Math.floor(month / 100)}-${String(month % 100).padStart(2, '0')}`
+  if (filters.processing_month != null) descriptions.push(['处理月份', formatMonth(filters.processing_month)])
   if (filters.start_month != null || filters.end_month != null) {
     descriptions.push(['确认月份范围', `${filters.start_month == null ? '不限' : formatMonth(filters.start_month)} 至 ${filters.end_month == null ? '不限' : formatMonth(filters.end_month)}`])
   }

@@ -78,6 +78,7 @@ from app.services.exclusion_store import upsert_exclusion_for_raw
 from app.services.data_cleaner import run_clean, _load_brand_alias_map, manual_brand_std
 from app.services.excel_parser import iter_mapped_chunks
 from app.services.filename_metadata import parse_filename_metadata
+from app.services.url_mapping_enablement import confirmation_period
 from app.services.matcher import run_match
 from app.services.attribute_matcher import run_attribute_matching
 from app.services.price_auditor import audit_price
@@ -575,6 +576,8 @@ def _upsert_url_mapping_from_match(db: Session, raw: RawDataRecord, model: Model
         return False
     existing = db.query(ItemUrlMapping).filter_by(platform=raw.platform, item_id=raw.item_id).first()
     if existing:
+        for name, value in confirmation_period(raw.month).items():
+            setattr(existing, name, value)
         existing.model_id = model.id
         existing.brand_code = model.brand_code
         existing.item_url = raw.item_url
@@ -582,6 +585,7 @@ def _upsert_url_mapping_from_match(db: Session, raw: RawDataRecord, model: Model
         existing.source = "match_confirm"
         return True
     db.add(ItemUrlMapping(
+        **confirmation_period(raw.month),
         platform=raw.platform,
         item_id=raw.item_id,
         item_url=raw.item_url,

@@ -1,0 +1,6 @@
+ARG BASE
+FROM ${BASE}
+COPY backend /tmp/mapping-source
+COPY docs/mapping-previous-month-release-20261213/make-worker-overlay.py /tmp/make-worker-overlay.py
+COPY worker-candidate-manifest.json /tmp/worker-candidate-manifest.json
+RUN python /tmp/make-worker-overlay.py /app /tmp/mapping-source /tmp/worker-candidate-manifest.json && rm -rf /tmp/mapping-source /tmp/make-worker-overlay.py /tmp/worker-candidate-manifest.json

@@ -19,7 +19,7 @@ def test_item_url_mapping_orm():
     db.add(model)
     db.flush()
 
-    m = ItemUrlMapping(platform="jd", item_id="100045223280", model_id=model.id, price=1999.0)
+    m = ItemUrlMapping(enablement_auto=0, platform="jd", item_id="100045223280", model_id=model.id, price=1999.0)
     db.add(m)
     db.commit()
 
@@ -159,7 +159,7 @@ def test_update_url_mapping():
     headers = {"Authorization": f"Bearer {token}"}
     db = TestSession()
     model_id = _seed_model(db)
-    mapping = ItemUrlMapping(platform="jd", item_id="update_test_777", model_id=model_id)
+    mapping = ItemUrlMapping(enablement_auto=0, platform="jd", item_id="update_test_777", model_id=model_id)
     db.add(mapping)
     db.commit()
     mid = mapping.id
@@ -178,7 +178,7 @@ def test_delete_url_mapping():
     headers = {"Authorization": f"Bearer {token}"}
     db = TestSession()
     model_id = _seed_model(db)
-    mapping = ItemUrlMapping(platform="jd", item_id="delete_test_555", model_id=model_id)
+    mapping = ItemUrlMapping(enablement_auto=0, platform="jd", item_id="delete_test_555", model_id=model_id)
     db.add(mapping)
     db.commit()
     mid = mapping.id
@@ -199,7 +199,7 @@ def test_create_url_mapping_conflict():
     db = TestSession()
     model_id = _seed_model(db)
     # Seed a mapping directly
-    mapping = ItemUrlMapping(platform="jd", item_id="conflict_test_999", model_id=model_id)
+    mapping = ItemUrlMapping(enablement_auto=0, platform="jd", item_id="conflict_test_999", model_id=model_id)
     db.add(mapping)
     db.commit()
     db.close()
@@ -280,7 +280,7 @@ def test_s0_url_match():
     # Add URL mapping (use item_id distinct from other tests)
     existing = db.query(ItemUrlMapping).filter_by(platform="jd", item_id="800055334411").first()
     if not existing:
-        db.add(ItemUrlMapping(platform="jd", item_id="800055334411", model_id=model_id))
+        db.add(ItemUrlMapping(enablement_auto=0, platform="jd", item_id="800055334411", model_id=model_id))
     db.commit()
 
     run_match(db, cj_id)

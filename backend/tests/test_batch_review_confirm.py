@@ -48,7 +48,7 @@ def test_existing_mapping_is_overwritten_while_invalid_and_stale_rows_are_report
     targets[1].match_status = "excluded"
     targets[2].brand_identified = 0
     raw = db.get(RawDataRecord, targets[3].raw_data_id)
-    db.add(ItemUrlMapping(platform=raw.platform, item_id=raw.item_id, model_id=old_model_id))
+    db.add(ItemUrlMapping(enablement_auto=0, platform=raw.platform, item_id=raw.item_id, model_id=old_model_id))
     for target in targets:
         db.add(MatchResultAttr(match_result_id=target.id, attr_name="old", attr_value="keep if failed"))
     db.commit()
@@ -92,7 +92,7 @@ def test_null_mapping_is_filled_but_missing_url_does_not_create_mapping(db):
     job_id, model_id, ids = _seed(db, 2)
     targets = db.query(MatchResult).order_by(MatchResult.id).all()
     first, second = [db.get(RawDataRecord, row.raw_data_id) for row in targets]
-    db.add(ItemUrlMapping(platform=first.platform, item_id=first.item_id, model_id=None))
+    db.add(ItemUrlMapping(enablement_auto=0, platform=first.platform, item_id=first.item_id, model_id=None))
     second.item_url = None
     db.commit()
     ok, failures = confirm_review_batches(db, job_id, ids, model_id)
@@ -205,7 +205,7 @@ def test_manual_batch_overrides_brand_or_category_mapping_without_changing_other
     chosen.category_code = "word_card"
     db.get(CleanJobRecord, job_id).category_code = "word_card"
     raw = db.get(RawDataRecord, target.raw_data_id)
-    mapping = ItemUrlMapping(platform=raw.platform, item_id=raw.item_id, item_url=raw.item_url,
+    mapping = ItemUrlMapping(enablement_auto=0, platform=raw.platform, item_id=raw.item_id, item_url=raw.item_url,
                              model_id=old_model_id, brand_code=old_brand, category_code="dict_pen", source="manual")
     other_job = CleanJobRecord(status="reviewing", category_code="dict_pen", file_ids=[])
     db.add_all([mapping, other_job])
@@ -239,7 +239,7 @@ def test_failed_confirmation_commit_preserves_the_previous_mapping(db, monkeypat
     bad_id = ids[1]
     target = db.get(MatchResult, bad_id)
     raw = db.get(RawDataRecord, target.raw_data_id)
-    mapping = ItemUrlMapping(platform=raw.platform, item_id=raw.item_id, model_id=target.model_id,
+    mapping = ItemUrlMapping(enablement_auto=0, platform=raw.platform, item_id=raw.item_id, model_id=target.model_id,
                              brand_code="old brand", category_code="dict_pen", source="manual")
     db.add(mapping)
     db.commit()

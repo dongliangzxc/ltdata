@@ -379,7 +379,7 @@ def test_strict_audit_failure_keeps_snapshot_and_can_retry_automatic_attributes(
     model = ModelRecord(brand_code="SONY", model_code="MODEL", category_code="headphone")
     db.add(model)
     db.flush()
-    db.add_all([ItemUrlMapping(platform="jd", item_id="123", model_id=model.id),
+    db.add_all([ItemUrlMapping(enablement_auto=0, platform="jd", item_id="123", model_id=model.id),
                 AttrRule(attr_name="连接", attr_value="蓝牙", keyword="商品", match_type="contains", is_active=1)])
     db.commit()
     client = _client(db)

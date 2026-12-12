@@ -41,7 +41,7 @@ def test_migration_keeps_existing_links_enabled(monkeypatch):
 def test_month_range_is_inclusive_and_crosses_years(client):
     with client.Session() as db:
         seed_data(db)
-        db.add_all(ItemUrlMapping(platform="jd", item_id=f"month-{month}", brand_code="SONY",
+        db.add_all(ItemUrlMapping(enablement_auto=0, platform="jd", item_id=f"month-{month}", brand_code="SONY",
                                   category_code="TV", data_year=month // 100, data_month=month % 100)
                    for month in (202511, 202512, 202601, 202602))
         db.commit()
@@ -160,11 +160,14 @@ def test_manual_mapping_month_can_be_added_without_changing_status(client):
         tv, _ = seed_data(db)
         db.commit()
         model_id = tv.id
+    from app.services.url_mapping_enablement import previous_month, processing_month
+    prior = previous_month(processing_month())
     payload = {"platform": "jd", "item_id": "dated-manual", "model_id": model_id,
-               "data_year": 2026, "data_month": 10}
+               "data_year": prior // 100, "data_month": prior % 100}
     created = client.post("/api/url-mappings", json=payload)
     assert created.status_code == 200
     assert created.json()["is_enabled"] is True
+    assert created.json()["enablement_auto"] is True
     mapping_id = created.json()["id"]
     client.post("/api/url-mappings/bulk-status", json={"category_code": "TV", "include_ids": [mapping_id], "is_enabled": False})
     payload["data_month"] = 11
@@ -177,7 +180,7 @@ def test_manual_mapping_month_can_be_added_without_changing_status(client):
 @pytest.mark.parametrize("single", [False, True])
 def test_disabled_url_is_not_used_by_either_matching_entry_point(db, single):
     model = _model(db)
-    db.add(ItemUrlMapping(platform="jd", item_id="123", model_id=model.id, brand_code="SONY", is_enabled=0))
+    db.add(ItemUrlMapping(enablement_auto=0, platform="jd", item_id="123", model_id=model.id, brand_code="SONY", is_enabled=0))
     job_id, result_id = _job(db, item_url="https://item.jd.com/123.html")
     if single:
         result = matcher.run_match_for_result(db, result_id, commit=False)
@@ -192,7 +195,7 @@ def test_disabled_url_is_not_used_by_either_matching_entry_point(db, single):
 
 def test_status_reads_bypass_warm_worker_cache(db, enabled_cache, monkeypatch):
     model = _model(db)
-    db.add(ItemUrlMapping(platform="jd", item_id="123", model_id=model.id, brand_code="SONY"))
+    db.add(ItemUrlMapping(enablement_auto=0, platform="jd", item_id="123", model_id=model.id, brand_code="SONY"))
     db.commit()
     loads = []
     original = matcher._load_url_mapping_rows
@@ -219,7 +222,7 @@ def test_status_reads_bypass_warm_worker_cache(db, enabled_cache, monkeypatch):
 def test_disabling_mapping_does_not_change_historical_matching_or_existing_results(db):
     job_id, model_id = _seed(db, item_id="12345", month=202605)
     _add_history(db, item_id="12345", model_id=model_id)
-    db.add(ItemUrlMapping(platform="jd", item_id="12345", model_id=model_id, is_enabled=0))
+    db.add(ItemUrlMapping(enablement_auto=0, platform="jd", item_id="12345", model_id=model_id, is_enabled=0))
     db.commit()
     matcher.run_match(db, job_id)
     result = db.query(MatchResult).filter_by(clean_job_id=job_id).one()

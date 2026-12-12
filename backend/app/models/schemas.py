@@ -1056,6 +1056,7 @@ class ItemUrlMapping(Base):
     price      = Column(Numeric(10, 2), nullable=True)
     source     = Column(String(30),   nullable=True,  comment='model_db_import/manual/match_confirm/url_import')
     is_enabled = Column(SmallInteger, nullable=False, default=1, server_default="1", comment='是否参与映射库自动匹配')
+    enablement_auto = Column(SmallInteger, nullable=False, default=1, server_default="1", comment="按处理月份自动启用上月链接")
     data_year  = Column(SmallInteger, nullable=True,  comment='关联的上传年份')
     data_month = Column(SmallInteger, nullable=True,  comment='关联的上传月份')
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
@@ -1172,6 +1173,7 @@ class ItemUrlMappingOut(BaseModel):
     item_name:     Optional[str] = None
     source:        Optional[str] = None
     is_enabled:    bool = True
+    enablement_auto: bool = True
     data_year:     Optional[int] = None
     data_month:    Optional[int] = None
     operator:      Optional[str] = None

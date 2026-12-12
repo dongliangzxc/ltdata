@@ -184,7 +184,7 @@ def test_failure_rolls_back_all_new_outputs_and_retry_keeps_original_scope(db, m
     model = ModelRecord(brand_code='TEST', model_code='MODEL', category_code='headphone')
     db.add(model)
     db.flush()
-    db.add(ItemUrlMapping(platform='jd', item_id='2000', model_id=model.id))
+    db.add(ItemUrlMapping(enablement_auto=0, platform='jd', item_id='2000', model_id=model.id))
     db.commit()
     _append(client)
     run = db.query(CleanTaskRun).filter_by(clean_job_id=job_id).one()
@@ -306,7 +306,7 @@ def test_scoped_batch_match_preserves_old_manual_attributes_candidates_and_extra
                 MatchResultExtraValue(match_result_id=old.id,field_key='智能',field_value='是',source='manual')])
     raw_id=_add(db,[('2000','新商品')])[0]
     db.add(CleanedDataRecord(clean_job_id=job_id,raw_data_id=raw_id,item_name='新商品',item_url='https://item.jd.com/2000.html'))
-    db.add(ItemUrlMapping(platform='jd',item_id='2000',model_id=model.id)); db.commit()
+    db.add(ItemUrlMapping(enablement_auto=0, platform='jd',item_id='2000',model_id=model.id)); db.commit()
     baseline=_outputs(db,job_id,old_raw); old_children={m:db.query(m).filter_by(match_result_id=old.id).count() for m in (MatchResultAttr,MatchResultCandidate,MatchResultExtraValue)}
     seen=[]
     def audit(db,ids,commit=True,**kwargs):

@@ -1,0 +1,5 @@
+ARG BASE
+FROM ${BASE}
+COPY backend/alembic/versions/p88a1b2c3d4e5_metadata_sort_order.py /app/alembic/versions/p88a1b2c3d4e5_metadata_sort_order.py
+COPY backend/alembic/versions/p89a1b2c3d4e5_monthly_exchange_rates.py /app/alembic/versions/p89a1b2c3d4e5_monthly_exchange_rates.py
+COPY backend/alembic/versions/p91a1b2c3d4e5_mapping_previous_month.py /app/alembic/versions/p91a1b2c3d4e5_mapping_previous_month.py

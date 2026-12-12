@@ -25,6 +25,7 @@ from app.models.schemas import (
 )
 from app.utils.url_utils import extract_item_id
 from app.services.import_helper import save_tmp_file, read_columns, find_best_template, col_fingerprint
+from app.services.url_mapping_enablement import enabled_expression, is_mapping_enabled, processing_month as resolve_processing_month
 from app.services.url_mapping_importer import ImportModelLookup, upsert_url_import_rows
 from app.services.catalog_import_lock import catalog_import_slot
 
@@ -106,7 +107,7 @@ def _legacy_headphone_category(m: ItemUrlMapping) -> tuple[str | None, str | Non
     return None, None
 
 
-def _to_out(m: ItemUrlMapping, category: Category | None = None) -> ItemUrlMappingOut:
+def _to_out(m: ItemUrlMapping, category: Category | None = None, processing_month: int | None = None) -> ItemUrlMappingOut:
     model = m.model
     model_category = getattr(model, "category", None) if model else None
     fallback_category_code, fallback_category_name = _legacy_headphone_category(m)
@@ -129,7 +130,8 @@ def _to_out(m: ItemUrlMapping, category: Category | None = None) -> ItemUrlMappi
         category_name=category.name if category else None,
         item_name=None,
         source=m.source,
-        is_enabled=bool(m.is_enabled),
+        is_enabled=is_mapping_enabled(m, processing_month),
+        enablement_auto=bool(m.enablement_auto),
         data_year=m.data_year,
         data_month=m.data_month,
         operator=None,
@@ -160,13 +162,14 @@ class UrlMappingBulkDeletePayload(BaseModel):
     start_month: Optional[int] = None
     end_month: Optional[int] = None
     enabled: Optional[bool] = None
+    processing_month: Optional[int] = None
     expected_count: Optional[int] = Field(None, ge=0)
     include_ids: Optional[list[PositiveInt]] = None
     exclude_ids: list[PositiveInt] = Field(default_factory=list)
 
 
 class UrlMappingBulkStatusPayload(UrlMappingBulkDeletePayload):
-    is_enabled: bool
+    is_enabled: Optional[bool] = Field(...)
 
 
 @router.get("/template")
@@ -469,6 +472,7 @@ def _filtered_url_mappings(
     start_month: int | None = None,
     end_month: int | None = None,
     enabled: bool | None = None,
+    processing_month: int | None = None,
     include_ids: list[int] | None = None,
     exclude_ids: list[int] | None = None,
 ):
@@ -480,6 +484,7 @@ def _filtered_url_mappings(
             raise HTTPException(422, "月份范围须为有效年月，如 202610")
     if start_month is not None and end_month is not None and start_month > end_month:
         raise HTTPException(422, "开始月份不能晚于结束月份")
+    processing_month = resolve_processing_month(processing_month)
     visible_codes = _visible_url_mapping_category_codes(db, current_user)
     q = db.query(ItemUrlMapping).outerjoin(ModelRecord, ItemUrlMapping.model_id == ModelRecord.id).filter(
         or_(ItemUrlMapping.brand_code.isnot(None), ItemUrlMapping.model_id.isnot(None))
@@ -512,7 +517,7 @@ def _filtered_url_mappings(
     if end_month is not None:
         q = q.filter(mapping_month <= end_month)
     if enabled is not None:
-        q = q.filter(ItemUrlMapping.is_enabled == int(enabled))
+        q = q.filter(enabled_expression(processing_month) if enabled else ~enabled_expression(processing_month))
     effective_brand = case(
         (ModelRecord.id.isnot(None), ModelRecord.brand_code),
         else_=ItemUrlMapping.brand_code,
@@ -550,6 +555,7 @@ def list_url_mappings(
     start_month: Optional[int] = Query(None),
     end_month: Optional[int] = Query(None),
     enabled: Optional[bool] = Query(None),
+    processing_month: Optional[int] = Query(None),
     require_category: bool = Query(False),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
@@ -558,10 +564,11 @@ def list_url_mappings(
 ):
     if require_category and not category_code:
         raise HTTPException(status_code=400, detail="请先选择品类")
+    processing_month = resolve_processing_month(processing_month)
     q = _filtered_url_mappings(
         db, current_user, keyword=keyword, platform=platform, brand=brand,
         category_code=category_code, year=year, month=month,
-        start_month=start_month, end_month=end_month, enabled=enabled,
+        start_month=start_month, end_month=end_month, enabled=enabled, processing_month=processing_month,
     )
     total = q.count()
     rows = (
@@ -578,7 +585,7 @@ def list_url_mappings(
     } if record_category_codes else {}
     return PaginatedResponse(
         total=total, page=page, page_size=page_size,
-        items=[_to_out(r, category_by_code.get(r.category_code)) for r in rows],
+        items=[_to_out(r, category_by_code.get(r.category_code), processing_month) for r in rows],
     )
 
 
@@ -674,6 +681,7 @@ def url_mapping_category_count(
     start_month: Optional[int] = Query(None),
     end_month: Optional[int] = Query(None),
     enabled: Optional[bool] = Query(None),
+    processing_month: Optional[int] = Query(None),
     include_ids: Optional[list[PositiveInt]] = Query(None),
     exclude_ids: Optional[list[PositiveInt]] = Query(None),
     db: Session = Depends(get_db),
@@ -683,7 +691,7 @@ def url_mapping_category_count(
     count = _filtered_url_mappings(
         db, current_user, category_code=category_code, platform=platform,
         brand=brand, keyword=keyword, year=year, month=month,
-        start_month=start_month, end_month=end_month, enabled=enabled,
+        start_month=start_month, end_month=end_month, enabled=enabled, processing_month=processing_month,
         include_ids=include_ids, exclude_ids=exclude_ids,
     ).count()
     return {"category_code": category_code, "count": count}
@@ -734,8 +742,10 @@ def bulk_set_url_mapping_status(
     for start in range(0, len(ids), 1000):
         updated += db.query(ItemUrlMapping).filter(
             ItemUrlMapping.id.in_(ids[start:start + 1000]),
-            ItemUrlMapping.is_enabled != int(payload.is_enabled),
-        ).update({ItemUrlMapping.is_enabled: int(payload.is_enabled)}, synchronize_session=False)
+            or_(ItemUrlMapping.enablement_auto != int(payload.is_enabled is None),
+                ItemUrlMapping.is_enabled != int(payload.is_enabled is not False)),
+        ).update({ItemUrlMapping.is_enabled: int(payload.is_enabled is not False),
+                  ItemUrlMapping.enablement_auto: int(payload.is_enabled is None)}, synchronize_session=False)
     db.commit()
     return {"category_code": payload.category_code, "matched": len(ids), "updated": updated,
             "is_enabled": payload.is_enabled}

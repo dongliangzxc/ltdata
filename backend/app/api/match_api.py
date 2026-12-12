@@ -43,6 +43,7 @@ from app.services.exclusion_store import (
     remove_exclusion_for_raw,
     upsert_exclusion_for_raw,
 )
+from app.services.url_mapping_enablement import confirmation_period
 from app.services.matcher import run_match, run_match_for_result
 from app.services.custom_fields import (
     get_match_category_code,
@@ -216,6 +217,8 @@ def _upsert_url_mapping_for_raw(db: Session, rd: RawDataRecord, model: ModelReco
         return False
     existing = db.query(ItemUrlMapping).filter_by(platform=rd.platform, item_id=rd.item_id).first()
     if existing:
+        for name, value in confirmation_period(rd.month).items():
+            setattr(existing, name, value)
         changed = existing.model_id != model.id or existing.brand_code != model.brand_code or existing.item_url != rd.item_url
         existing.model_id = model.id
         existing.item_url = rd.item_url
@@ -224,6 +227,7 @@ def _upsert_url_mapping_for_raw(db: Session, rd: RawDataRecord, model: ModelReco
         existing.source = source
         return changed
     db.add(ItemUrlMapping(
+        **confirmation_period(rd.month),
         platform=rd.platform,
         item_id=rd.item_id,
         item_url=rd.item_url,

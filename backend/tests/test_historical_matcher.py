@@ -238,7 +238,7 @@ def test_s0_takes_precedence_over_s02(db):
     model2 = ModelRecord(brand_code="SONY", model_code="MODEL-URL", model_name="URL Model", category_code="soundbar")
     db.add(model2)
     db.flush()
-    db.add(ItemUrlMapping(platform="jd", item_id="77777", model_id=model2.id))
+    db.add(ItemUrlMapping(enablement_auto=0, platform="jd", item_id="77777", model_id=model2.id))
     _add_history(db, platform="jd", item_id="77777", year=2026, month_num=5, model_id=model_id, model_code="MODEL-77777")
     db.commit()
 

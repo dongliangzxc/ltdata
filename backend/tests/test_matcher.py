@@ -387,7 +387,7 @@ def test_s0_url_brand_hint_pending_skips_s4(db):
     _seed(db, brand_code="LANBIAO", model_code="LB-2023", brand_name="岚比鸥")
     _seed(db, brand_code="OTHER", model_code="NOMATCH12345")  # S4 候选，不应命中
 
-    db.add(ItemUrlMapping(
+    db.add(ItemUrlMapping(enablement_auto=0,
         platform="tmall", item_id="909868962326",
         item_url="https://detail.tmall.com/item.htm?id=909868962326",
         brand_code="LANBIAO", model_id=None,
@@ -440,7 +440,7 @@ def test_s0_url_brand_hint_with_model_match(db):
 
     model = _seed(db, brand_code="LANBIAO", model_code="LB-X1", brand_name="岚比鸥")
 
-    db.add(ItemUrlMapping(
+    db.add(ItemUrlMapping(enablement_auto=0,
         platform="tmall", item_id="111222333",
         item_url="https://detail.tmall.com/item.htm?id=111222333",
         brand_code="LANBIAO", model_id=None,
@@ -534,7 +534,7 @@ def test_run_match_for_result_hits_url_mapping(db):
     db.add(raw)
     db.flush()
 
-    db.add(ItemUrlMapping(platform="jd", item_id="jd-osmo-1", model_id=model.id))
+    db.add(ItemUrlMapping(enablement_auto=0, platform="jd", item_id="jd-osmo-1", model_id=model.id))
 
     mr = MatchResult(
         clean_job_id=cj.id, raw_data_id=raw.id,
@@ -634,7 +634,7 @@ def test_s0_reuses_url_mapping_to_brand_only_model(db):
     db.add(model)
     db.flush()
 
-    db.add(ItemUrlMapping(
+    db.add(ItemUrlMapping(enablement_auto=0,
         platform="jd", item_id="100193155629",
         item_url="https://item.jd.com/100193155629.html",
         model_id=model.id, brand_code="小米",
@@ -656,8 +656,8 @@ def test_s0_reuses_url_mapping_to_brand_only_model(db):
     assert result.match_source == "s0"
 
 
-def test_s0_skips_url_mapping_to_generic_brand_model(db):
-    """通用占位品牌（其他）的空型号不应被自动复用，避免误挂在兜底品牌上。"""
+def test_s0_reuses_url_mapping_to_other_brand_model(db):
+    """明确维护的「其他」品牌链接映射允许直接沿用，即使型号码为空。"""
     from app.models.schemas import ItemUrlMapping
 
     model = ModelRecord(
@@ -667,7 +667,7 @@ def test_s0_skips_url_mapping_to_generic_brand_model(db):
     db.add(model)
     db.flush()
 
-    db.add(ItemUrlMapping(
+    db.add(ItemUrlMapping(enablement_auto=0,
         platform="jd", item_id="100193155630",
         item_url="https://item.jd.com/100193155630.html",
         model_id=model.id, brand_code="其他",
@@ -683,8 +683,9 @@ def test_s0_skips_url_mapping_to_generic_brand_model(db):
 
     result = db.query(MatchResult).filter(MatchResult.clean_job_id == clean_job_id).first()
     assert result is not None
-    assert result.match_status == "pending", f"期望 pending，实际 {result.match_status}"
-    assert result.model_id is None
+    assert result.match_status == "url_matched"
+    assert result.model_id == model.id
+    assert result.match_source == "s0"
 
 
 def test_s0_skips_url_mapping_to_out_of_category_brand_only_model(db):
@@ -698,7 +699,7 @@ def test_s0_skips_url_mapping_to_out_of_category_brand_only_model(db):
     db.add(model)
     db.flush()
 
-    db.add(ItemUrlMapping(
+    db.add(ItemUrlMapping(enablement_auto=0,
         platform="jd", item_id="100193155631",
         item_url="https://item.jd.com/100193155631.html",
         model_id=model.id, brand_code="小米",

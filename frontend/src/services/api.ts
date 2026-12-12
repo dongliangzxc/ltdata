@@ -1651,6 +1651,7 @@ export type UrlMappingFilters = {
   month?: number
   start_month?: number
   end_month?: number
+  processing_month?: number
   enabled?: boolean
 }
 
@@ -1668,8 +1669,8 @@ export const getUrlMappingCategoryCount = (filters: UrlMappingDeleteScope) =>
 export const bulkDeleteUrlMappings = (filters: UrlMappingDeleteScope, expected_count: number) =>
   api.post<{ category_code: string; deleted: number }>('/url-mappings/bulk-delete', { ...filters, expected_count })
 
-export const bulkSetUrlMappingsEnabled = (filters: UrlMappingDeleteScope, is_enabled: boolean) =>
-  api.post<{ matched: number; updated: number; is_enabled: boolean }>('/url-mappings/bulk-status', { ...filters, is_enabled })
+export const bulkSetUrlMappingsEnabled = (filters: UrlMappingDeleteScope, is_enabled: boolean | null) =>
+  api.post<{ matched: number; updated: number; is_enabled: boolean | null }>('/url-mappings/bulk-status', { ...filters, is_enabled })
 
 export const downloadUrlMappingTemplate = () =>
   api.get('/url-mappings/template', { responseType: 'blob' })

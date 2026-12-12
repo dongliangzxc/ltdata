@@ -382,7 +382,7 @@ def test_price_failure_is_visible_atomic_and_retry_preserves_old_manual_and_publ
         session.add(PublishJob(clean_job_id=job_id, status='done'))
         model = ModelRecord(brand_code='TEST', model_code='MODEL', category_code='laptop')
         session.add(model); session.flush()
-        session.add(ItemUrlMapping(platform='jd', item_id='new-1', model_id=model.id))
+        session.add(ItemUrlMapping(enablement_auto=0, platform='jd', item_id='new-1', model_id=model.id))
         session.commit()
         old = _outputs(session, job_id)
     assert _submit(client, job_id, template).status_code == 200
@@ -498,7 +498,7 @@ def test_synchronous_price_failure_does_not_report_success_or_commit_upload(clie
         old = _outputs(session, job_id)
         model = ModelRecord(brand_code='TEST', model_code='MODEL', category_code='laptop')
         session.add(model); session.flush()
-        session.add(ItemUrlMapping(platform='jd', item_id='new-1', model_id=model.id)); session.commit()
+        session.add(ItemUrlMapping(enablement_auto=0, platform='jd', item_id='new-1', model_id=model.id)); session.commit()
     def fail(*a, **k): raise RuntimeError('price audit failed')
     monkeypatch.setattr(matcher, 'audit_price', fail)
     response = _submit(client, job_id, template)

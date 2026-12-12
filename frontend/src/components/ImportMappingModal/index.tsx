@@ -300,7 +300,7 @@ export default function ImportMappingModal({
                 placeholder="请选择这份映射资料对应的月份"
                 style={{ width: '100%', marginTop: 8 }}
               />
-              <Text type="secondary">整份文件使用此月份；新增链接默认启用，已有链接保留原启停状态。</Text>
+              <Text type="secondary">整份文件使用此月份；新增链接默认按处理月份自动启用上一个月的链接，已有链接保留人工启停设置。</Text>
             </div>
           )}
           <Spin spinning={uploading}>

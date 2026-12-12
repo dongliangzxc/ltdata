@@ -65,6 +65,7 @@ from datetime import datetime
 from sqlalchemy import Select, and_, func, or_
 from sqlalchemy.orm import Session
 from app.services.rawdata_cache import cached_value
+from app.services.url_mapping_enablement import enabled_expression
 
 # 按平台及商品键批次缓存原始映射；共享缓存失效机制，TTL 兜底。
 URL_MAP_CACHE_TTL = 60.0
@@ -136,6 +137,7 @@ def _load_url_mapping_rows(db: Session, platform: str, item_ids: tuple[str, ...]
 
 def _build_url_maps(
     db: Session, url_reusable_model_ids: set[int], url_keys: Iterable[tuple[str, str]],
+    month: int | None = None,
 ) -> tuple[dict, dict]:
     """仅为本次商品构建 (url_map, url_brand_map)，空集合不查询映射表。
 
@@ -161,7 +163,7 @@ def _build_url_maps(
                 item_id for item_id, in db.query(ItemUrlMapping.item_id).filter(
                     ItemUrlMapping.platform == platform,
                     ItemUrlMapping.item_id.in_(batch),
-                    ItemUrlMapping.is_enabled == 1,
+                    enabled_expression(month, current_month_default=False),
                 ).all()
             }
             for row_platform, item_id, model_id, brand_code in rows:
@@ -176,6 +178,7 @@ def _build_url_maps(
 
 def _load_match_context(
     db: Session, category_code: str | None, url_keys: Iterable[tuple[str, str]] = (),
+    month: int | None = None,
 ) -> MatchContext:
     """加载给定品类下的匹配上下文；category_code=None 时不做品类过滤，
     保留 run_match 原有行为（全部有效型号进入 valid_model_ids）。"""
@@ -221,13 +224,16 @@ def _load_match_context(
         for m in model_rows
         if _is_valid_model(m) and m.id not in white_label_model_ids
     }
-    # URL 映射可复用型号：本品类 active 且品牌非占位的型号即可被 URL 直接复用
+    # URL 映射可复用型号：本品类 active 且品牌非占位的型号即可被 URL 直接复用。
+    # 「其他」是映射管理中明确维护的归类，精确链接命中时允许沿用（含待补型号）。
     # （type 允许为空——video_doorbell 等按品牌级归类的品类，人工确认往往落在
     # 型号码为空的占位型号上，若不放开则同链接已确认商品无法自动复用）。
     ctx.url_reusable_model_ids = {
         m.id
         for m in model_rows
-        if m.status == "active" and not _is_generic_brand_code(m.brand_code)
+        if m.status == "active" and (
+            _norm(m.brand_code) == "其他" or not _is_generic_brand_code(m.brand_code)
+        )
     }
     # 历史命中允许复用空型号码的真实型号（品牌级型号），但排除待补占位型号。
     ctx.history_reusable_model_ids = {
@@ -240,7 +246,7 @@ def _load_match_context(
         )
     }
 
-    ctx.url_map, ctx.url_brand_map = _build_url_maps(db, ctx.url_reusable_model_ids, url_keys)
+    ctx.url_map, ctx.url_brand_map = _build_url_maps(db, ctx.url_reusable_model_ids, url_keys, month)
 
     ctx.explicit_rules = (
         db.query(MatchRule)
@@ -912,12 +918,13 @@ def run_match(db: Session, clean_job_id: int, progress_cb=None, commit: bool = T
             progress_cb(0, 0, 0)
         return {"total": 0, "matched": 0, "ignored": 0, "pending": 0}
     _t2 = time.perf_counter()
-    ctx = _load_match_context(db, job_category_code, (
-        key for row, key in zip(cleaned_rows, url_infos)
-        if key is not None and row.raw_data_id not in ignored_snapshot
-    ))
-    url_map = ctx.url_map
-    url_brand_map = ctx.url_brand_map
+    ctx = _load_match_context(db, job_category_code)
+    keys_by_month: dict[int | None, set] = {}
+    for row, key in zip(cleaned_rows, url_infos):
+        if key is not None and row.raw_data_id not in ignored_snapshot:
+            keys_by_month.setdefault(row.month, set()).add(key)
+    maps_by_month = {month: _build_url_maps(db, ctx.url_reusable_model_ids, keys, month)
+                     for month, keys in keys_by_month.items()}
     valid_model_ids = ctx.valid_model_ids
     explicit_rules = ctx.explicit_rules
     if commit:
@@ -994,6 +1001,7 @@ def run_match(db: Session, clean_job_id: int, progress_cb=None, commit: bool = T
         url_brand_hint: str | None = None
         if url_info:
             platform, item_id = url_info
+            url_map, url_brand_map = maps_by_month.get(row.month, ({}, {}))
             url_model_id = url_map.get((platform, item_id))
             if url_model_id:
                 results.append(MatchResult(
@@ -1350,7 +1358,7 @@ def run_match_for_result(
         job_category_code = clean_job.category_code or clean_job.dispatch_category_code
 
     url_info = extract_item_id(raw.item_url) if raw.item_url else None
-    ctx = _load_match_context(db, job_category_code, [url_info] if url_info else ())
+    ctx = _load_match_context(db, job_category_code, [url_info] if url_info else (), raw.month)
 
     item_upper = _norm(raw.item_name)
 

@@ -4,6 +4,7 @@ import {
   Card, Table, Button, Input, Select, Space, Typography,
   Modal, Form, InputNumber, message, Popconfirm, Tag, Alert, Checkbox, DatePicker,
 } from 'antd'
+import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import { PlusOutlined, UploadOutlined, EditOutlined, DeleteOutlined, DownloadOutlined } from '@ant-design/icons'
 import { useRequest } from 'ahooks'
@@ -51,6 +52,7 @@ type UrlMapping = {
   data_year: number | null
   data_month: number | null
   is_enabled: boolean
+  enablement_auto: boolean
   operator: string | null
   updated_at: string | null
 }
@@ -92,9 +94,10 @@ export default function UrlMappingsPage() {
   const [modalSeries, setModalSeries] = useState<string | undefined>()
   const [editModelOption, setEditModelOption] = useState<ModelOption | null>(null)
 
+  const [processingMonth, setProcessingMonth] = useState(() => dayjs().startOf('month'))
   const [filterMonths, setFilterMonths] = useState<[Dayjs, Dayjs] | null>(null)
   const [filterEnabled, setFilterEnabled] = useState<boolean | undefined>()
-  const [statusUpdating, setStatusUpdating] = useState<boolean | null>(null)
+  const [statusUpdating, setStatusUpdating] = useState<boolean | 'auto' | null>(null)
 
   const [bulkOpen, setBulkOpen] = useState(false)
   const [bulkCount, setBulkCount] = useState<number | null>(null)
@@ -104,10 +107,11 @@ export default function UrlMappingsPage() {
   const bulkCountSeqRef = useRef(0)
   const mappingFilters = useMemo(() => categoryCode ? buildUrlMappingFilters({
     category_code: categoryCode, platform, brand, keyword,
+    processing_month: Number(processingMonth.format('YYYYMM')),
     start_month: filterMonths ? Number(filterMonths[0].format('YYYYMM')) : undefined,
     end_month: filterMonths ? Number(filterMonths[1].format('YYYYMM')) : undefined,
     enabled: filterEnabled,
-  }) : null, [categoryCode, platform, brand, keyword, filterMonths, filterEnabled])
+  }) : null, [categoryCode, platform, brand, keyword, processingMonth, filterMonths, filterEnabled])
   const filterKey = JSON.stringify(mappingFilters)
   const [selectionState, setSelectionState] = useState<{ scope: string; selection: UrlMappingSelection }>({
     scope: filterKey, selection: { all: true, ids: [] },
@@ -245,13 +249,13 @@ export default function UrlMappingsPage() {
     refresh()
   }
 
-  const handleBulkStatus = async (enabled: boolean) => {
+  const handleBulkStatus = async (enabled: boolean | null) => {
     if (!mappingFilters || !selectedCount || loading || statusUpdating != null) return
     const scope = buildUrlMappingDeleteScope(mappingFilters, selection)
-    setStatusUpdating(enabled)
+    setStatusUpdating(enabled == null ? 'auto' : enabled)
     try {
       const res = await bulkSetUrlMappingsEnabled(scope, enabled)
-      message.success(`已${enabled ? '启用' : '禁用'} ${res.data.updated} 条映射（所选共 ${res.data.matched} 条）`)
+      message.success(`已${enabled == null ? '恢复自动' : enabled ? '启用' : '禁用'} ${res.data.updated} 条映射（所选共 ${res.data.matched} 条）`)
       updateSelection({ all: false, ids: [] })
       setPage(1)
       refresh()
@@ -360,7 +364,7 @@ export default function UrlMappingsPage() {
   const columns = [
     {
       title: '状态', dataIndex: 'is_enabled', width: 90,
-      render: (enabled: boolean) => <Tag color={enabled ? 'green' : 'default'}>{enabled ? '已启用' : '已禁用'}</Tag>,
+      render: (enabled: boolean, record: UrlMapping) => <Space direction="vertical" size={0}><Tag color={enabled ? 'green' : 'default'}>{enabled ? '已启用' : '已禁用'}</Tag><Text type="secondary">{record.enablement_auto ? '自动' : '人工'}</Text></Space>,
     },
     {
       title: '确认月份', width: 110,
@@ -444,6 +448,9 @@ export default function UrlMappingsPage() {
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card>
         <Space wrap>
+          <Text>处理月份</Text>
+          <DatePicker picker="month" allowClear={false} value={processingMonth}
+            aria-label="处理月份" onChange={value => { if (value) { setProcessingMonth(value); setPage(1) } }} />
           <DatePicker.RangePicker
             picker="month"
             placeholder={['确认开始月份', '确认结束月份']}
@@ -503,6 +510,8 @@ export default function UrlMappingsPage() {
             loading={statusUpdating === false}
             onClick={() => handleBulkStatus(false)}
           >禁用已选记录</Button>
+          <Button disabled={!categoryCode || loading || selectedCount <= 0 || statusUpdating != null}
+            loading={statusUpdating === 'auto'} onClick={() => handleBulkStatus(null)}>恢复自动</Button>
           <Button
             danger
             icon={<DeleteOutlined />}
@@ -519,8 +528,8 @@ export default function UrlMappingsPage() {
         <Alert
           type="info"
           showIcon
-          message="各品类可自行选择使用近 1 个月或近 3 个月等月份的链接"
-          description="首次设置可先禁用品类全部链接，再按确认月份筛选并启用所需范围。操作覆盖跨页勾选记录；启用不会自动禁用其他月份。清洗只使用已启用的映射，已有结果和历史库规则保持原样。未标注月份的旧链接可编辑补充月份。"
+          message="默认使用处理月份的上一个月链接，可人工调整"
+          description={`处理 ${processingMonth.format('YYYY-MM')} 数据时，自动启用确认月份为 ${processingMonth.subtract(1, 'month').format('YYYY-MM')} 的链接。清洗按每条数据的实际月份自动计算；此处处理月份仅用于查看和筛选状态。人工启用或禁用持续优先，选择记录后点击「恢复自动」可重新按月份滚动。未标注月份的链接默认不启用，可补齐月份或人工启用。操作覆盖跨页勾选记录；已有结果、历史库及其他匹配规则保持原样。`}
           style={{ marginBottom: 16 }}
         />
         {!categoryCode ? (

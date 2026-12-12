@@ -1,0 +1,49 @@
+"""Real app on disposable SQLite DBs and file directories; no production writes."""
+import os, sys, json, tempfile
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[2]
+OUT=Path(os.environ.get('QA_OUTPUT_DIR',str(ROOT/'outputs/mapping-previous-month-20261213')));OUT.mkdir(parents=True,exist_ok=True)
+RUNTIME=Path(tempfile.mkdtemp(prefix='luotu-mapping-month-qa-'))
+os.environ.update(DATABASE_URL=f'sqlite:///{RUNTIME}/main.db',ANALYTICS_DATABASE_URL=f'sqlite:///{RUNTIME}/analytics.db',UPLOAD_DIR=str(RUNTIME/'uploads'),EXPORT_DIR=str(RUNTIME/'exports'),CLEAN_BACKGROUND_ENABLED='false',TRANSLATION_ENABLED='false',LLM_ENABLED='false',SECRET_KEY='local-disposable-mapping-audit')
+sys.path.insert(0,str(ROOT/'backend'))
+from app.core import security
+from passlib.context import CryptContext
+security.pwd_context=CryptContext(schemes=['pbkdf2_sha256'])
+from app.api import stats_api
+stats_api.start_progress_background_refresher=lambda:None
+from app.main import app
+from app.models.database import Base,engine,SessionLocal
+from app.models.analytics_db import AnalyticsBase,analytics_engine
+from app.models.schemas import *
+from app.services.matcher import run_match
+from fastapi.responses import FileResponse
+Base.metadata.create_all(engine);AnalyticsBase.metadata.create_all(analytics_engine)
+with engine.connect() as conn:conn.exec_driver_sql('PRAGMA journal_mode=WAL')
+with SessionLocal() as db:
+    for name,admin,permissions,categories in [('audit_admin',1,[],[]),('audit_operator',0,['processing_workbench','data_management'],['headphone']),('audit_workbench_only',0,['processing_workbench'],['headphone']),('audit_denied',0,['data_management'],['headphone'])]:
+        db.add(User(username=name,name=name,hashed_password=security.hash_password('LocalAudit123!'),is_admin=admin,is_active=1,permissions=permissions,category_permissions=categories))
+    db.add_all([Category(code='headphone',name='耳机'),Category(code='camera',name='监控摄像头'),Country(code='CN',name_cn='中国',currency_code='CNY',is_active=1)])
+    model=ModelRecord(category_code='headphone',brand_code='AUDIT',brand_name='验收品牌',model_code='AUDIT-X9000',model_name='验收型号',status='active');db.add(model);db.flush()
+    for item,y,m in [('11001',2026,9),('11002',2026,10),('11003',2026,11),('11004',2026,12),('11005',None,None)]:
+        db.add(ItemUrlMapping(platform='jd',item_id=item,item_url=f'https://item.jd.com/{item}.html',model_id=model.id,brand_code='AUDIT',category_code='headphone',data_year=y,data_month=m))
+    for i in range(24):db.add(ItemUrlMapping(platform='jd',item_id=str(12000+i),model_id=model.id,brand_code='AUDIT',category_code='headphone',data_year=2026,data_month=10))
+    db.add(ItemUrlMapping(platform='jd',item_id='foreign',brand_code='FOREIGN',category_code='camera',data_year=2026,data_month=10))
+    jobs={}
+    for name,months in [('november',[202611]),('december',[202612]),('mixed',[202611,202612]),('weekly',[202611])]:
+        file=UploadFileRecord(filename=f'{name}.xlsx',platform='jd',row_count=len(months),status='done');db.add(file);db.flush()
+        job=CleanJobRecord(file_ids=[file.id],category_code='headphone',dispatch_category_code='headphone',platform='jd',status='failed',row_in=len(months),row_out=len(months),source_scope={'months':months});db.add(job);db.flush();jobs[name]=job.id
+        for month in months:
+            raw=RawDataRecord(file_id=file.id,platform='jd',country_code='CN',item_id=f'raw-{name}-{month}',item_url='https://item.jd.com/11002.html',item_name=f'无可识别标题 {name} {month}',brand_raw='unknown',month=month,week_of_month=2 if name=='weekly' else 0,price=100,sales_qty=1,sales_amount=100)
+            db.add(raw);db.flush();db.add(CleanedDataRecord(raw_data_id=raw.id,clean_job_id=job.id,platform='jd',item_id=raw.item_id,item_url=raw.item_url,item_name=raw.item_name,brand_raw=raw.brand_raw,month=month,week_of_month=raw.week_of_month,price=100,sales_qty=1,sales_amount=100))
+        db.flush()
+    db.commit()
+    for job in jobs.values():run_match(db,job)
+DIST=Path(os.environ.get('QA_DIST',str(OUT/'dist')))
+@app.middleware('http')
+async def ui(request,call_next):
+    if request.url.path.startswith('/api/') or request.url.path=='/health':return await call_next(request)
+    file=(DIST/request.url.path.lstrip('/')).resolve()
+    return FileResponse(file if file.is_relative_to(DIST.resolve()) and file.is_file() else DIST/'index.html')
+(OUT/'environment.json').write_text(json.dumps({'url':'http://127.0.0.1:8119','runtime':str(RUNTIME),'jobs':jobs,'differences':['独立SQLite主库及分析库，非MySQL','测试账号PBKDF2','关闭LLM、翻译、统计预热及后台清洗worker；真实后台匹配线程保持启用']},ensure_ascii=False,indent=2))
+import uvicorn
+uvicorn.run(app,host='127.0.0.1',port=8119)

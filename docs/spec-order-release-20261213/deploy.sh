@@ -63,7 +63,7 @@ PY
 python3 - "$release/config-before.json" <<'PY'
 import subprocess,json,hashlib,sys
 c=json.loads(subprocess.check_output(['docker','inspect','ltdata-backend-1']))[0]
-r={'env_hash':hashlib.sha256(json.dumps(sorted(c['Config']['Env'])).encode()).hexdigest(),'mounts':c['Mounts'],'cmd':c['Config']['Cmd'],'entrypoint':c['Config']['Entrypoint']}
+r={'env_hash':hashlib.sha256(json.dumps(sorted(c['Config']['Env'])).encode()).hexdigest(),'mounts':sorted(c['Mounts'],key=lambda m:m['Destination']),'cmd':c['Config']['Cmd'],'entrypoint':c['Config']['Entrypoint']}
 json.dump(r,open(sys.argv[1],'w'))
 PY
 switched=0
@@ -98,7 +98,7 @@ python3 - "$release" <<'PY'
 import subprocess,json,hashlib,sys
 from pathlib import Path
 p=Path(sys.argv[1]);a=json.loads((p/'config-before.json').read_text());c=json.loads(subprocess.check_output(['docker','inspect','ltdata-backend-1']))[0]
-b={'env_hash':hashlib.sha256(json.dumps(sorted(c['Config']['Env'])).encode()).hexdigest(),'mounts':c['Mounts'],'cmd':c['Config']['Cmd'],'entrypoint':c['Config']['Entrypoint']}
+b={'env_hash':hashlib.sha256(json.dumps(sorted(c['Config']['Env'])).encode()).hexdigest(),'mounts':sorted(c['Mounts'],key=lambda m:m['Destination']),'cmd':c['Config']['Cmd'],'entrypoint':c['Config']['Entrypoint']}
 assert a==b, 'Backend configuration changed'
 state=json.loads((p/'data-after-switch.json').read_text());before=json.loads((p/'data-before-switch.json').read_text())
 assert state['runtime_hashes']==json.loads((p/'runtime-candidate-manifest.json').read_text())

@@ -335,6 +335,12 @@ export default function MatchPage() {
   const [reviewDetailLoading, setReviewDetailLoading] = useState(false)
   const [savingCustomField, setSavingCustomField] = useState<string | null>(null)
   const [reviewReason, setReviewReason] = useState('')
+  const [disputeTarget, setDisputeTarget] = useState<{ id: number; jobId: number; title: string } | null>(null)
+  const [disputeReason, setDisputeReason] = useState('')
+  const [disputeSaving, setDisputeSaving] = useState(false)
+  const [disputeError, setDisputeError] = useState('')
+  const disputeSavingRef = useRef(false)
+  useEffect(() => { setDisputeTarget(null) }, [selectedJobId])
   const [interventionModalOpen, setInterventionModalOpen] = useState(false)
   const [rerunningRules, setRerunningRules] = useState(false)
   const { data: jobsData, refresh: refreshJobs, refreshAsync: refreshJobsAsync } = useRequest(() => listCleanJobs().then(r => r.data))
@@ -1563,6 +1569,35 @@ export default function MatchPage() {
     }
   }
 
+  const handleDispute = async () => {
+    if (!disputeTarget || disputeSavingRef.current) return
+    const reason = disputeReason.trim()
+    if (!reason || reason.length > 500) {
+      setDisputeError('请填写1—500字的争议原因')
+      return
+    }
+    const target = disputeTarget
+    if (target.jobId !== selectedJobId) return
+    disputeSavingRef.current = true
+    setDisputeSaving(true)
+    setDisputeError('')
+    try {
+      await confirmMatch(target.id, { disputed: true, reason })
+      if (transferNoticeJobRef.current !== target.jobId) return
+      setDisputeTarget(null)
+      message.success('已移入争议复核，保留已保存的型号')
+      refreshReviewWorkbench(target.id)
+      refreshJobs()
+    } catch (err: any) {
+      if (transferNoticeJobRef.current === target.jobId) {
+        setDisputeError(err?.response?.data?.detail || '暂存争议失败，请重试')
+      }
+    } finally {
+      disputeSavingRef.current = false
+      setDisputeSaving(false)
+    }
+  }
+
   const handleExclude = async (matchId: number) => {
     const reason = reviewReason.trim()
     setConfirmingIds(prev => new Set(prev).add(matchId))
@@ -1600,20 +1635,24 @@ export default function MatchPage() {
   }
 
   const handleSelectCandidate = async (matchId: number, modelId: number) => {
+    setConfirmingIds(prev => new Set(prev).add(matchId))
     try {
       const result = await confirmMatch(matchId, { model_id: modelId })
       message.success(modelSelectionFeedback(result.data.match_status))
       await refreshReviewWorkbench(matchId)
     } catch { /* API interceptor */ }
+    finally { setConfirmingIds(prev => { const next = new Set(prev); next.delete(matchId); return next }) }
   }
 
   const handleSelectOtherModel = async (matchId: number, modelId: number) => {
     setSelectedModels(prev => ({ ...prev, [matchId]: modelId }))
+    setConfirmingIds(prev => new Set(prev).add(matchId))
     try {
       const result = await confirmMatch(matchId, { model_id: modelId })
       message.success(modelSelectionFeedback(result.data.match_status))
       await refreshReviewWorkbench(matchId)
     } catch { /* API interceptor */ }
+    finally { setConfirmingIds(prev => { const next = new Set(prev); next.delete(matchId); return next }) }
   }
 
   const handleRecoverFilteredItem = async (item: FilteredItemOut) => {
@@ -1803,6 +1842,37 @@ export default function MatchPage() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Modal
+        open={!!disputeTarget}
+        title="暂存争议"
+        okText="移入争议复核"
+        cancelText="取消"
+        confirmLoading={disputeSaving}
+        okButtonProps={{ disabled: !disputeReason.trim() }}
+        cancelButtonProps={{ disabled: disputeSaving }}
+        closable={!disputeSaving}
+        maskClosable={false}
+        keyboard={!disputeSaving}
+        onOk={handleDispute}
+        onCancel={() => { if (!disputeSavingRef.current) setDisputeTarget(null) }}
+      >
+        <Typography.Paragraph>{disputeTarget?.title}</Typography.Paragraph>
+        <Typography.Paragraph type="secondary">
+          保留已保存的型号和属性，移入本任务的「争议复核」。争议记录不发布到分析库；本次暂存不新增或修改 URL 映射，先前确认产生的映射仍保留。已发布任务需重新发布以同步结果。
+        </Typography.Paragraph>
+        <label htmlFor="dispute-reason">争议原因（必填）</label>
+        <Input.TextArea
+          id="dispute-reason"
+          value={disputeReason}
+          onChange={event => { setDisputeReason(event.target.value); setDisputeError('') }}
+          placeholder="例如：已补型号，但标题与图片配置不一致，需进一步核实"
+          maxLength={500}
+          showCount
+          rows={4}
+          disabled={disputeSaving}
+        />
+        {disputeError && <Alert style={{ marginTop: 24 }} type="error" showIcon message={disputeError} />}
+      </Modal>
       <Modal
         open={transferNoticeVisible}
         title={transferNoticeCount > 1
@@ -2557,6 +2627,17 @@ export default function MatchPage() {
                         <Tag color="default">已忽略（本次任务不处理）</Tag>
                       ) : (
                         <>
+                          {!['disputed', 'excluded'].includes(reviewDetail.match_status) && (
+                            <Button
+                              size="small"
+                              disabled={reviewDetailLoading || confirmingIds.has(reviewDetail.id)}
+                              onClick={() => {
+                                setDisputeTarget({ id: reviewDetail.id, jobId: reviewDetail.clean_job_id, title: reviewDetail.item_name || '当前商品' })
+                                setDisputeReason('')
+                                setDisputeError('')
+                              }}
+                            >暂存争议</Button>
+                          )}
                           <Button
                             size="small"
                             danger
@@ -2667,6 +2748,8 @@ export default function MatchPage() {
                   <Empty description="请选择左侧复核商品" />
                 ) : (
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                    {reviewDetail.match_status === 'disputed' && <Alert type="warning" showIcon message="争议原因"
+                      description={<><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{reviewDetail.dispute_reason || reviewDetail.review_note || '历史记录未填写原因'}</div><div>核实后可选用正确型号继续处理，或排除、忽略；误操作可撤销。</div></>} />}
                     {reviewDetail.matched_by === 'llm' && reviewDetail.review_note && <Alert
                       type="info" showIcon message="模型确认依据" description={reviewDetail.review_note} />}
                     {isModelReviewCategory(reviewDetail.category_code) && <Alert showIcon type={reviewDetail.attributes_complete === false ? 'warning' : 'info'}
@@ -2712,6 +2795,7 @@ export default function MatchPage() {
                           <Select
                             showSearch
                             placeholder="搜索/选择其他型号确认"
+                            disabled={confirmingIds.has(reviewDetail.id)}
                             style={{ minWidth: 220, maxWidth: '100%' }}
                             popupMatchSelectWidth={560}
                             dropdownStyle={{ maxWidth: 'calc(100vw - 32px)' }}

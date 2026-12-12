@@ -1,0 +1,7 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path')
+const content=JSON.parse(fs.readFileSync(path.join(__dirname,'content.json'),'utf8'))
+const block=content.sections.flatMap(s=>s.blocks).find(b=>b.title==='补完型号仍不确定：暂存争议')
+assert(block)
+for(const text of ['1—500字','保留已保存的型号和属性','取消弹窗不改变数据','处理目录及任务品类权限','机型待核对','重新发布','先前确认产生的映射不会自动回滚'])assert(block.text.includes(text),text)
+assert(fs.readFileSync(path.resolve(__dirname,'../../../../docs/使用手册.md'),'utf8').includes(block.text))
+console.log('Dispute manual entry, flow, permissions and generated source consistency passed')

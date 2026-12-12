@@ -1299,11 +1299,18 @@ def confirm_match(
     payload: { "model_id": 123 }  → 指定型号，status=confirmed
     payload: { "excluded": true } → 标记排除，status=excluded
     payload: { "ignored": true } → 仅忽略本任务，status=ignored；不会写入排除沉淀库
+    payload: { "disputed": true, "reason": "..." } → 暂存争议，保留型号和属性
     """
     mr = _get_visible_match_result_or_404(db, current_user, match_id)
     raw = db.query(RawDataRecord).filter(RawDataRecord.id == mr.raw_data_id).first()
     category_code = _clean_job_category_code(db, mr.clean_job_id)
 
+    if payload.get("disputed"):
+        dispute_reason = payload.get("reason")
+        if not isinstance(dispute_reason, str) or not dispute_reason.strip():
+            raise HTTPException(status_code=400, detail="暂存争议需填写原因")
+        if len(dispute_reason.strip()) > 500:
+            raise HTTPException(status_code=400, detail="争议原因不能超过500字")
     reason = (payload.get("reason") or "").strip() or None
 
     if payload.get("ignored"):

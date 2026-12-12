@@ -31,3 +31,5 @@
 [16组结果](../outputs/amazon-fourth-row-release-20261213/isolated-release/browser-results.json) · [运行日志](../outputs/amazon-fourth-row-release-20261213/browser-release.log) · [SQL与下载](../outputs/amazon-fourth-row-release-20261213/isolated-release/data-evidence.json) · [轨迹](../outputs/amazon-fourth-row-release-20261213/isolated-release/trace.zip)。
 
 未覆盖正式商品写入、生产MySQL并发/压力以及后续人工复核→发布→分析统计全链路页面；自动化既有失败如上，不将专项或页面验收通过表述为全量全绿。部署使用全局锁串行，发布前再次核对最新正式Git、API/前端/worker镜像和所有运行模块，避免覆盖同期发布。
+
+首次镜像构建在正式切换前被产物核对拦截：继承正式前端镜像后COPY新文件会保留旧哈希资源，完整文件清单不一致。已修正为先清空镜像内静态目录再复制已验收产物；业务代码、前端源码/产物和测试断言未变，正式API/前端仍为此前镜像，未执行迁移或回退。保留首次deploy.log，后续镜像必须逐项匹配后才切换。

@@ -2679,7 +2679,7 @@ export default function MatchPage() {
                             value={selectedModels[reviewDetail.id]}
                             onChange={v => {
                               if (v) {
-                                setSelectedModels(prev => ({ ...prev, [reviewDetail.id]: v }))
+                                void handleSelectOtherModel(reviewDetail.id, v)
                               } else {
                                 setSelectedModels(prev => {
                                   const next = { ...prev }
@@ -2689,9 +2689,6 @@ export default function MatchPage() {
                               }
                             }}
                           />
-                          {selectedModels[reviewDetail.id] && <Button type="primary" size="small" onClick={() => void handleSelectOtherModel(reviewDetail.id, selectedModels[reviewDetail.id])}>
-                            {modelOptions.find(model => model.id === selectedModels[reviewDetail.id])?.attributes_complete === false ? '保存型号，稍后补属性' : '确认完成'}
-                          </Button>}
                           <Button size="small" icon={<PlusOutlined />} onClick={() => { setCreateModelContext('review'); setCreateModelOpen(true) }}>
                             新建型号
                           </Button>

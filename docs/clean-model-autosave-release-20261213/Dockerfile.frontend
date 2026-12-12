@@ -1,0 +1,3 @@
+FROM ltdata-frontend:before-clean-model-autosave-20261213
+RUN rm -rf /usr/share/nginx/html/*
+COPY dist/ /usr/share/nginx/html/

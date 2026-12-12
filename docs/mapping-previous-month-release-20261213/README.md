@@ -15,3 +15,4 @@ API与worker分别继承其正式运行镜像，仅覆盖本次策略相关模�
 首次独立MySQL在正式迁移前发现编码init_command参数被Alembic ConfigParser当作插值，正式服务未变。迁移运行器以PercentSafeConfig正确转义百分号，新增普通及含百分号/＠密码两项回归；本地完整复跑及独立MySQL通过后才切换。
 
 独立MySQL测试环境补建统计空表，真实worker脚本显式指定PYTHONPATH=/app，并在失败退出时保留worker日志；仅修复隔离验收启动环境，不改变生产业务代码。
+发布锁辅助容器也显式设置相同模块路径，且必须取得锁并核对就绪随机标识后才停止服务。

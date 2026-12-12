@@ -1,4 +1,4 @@
-FROM sha256:059a7d6fb4a6c9cd62d282bdeb787e3a9b851c8cdec6eee5b50b417e570c7bcd
+FROM ltdata-backend:exchange-base-p88-20261213
 COPY backend/app/api/clean.py /app/app/api/clean.py
 COPY backend/app/api/countries_api.py /app/app/api/countries_api.py
 COPY backend/app/api/match_api.py /app/app/api/match_api.py

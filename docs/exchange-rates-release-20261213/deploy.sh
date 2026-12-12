@@ -32,6 +32,8 @@ PY
 docker tag "$old_api" ltdata-backend:before-exchange-rates-20261213
 docker tag "$old_web" ltdata-frontend:before-exchange-rates-20261213
 docker inspect ltdata-clean-worker-1 --format '{{.Id}} {{.Image}}' > "$release/worker-before.txt"
+python3 docs/exchange-rates-release-20261213/flatten-base.py "$old_api" ltdata-backend:exchange-base-p88-20261213 "$release/runtime-baseline-manifest.json" > "$release/flatten-base.json"
+cat "$release/flatten-base.json"
 docker build -f "$PWD/docs/exchange-rates-release-20261213/Dockerfile.backend" -t "ltdata-backend:exchange-rates-$short" "$release/backend-build"
 mkdir -p "$release/frontend-build"
 tar -xzf "$release/frontend-dist.tar.gz" -C "$release/frontend-build"

@@ -424,11 +424,17 @@ export default function MatchPage() {
     sales_max: salesMax ?? undefined,
     top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : undefined,
   }
-  const { data: viewSummary, refresh: refreshViewSummary } = useRequest(
-    () => getMatchSummary(selectedJobId!, summaryFilterParams).then(r => r.data),
-    { ready: selectedJobId != null && hasSummaryFilter, refreshDeps: [selectedJobId, JSON.stringify(summaryFilterParams), hasSummaryFilter] }
+  const summaryScope = JSON.stringify([selectedJobId, summaryFilterParams])
+  const { data: viewSummary } = useRequest(
+    () => getMatchSummary(selectedJobId!, summaryFilterParams).then(r => ({ scope: summaryScope, summary: r.data })),
+    {
+      ready: selectedJobId != null && summary != null && hasSummaryFilter,
+      // 所有处理入口都会更新任务统计；同一入口同时使筛选统计失效，避免遗漏单条、批量或型号操作。
+      refreshDeps: [summary, summaryScope, hasSummaryFilter],
+    }
   )
-  const summaryView = hasSummaryFilter ? (viewSummary ?? summary) : summary
+  // useRequest 刷新时保留旧 data；任务/条件变化时不能展示另一范围的统计。
+  const summaryView = hasSummaryFilter ? (viewSummary?.scope === summaryScope ? viewSummary.summary : null) : summary
   const [modelOptions, setModelOptions] = useState<ModelOption[]>([])
   const [modelSearchLoading, setModelSearchLoading] = useState(false)
   const modelSearchSeqRef = useRef(0)
@@ -1094,7 +1100,6 @@ export default function MatchPage() {
     if (transferNoticeJobRef.current !== jobId) return
     refreshJobs()
     refreshPending()
-    if (hasSummaryFilter) refreshViewSummary()
     setSelectedReviewId(null)
     setReviewDetail(null)
     setSelectedModels({})

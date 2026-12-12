@@ -1,0 +1,3 @@
+FROM ltdata-frontend:before-review-search-counts-20261213
+RUN rm -rf /usr/share/nginx/html/*
+COPY dist/ /usr/share/nginx/html/

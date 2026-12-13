@@ -40,6 +40,7 @@ import type { TransferFilters, TransferSelectOption } from './utils/transferFilt
 import { formatModelLabel } from '../../utils/modelLabel'
 import { cleanJobIdFromParam, isModelReviewCategory, modelReviewStatusFromParam, modelReviewUrl, modelSelectionFeedback, reviewTodoCount } from '../../utils/modelReview'
 import { buildModelSelectOptions, createModelOptionsLoader } from './utils/modelOptions'
+import { createRecentModelSelection } from './utils/recentModel'
 import { nextReviewPosition } from './utils/reviewPosition'
 
 const { Text } = Typography
@@ -452,7 +453,10 @@ export default function MatchPage() {
   const summaryView = hasSummaryFilter ? (viewSummary?.scope === summaryScope ? viewSummary.summary : null) : summary
   const [modelOptions, setModelOptions] = useState<ModelOption[]>([])
   const [modelSearchLoading, setModelSearchLoading] = useState(false)
+  const [modelSearchValue, setModelSearchValue] = useState('')
   const modelSearchSeqRef = useRef(0)
+  const modelSearchEditRef = useRef(0)
+  const [recentModelSelection] = useState(() => createRecentModelSelection())
   const [modelOptionsLoader] = useState(() => createModelOptionsLoader())
   const modelSelectOptions = useMemo(() => buildModelSelectOptions(modelOptions), [modelOptions])
   const [createModelOpen, setCreateModelOpen] = useState(false)
@@ -547,18 +551,30 @@ export default function MatchPage() {
   const readyCount = summaryView ? (summaryView.url_matched ?? 0) + summaryView.matched + summaryView.confirmed + (summaryView.ai_confirmed ?? 0) : 0
 
   useEffect(() => {
+    recentModelSelection.enter(`${selectedJobId ?? ''}:${selectedJob?.category_code || selectedJob?.dispatch_category_code || ''}`)
+  }, [selectedJobId, selectedJob?.category_code, selectedJob?.dispatch_category_code, recentModelSelection])
+
+  useEffect(() => {
     modelSearchSeqRef.current += 1
+    modelSearchEditRef.current += 1
+    setModelSearchValue('')
     setModelOptions([])
     setModelSearchLoading(false)
   }, [reviewDetail?.id, reviewDetail?.category_code])
 
   const handleModelSearch = async () => {
     const searchSeq = ++modelSearchSeqRef.current
+    const editRevision = ++modelSearchEditRef.current
+    setModelSearchValue('')
     setModelSearchLoading(true)
     try {
       const models = await modelOptionsLoader.load(reviewDetail?.category_code || undefined)
       if (searchSeq !== modelSearchSeqRef.current) return
-      setModelOptions(models.map(modelOptionFromModel))
+      const options = models.map(modelOptionFromModel)
+      setModelOptions(options)
+      if (editRevision === modelSearchEditRef.current) {
+        setModelSearchValue(recentModelSelection.searchValue(buildModelSelectOptions(options)))
+      }
     } catch {
       // handled by interceptor
     } finally {
@@ -622,8 +638,10 @@ export default function MatchPage() {
       okText: model.attributes_complete === false ? '保存型号，稍后补属性' : '选用并完成',
       cancelText: '仅选中',
       onOk: async () => {
+        const rememberSelection = recentModelSelection.beginSelection(model.id)
         try {
           const result = await confirmMatch(reviewDetail.id, { model_id: model.id })
+          rememberSelection()
           message.success(modelSelectionFeedback(result.data.match_status))
           refreshReviewWorkbench(reviewDetail.id)
         } catch {
@@ -1637,9 +1655,11 @@ export default function MatchPage() {
   }
 
   const handleSelectCandidate = async (matchId: number, modelId: number) => {
+    const rememberSelection = recentModelSelection.beginSelection(modelId)
     setConfirmingIds(prev => new Set(prev).add(matchId))
     try {
       const result = await confirmMatch(matchId, { model_id: modelId })
+      rememberSelection()
       message.success(modelSelectionFeedback(result.data.match_status))
       await refreshReviewWorkbench(matchId)
     } catch { /* API interceptor */ }
@@ -1647,10 +1667,12 @@ export default function MatchPage() {
   }
 
   const handleSelectOtherModel = async (matchId: number, modelId: number) => {
-    setSelectedModels(prev => ({ ...prev, [matchId]: modelId }))
+    const rememberSelection = recentModelSelection.beginSelection(modelId)
     setConfirmingIds(prev => new Set(prev).add(matchId))
+    setSelectedModels(prev => ({ ...prev, [matchId]: modelId }))
     try {
       const result = await confirmMatch(matchId, { model_id: modelId })
+      rememberSelection()
       message.success(modelSelectionFeedback(result.data.match_status))
       await refreshReviewWorkbench(matchId)
     } catch { /* API interceptor */ }
@@ -2803,8 +2825,21 @@ export default function MatchPage() {
                             listHeight={320}
                             optionRender={option => <span style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{option.label}</span>}
                             allowClear
+                            searchValue={modelSearchValue}
+                            onSearch={value => {
+                              modelSearchEditRef.current += 1
+                              setModelSearchValue(value)
+                            }}
                             filterOption={(input, option) => (option?.searchText || '').includes(input.trim().toLocaleLowerCase())}
-                            onDropdownVisibleChange={open => { if (open) void handleModelSearch() }}
+                            onDropdownVisibleChange={open => {
+                              if (open) void handleModelSearch()
+                              else {
+                                modelSearchSeqRef.current += 1
+                                modelSearchEditRef.current += 1
+                                setModelSearchValue('')
+                                setModelSearchLoading(false)
+                              }
+                            }}
                             loading={modelSearchLoading}
                             options={modelSelectOptions}
                             value={selectedModels[reviewDetail.id]}

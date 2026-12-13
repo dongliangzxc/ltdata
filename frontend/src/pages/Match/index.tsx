@@ -31,6 +31,7 @@ import AttributeInsightCard from './components/AttributeInsightCard'
 import SameTitleBatchActions from './components/SameTitleBatchActions'
 import AiConfirmAction from './components/AiConfirmAction'
 import HoverZoomImage from '../../components/HoverZoomImage'
+import FilteredText from './components/FilteredText'
 import InterventionRuleModal from './components/InterventionRuleModal'
 import CreateModelModal from '../../components/CreateModelModal'
 import ModelReviewPanel from '../ModelReview/ModelReviewPanel'
@@ -664,12 +665,13 @@ export default function MatchPage() {
       clean_job_id: selectedJobId!,
       keyword: keyword || undefined,
       search_by: searchBy === 'brand_code' ? 'item_name' : searchBy,
+      sort_by: sortBy,
       page,
       page_size: 20,
     }).then(r => r.data),
     {
       ready: selectedJobId != null,
-      refreshDeps: [selectedJobId, keyword, searchBy, page, activeTab],
+      refreshDeps: [selectedJobId, keyword, searchBy, page, activeTab, sortBy],
     }
   )
 
@@ -2212,8 +2214,8 @@ export default function MatchPage() {
                   { value: 'sales_qty_asc', label: '销量从低到高' },
                   { value: 'price_desc', label: '价格从高到低' },
                   { value: 'price_asc', label: '价格从低到高' },
-                  { value: 'updated_at_desc', label: '处理时间从近到远' },
-                  { value: 'updated_at_asc', label: '处理时间从远到近' },
+                  { value: 'updated_at_desc', label: activeTab === 'filtered' ? '过滤时间从近到远' : '处理时间从近到远' },
+                  { value: 'updated_at_asc', label: activeTab === 'filtered' ? '过滤时间从远到近' : '处理时间从远到近' },
                 ]}
               />
               <Select
@@ -2514,7 +2516,7 @@ export default function MatchPage() {
                                 {item.item_url && <Tag icon={<LinkOutlined />} color="green">有链接</Tag>}
                               </Space>
                               <Text type="secondary" style={{ fontSize: 12 }}>
-                                规则 {item.intervention_rule_name || '-'} · 关键词 {item.matched_keyword || '-'}
+                                销量 {formatNumber(item.sales_qty)}
                               </Text>
                             </Space>
                           }
@@ -2618,6 +2620,16 @@ export default function MatchPage() {
                   ? (filteredDetail ? (
                     <Space>
                       <Tag color="orange">干扰过滤</Tag>
+                      <Popconfirm
+                        key={filteredDetail.id}
+                        title="确认恢复此干扰项？"
+                        description="恢复后该商品会重新进入清洗结果，不再作为干扰项存档排除。"
+                        okText="恢复/放行"
+                        cancelText="取消"
+                        onConfirm={() => handleRecoverFilteredItem(filteredDetail)}
+                      >
+                        <Button size="small" type="primary" loading={recoveringFilteredIds.has(filteredDetail.id)}>恢复/放行</Button>
+                      </Popconfirm>
                       {filteredDetail.item_url ? <a href={filteredDetail.item_url} target="_blank" rel="noreferrer"><LinkOutlined /> 打开商品</a> : null}
                     </Space>
                   ) : null)
@@ -2719,8 +2731,8 @@ export default function MatchPage() {
                         <Descriptions.Item label="销售额">{formatCurrencyAmount(filteredDetail, 'sales_amount', displayCurrency, rateMap)}</Descriptions.Item>
                         <Descriptions.Item label="过滤时间">{filteredDetail.created_at || '-'}</Descriptions.Item>
                         <Descriptions.Item label="命中规则">{filteredDetail.intervention_rule_name || '-'}</Descriptions.Item>
-                        <Descriptions.Item label="命中关键词">{filteredDetail.matched_keyword || '-'}</Descriptions.Item>
-                        <Descriptions.Item label="过滤原因" span={2}>{filteredDetail.matched_reason || '-'}</Descriptions.Item>
+                        <Descriptions.Item label="命中关键词" span={2}><FilteredText key={`${filteredDetail.id}-keyword`} value={filteredDetail.matched_keyword} /></Descriptions.Item>
+                        <Descriptions.Item label="过滤原因" span={2}><FilteredText key={`${filteredDetail.id}-reason`} value={filteredDetail.matched_reason} /></Descriptions.Item>
                       </Descriptions>
 
                       <Alert
@@ -2729,19 +2741,7 @@ export default function MatchPage() {
                         message="恢复后会回到清洗结果中，不会自动发布；如需进入复核队列，请重新匹配或重新处理当前任务。"
                       />
 
-                      <Space wrap>
-                        <Popconfirm
-                          title="确认恢复此干扰项？"
-                          description="恢复后该商品会重新进入清洗结果，不再作为干扰项存档排除。"
-                          onConfirm={() => handleRecoverFilteredItem(filteredDetail)}
-                        >
-                          <Button
-                            type="primary"
-                            loading={recoveringFilteredIds.has(filteredDetail.id)}
-                          >恢复/放行</Button>
-                        </Popconfirm>
-                        {filteredDetail.item_url ? <Button onClick={() => window.open(filteredDetail.item_url!, '_blank')}>打开商品链接</Button> : null}
-                      </Space>
+
                     </Space>
                   )
                 ) : !reviewDetail ? (

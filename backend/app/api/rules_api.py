@@ -846,6 +846,7 @@ def list_filtered_items(
     clean_job_id: Optional[int] = Query(None),
     keyword: Optional[str] = Query(None),
     search_by: str = Query("item_name"),
+    sort_by: str = Query("default"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -868,7 +869,21 @@ def list_filtered_items(
         q = q.filter(condition)
 
     total = q.count()
-    rows = q.order_by(FilteredItem.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    # Sort the entire search result before paging; preserve legacy default order.
+    # Archive time is the filtering time, not a match-processing timestamp.
+    sort_columns = {
+        "item_name": RawDataRecord.item_name,
+        "sales_qty": RawDataRecord.sales_qty,
+        "price": RawDataRecord.price,
+        "updated_at": FilteredItem.created_at,
+    }
+    field, _, direction = sort_by.rpartition("_")
+    column = sort_columns.get(field)
+    ordering = [FilteredItem.id.desc()]
+    if column is not None and direction in {"asc", "desc"}:
+        value_order = column.asc() if direction == "asc" else column.desc()
+        ordering = [column.is_(None).asc(), value_order, FilteredItem.id.desc()]
+    rows = q.order_by(*ordering).offset((page - 1) * page_size).limit(page_size).all()
     rates = build_rate_map(db)
 
     items = [

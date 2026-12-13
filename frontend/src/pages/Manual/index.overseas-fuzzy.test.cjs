@@ -1,0 +1,12 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+;(async () => {
+  const content = JSON.parse(fs.readFileSync(path.join(__dirname, 'content.json'), 'utf8'))
+  const { searchSections, renderManualMarkdown } = await import(pathToFileURL(path.join(__dirname, 'manualTools.mjs')))
+  const text = JSON.stringify(searchSections(content.sections, '模糊匹配'))
+  for (const term of ['价格', '销售额', '销额', '前后缀', '商品价格 ₫', 'USD实际价格', '批量应用模板', '需手动', '纯数字', '不进行汇率换算', '补充数据']) assert(text.includes(term), term)
+  assert.equal(renderManualMarkdown(content), fs.readFileSync(path.resolve(__dirname, '../../../../docs/使用手册.md'), 'utf8'))
+  console.log('海外模糊匹配手册搜索、规则及下载源同步通过')
+})().catch(error => { console.error(error); process.exitCode = 1 })

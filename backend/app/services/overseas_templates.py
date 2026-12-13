@@ -1,5 +1,4 @@
 """Overseas sales header rules; currency labels never convert data values."""
-import re
 from collections import Counter
 
 MAPPINGS = {
@@ -17,11 +16,16 @@ MAPPINGS = {
 
 
 def header_key(column: str) -> str:
-    """Ignore a trailing currency unit, only on known monetary headers."""
+    """Match overseas monetary keywords regardless of prefix or currency unit.
+
+    Sales amount takes priority if a header also mentions price. Other fields
+    retain exact matching; cell values and stored templates are never changed.
+    """
     name = column.strip()
-    match = re.fullmatch(r"(.+?)\s*[（(]\s*([^()（）]+?)\s*[）)]", name)
-    if match and match[1].strip() in {"价格", "月销售额", "实际价格", "Listing月销额"}:
-        return match[1].strip()
+    if "销售额" in name or "销额" in name:
+        return "销售额"
+    if "价格" in name:
+        return "价格"
     return name
 
 

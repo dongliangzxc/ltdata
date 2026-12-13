@@ -1171,12 +1171,13 @@ def _int_scope_list(values) -> list[int]:
 
 def _resolve_supplement_mapping(db: Session, columns: list, template_id: int | None) -> tuple[dict, list]:
     from app.api.upload import REQUIRED_FIELDS, _find_best_template
+    from app.services.overseas_templates import adapt_mapping
 
     if template_id:
         template = db.query(ColumnTemplate).filter(ColumnTemplate.id == template_id).first()
         if not template:
             raise HTTPException(status_code=404, detail="列映射模板不存在")
-        return dict(template.mapping or {}), list(template.ignore_columns or [])
+        return adapt_mapping(columns, dict(template.mapping or {}), template.platform), list(template.ignore_columns or [])
 
     standard_fields = set(REQUIRED_FIELDS) | {
         "brand_raw", "brand", "shop_name", "item_url", "ref_price", "item_image", "week",
@@ -1188,7 +1189,7 @@ def _resolve_supplement_mapping(db: Session, columns: list, template_id: int | N
 
     best_template, score = _find_best_template(columns, db)
     if best_template and score >= 60:
-        return dict(best_template.mapping or {}), list(best_template.ignore_columns or [])
+        return adapt_mapping(columns, dict(best_template.mapping or {}), best_template.platform), list(best_template.ignore_columns or [])
 
     return {column: column for column in columns if column in standard_fields}, []
 

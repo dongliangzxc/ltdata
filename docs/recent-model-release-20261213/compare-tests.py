@@ -17,7 +17,9 @@ def read(paths):
   elif c.find('skipped') is not None:counts['skipped_including_xfail']+=1
   else:counts['passed_including_xpass']+=1
  return counts,issues
-a,ai=read([prior/'candidate-full.xml',prior/'feature-tests.xml']);b,bi=read([out/'candidate-full.xml'])
+baseline_paths=[prior/'candidate-full.xml']
+if (prior/'feature-tests.xml').exists():baseline_paths.append(prior/'feature-tests.xml')
+a,ai=read(baseline_paths);b,bi=read([out/'candidate-full.xml'])
 result={'baseline':a,'candidate':b,'introduced':sorted(bi.keys()-ai.keys()),'baseline_only':sorted(ai.keys()-bi.keys()),'changed_reasons':{name:{'baseline':ai[name],'candidate':bi[name]} for name in ai.keys()&bi.keys() if ai[name]!=bi[name]},'candidate_issues':bi,'baseline_issues':ai}
 (out/'test-comparison.json').write_text(json.dumps(result,ensure_ascii=False,indent=2));print({k:v for k,v in result.items() if not k.endswith('_issues')})
 assert a['cases']==b['cases'] and not result['introduced'] and not result['changed_reasons'] and not result['baseline_only']

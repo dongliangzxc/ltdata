@@ -2,8 +2,9 @@ export function templateMapping(columns: string[], mapping: Record<string, strin
   if (!['amazon', 'shopee'].includes(platform ?? '')) return mapping
   const key = (column: string) => {
     const name = column.trim()
-    const match = name.match(/^(.+?)\s*[（(]\s*([^()（）]+?)\s*[）)]$/)
-    return match && ['价格', '月销售额', '实际价格', 'Listing月销额'].includes(match[1].trim()) ? match[1].trim() : name
+    if (name.includes('销售额') || name.includes('销额')) return '销售额'
+    if (name.includes('价格')) return '价格'
+    return name
   }
   const counts = new Map<string, number>()
   const templateCounts = new Map<string, number>()

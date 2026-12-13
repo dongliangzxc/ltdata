@@ -1,6 +1,6 @@
 # 连续补同品牌同型号发布（2026-12-13）
 
-用户在获知开发验收及自动化未全通过后明确要求“上线吧”。从正式e2476ec建立独立工作树，只发布当前任务内成功型号记忆、搜索框回填及对应手册/测试。保留现网多条件检索、即时保存、连续位置、争议、干扰项UI、国家/汇率、规格与分发功能。发布不改变后端、worker、数据库或权限。
+用户在获知开发验收及自动化未全通过后明确要求“上线吧”。从正式e2476ec建立独立工作树，合并保留准备期间新上线的c1d35f3，只发布当前任务内成功型号记忆、搜索框回填及对应手册/测试。保留现网多条件检索、即时保存、连续位置、争议、干扰项UI、国家/汇率、规格与分发功能。发布不改变后端、worker、数据库或权限。
 
 依赖、正常/异常/边界/权限/状态/数据一致性/存量兼容及异步用例见[完整用例](../recent-model-acceptance-20261212/用例与影响范围.md)。自动化执行实际页面处理函数；17组隔离Playwright执行真实接口，独立SQLite主库/分析库与临时账号/目录，核对57条记录及URL映射、共享规格和未操作数据。SQLite、PBKDF2测试哈希、关闭后台/LLM/翻译/统计预热的差异如实保存。
 
@@ -11,7 +11,7 @@
 ```sh
 QA_RELEASE_DIR="$OUT" python3 docs/recent-model-release-20261213/frontend-tests.py
 backend/.venv/bin/python docs/recent-model-release-20261213/run-tests.py backend "$OUT/candidate-full.xml"
-python3 docs/recent-model-release-20261213/compare-tests.py "$OUT" /Users/linli04/Downloads/luotu/outputs/interference-ui-release-20261213
+python3 docs/recent-model-release-20261213/compare-tests.py "$OUT" /Users/linli04/Downloads/luotu/outputs/overseas-fuzzy-release-20261213
 QA_SOURCE_ROOT="$PWD" QA_OUTPUT_DIR="$OUT/isolated" QA_DIST="$OUT/ui" QA_REUSE_BUILD=1 QA_PORT=18766 python3 docs/recent-model-acceptance-20261212/rerun.py
 ```
 

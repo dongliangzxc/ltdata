@@ -24,7 +24,9 @@ def is_amazon_file(file_path):
 
 
 def _amazon_header(row):
-    return AMAZON_REPORT_FIELDS <= {header_key(str(value)) for value in row if value is not None}
+    return {header_key(field) for field in AMAZON_REPORT_FIELDS} <= {
+        header_key(str(value)) for value in row if value is not None
+    }
 
 
 def _sales_header(rows):

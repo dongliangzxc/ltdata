@@ -6,14 +6,39 @@ from concurrent.futures import ThreadPoolExecutor
 from jose import jwt
 from sqlalchemy import text
 from openpyxl import load_workbook
-from fastapi.testclient import TestClient
+import threading,urllib.request,urllib.error,urllib.parse
+import uvicorn
 from app.core.config import settings
 from app.models.database import Base,engine,SessionLocal
 from app.models import schemas as s
 assert engine.url.database=='export_completion_qa' and engine.url.host=='export-completion-mysql'
 Base.metadata.create_all(engine)
+from app.models.analytics_db import AnalyticsBase,analytics_engine
+AnalyticsBase.metadata.create_all(analytics_engine)
 from app.main import app
-report={'checks':[]};client=TestClient(app)
+report={'checks':[]}
+server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=18196,lifespan='off',log_level='warning'))
+threading.Thread(target=server.run,daemon=True).start()
+for _ in range(100):
+ if server.started:break
+ time.sleep(.1)
+assert server.started
+json_lib=json
+class Response:
+ def __init__(self,r):
+  self.status_code=r.code;self.content=r.read();self.text=self.content.decode('utf-8',errors='replace')
+ def json(self):return json_lib.loads(self.text)
+class Client:
+ def request(self,method,url,json=None,headers=None,params=None):
+  if params:url+='?'+urllib.parse.urlencode(params)
+  req=urllib.request.Request('http://127.0.0.1:18196'+url,data=json_lib.dumps(json).encode() if json is not None else None,headers={**(headers or {}),'Content-Type':'application/json'},method=method)
+  try:r=urllib.request.urlopen(req,timeout=20)
+  except urllib.error.HTTPError as error:r=error
+  with r:return Response(r)
+ def get(self,url,**kwargs):return self.request('GET',url,**kwargs)
+ def post(self,url,**kwargs):return self.request('POST',url,**kwargs)
+ def put(self,url,**kwargs):return self.request('PUT',url,**kwargs)
+client=Client()
 def token(name):return {'Authorization':'Bearer '+jwt.encode({'sub':name,'exp':datetime.utcnow()+timedelta(minutes=10)},settings.SECRET_KEY,algorithm='HS256')}
 admin=token('qa-admin');limited=token('qa-limited');denied=token('qa-denied')
 with SessionLocal() as db:

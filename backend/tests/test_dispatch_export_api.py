@@ -293,3 +293,19 @@ def test_download_dispatch_export_records_each_unique_downloader(db, tmp_path, m
 
     assert job.downloaders == ["张三", "李四", "carol"]
     assert job.last_download_at is not None
+
+
+@pytest.mark.parametrize('platform', ['jd', 'JD', ' jd '])
+def test_dispatch_export_platform_case_matches_coverage(db, platform):
+    """Historical uppercase raw platforms must agree with lowercased coverage."""
+    _seed_latest_dispatch_data(db)
+    rows = db.query(RawDataRecord).order_by(RawDataRecord.id).all()
+    rows[0].platform = 'JD'
+    rows[1].platform = 'jd'
+    rows[2].platform = 'tmall'
+    db.commit()
+    query = dispatch_api._latest_dispatch_export_query(db, 'camera', platform)
+    assert {raw.id for _, raw, _, _ in query.all()} == {1, 2}
+    assert dispatch_api._latest_dispatch_export_query(
+        db, None, platform, allowed_category_codes=['speaker'],
+    ).count() == 0

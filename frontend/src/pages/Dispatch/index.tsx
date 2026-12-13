@@ -1,3 +1,4 @@
+import { formatCoverageChange } from './coverage.mjs'
 import DataPeriodFilter, { WEEK_OPTIONS } from '../../components/DataPeriodFilter'
 import { useEffect, useMemo, useState } from 'react'
 import {
@@ -18,7 +19,7 @@ import {
   createDispatchRedispatchJob, listDispatchRedispatchJobs, getDispatchRedispatchJob,
   getDispatchRuleCoverage, getRawFilters,
   type DispatchBatchStatsResponse, type DispatchCategoryStat, type DispatchRuleStat,
-  type DispatchExportJob, type DispatchUnmatchedRow, type DispatchRuleCoverageRow,
+  type DispatchExportJob, type DispatchUnmatchedRow, type DispatchRuleCoverageRow, type DispatchMonthlySummary,
   type DispatchRedispatchJob, type DispatchRedispatchItem
 } from '../../services/api'
 import { useCategoryOptions, type CategoryOption } from '../../hooks/useCategoryOptions'
@@ -1358,7 +1359,7 @@ function DispatchRuleCoverageTab({ visibleCategories, refreshVersion }: { visibl
     }
   }, [monthOptions, months.length])
 
-  const { data, loading, refresh } = useRequest(
+  const { data, loading, refresh, error } = useRequest(
     () => months.length > 0
       ? getDispatchRuleCoverage({
           months,
@@ -1406,6 +1407,18 @@ function DispatchRuleCoverageTab({ visibleCategories, refreshVersion }: { visibl
       sorter: (a: DispatchRuleCoverageRow, b: DispatchRuleCoverageRow) => a.assigned_count - b.assigned_count,
       render: (value: number) => value > 0 ? value : <Text type="danger">0</Text>,
     },
+    ...[1, 2, 3].map((offset) => ({
+      title: `前${offset}月条数`, key: `previous-${offset}`, width: 125,
+      sorter: (a: DispatchRuleCoverageRow, b: DispatchRuleCoverageRow) =>
+        (a.previous_month_counts?.[offset - 1]?.assigned_count ?? -1) - (b.previous_month_counts?.[offset - 1]?.assigned_count ?? -1),
+      render: (_: unknown, row: DispatchRuleCoverageRow) => {
+        const value = row.previous_month_counts?.[offset - 1]
+        return value ? <Space direction="vertical" size={0}>
+          <Text type="secondary" style={{ fontSize: 12 }}>{formatMonth(value.month)}</Text>
+          <Text>{value.assigned_count === null ? '—' : value.assigned_count.toLocaleString()}</Text>
+        </Space> : '—'
+      },
+    })),
     {
       title: '状态', dataIndex: 'is_empty', width: 100,
       render: (value: boolean) => value
@@ -1414,11 +1427,24 @@ function DispatchRuleCoverageTab({ visibleCategories, refreshVersion }: { visibl
     },
   ]
 
+  const renderChange = (row: DispatchMonthlySummary, kind: 'count' | 'sales') => {
+    if (!row.has_source) return '—'
+    const count = kind === 'count'
+    const large = count ? row.count_large_change : row.sales_large_change
+    return <Tag color={large ? 'orange' : undefined}>
+      {formatCoverageChange(count ? row.assigned_count : row.sales_qty,
+        count ? row.previous_assigned_count : row.previous_sales_qty,
+        count ? row.count_change_ratio : row.sales_change_ratio)}{large ? ' · 较大变化' : ''}
+    </Tag>
+  }
+
   return (
     <>
       <Space wrap style={{ marginBottom: 12 }}>
-        <DataPeriodFilter value={periodType} onChange={value => { setPeriodType(value); setWeeks([]) }} />
-        {periodType === 'week' && <Select aria-label="核对周次" mode="multiple" allowClear placeholder="全部周次" value={weeks} options={WEEK_OPTIONS} onChange={setWeeks} style={{ minWidth: 180 }} />}
+        <Select aria-label="核对数据粒度" value={periodType} style={{ width: 100 }}
+          options={[{ value: 'month', label: '月度' }, { value: 'week', label: '周度' }]}
+          onChange={value => { setPeriodType(value); setWeeks([]) }} />
+        {periodType === 'week' && <Select aria-label="核对周次" mode="multiple" allowClear placeholder="全部周次" value={weeks} showSearch optionFilterProp="label" options={WEEK_OPTIONS} onChange={setWeeks} style={{ minWidth: 180 }} />}
         <Select
           mode="multiple" allowClear showSearch optionFilterProp="label" maxTagCount="responsive"
           placeholder="月度" style={{ width: 200 }}
@@ -1451,10 +1477,27 @@ function DispatchRuleCoverageTab({ visibleCategories, refreshVersion }: { visibl
         message="统计口径：按原始数据的月份和平台列出启用规则，未分发或零命中也展示；命中数按每个文件/上传批次的最新一次已完成分发结果统计；同一类目只计入优先级最高规则的命中，其他规则会显示 0。"
       />
 
+      <Alert type="info" showIcon style={{ marginBottom: 12 }}
+        message="汇总含所选月份及各自前3月，遵循当前筛选。销量按原始销量汇总（空值按0），多品类分别计入，含历史和无规则分发。环比变化≥30%或上月0本月非0时提示，供排查参考。前1～3月以每行月份回溯，周度按所选周次月内汇总。—：无源数据；0：未分发或未命中。零命中过滤只影响明细。" />
+      {error && <Alert type="error" showIcon message="核对数据加载失败，请刷新重试" style={{ marginBottom: 12 }} />}
       {months.length === 0 ? (
         <Alert type="warning" showIcon message="请先选择月份" />
-      ) : (
+      ) : !error ? (
         <>
+          <Typography.Title level={5}>每月分发条数与销量汇总</Typography.Title>
+          <Table<DispatchMonthlySummary>
+            aria-label="每月分发汇总" rowKey="month" size="small" loading={loading}
+            dataSource={data?.monthly_summary ?? []} pagination={false} scroll={{ x: 800 }}
+            style={{ marginBottom: 16 }}
+            columns={[
+              { title: '月份', dataIndex: 'month', render: (month: number, row: DispatchMonthlySummary) => <Space>{formatMonth(month)}{row.is_selected && <Tag color="blue">所选</Tag>}</Space> },
+              { title: '分发条数', dataIndex: 'assigned_count', render: (value: number, row: DispatchMonthlySummary) => row.has_source ? value.toLocaleString() : '—' },
+              { title: '条数环比', render: (_: unknown, row: DispatchMonthlySummary) => renderChange(row, 'count') },
+              { title: '销量汇总', dataIndex: 'sales_qty', render: (value: number, row: DispatchMonthlySummary) => row.has_source ? value.toLocaleString() : '—' },
+              { title: '销量环比', render: (_: unknown, row: DispatchMonthlySummary) => renderChange(row, 'sales') },
+            ]}
+          />
+          <Typography.Title level={5}>逐规则命中明细</Typography.Title>
           {data && data.total === 0 && (
             <Alert
               type="warning"
@@ -1477,10 +1520,10 @@ function DispatchRuleCoverageTab({ visibleCategories, refreshVersion }: { visibl
             dataSource={rows}
             columns={columns}
             pagination={{ pageSize: 20, showSizeChanger: true, showTotal: total => `共 ${total} 条` }}
-            scroll={{ x: 1200 }}
+            scroll={{ x: 1650 }}
           />
         </>
-      )}
+      ) : null}
     </>
   )
 }

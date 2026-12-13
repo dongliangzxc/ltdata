@@ -1,0 +1,4 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY backend/app/api/dispatch_api.py /app/app/api/dispatch_api.py
+COPY backend/app/services/dispatch_coverage.py /app/app/services/dispatch_coverage.py

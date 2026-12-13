@@ -162,7 +162,7 @@ def test_coverage_count_query_excludes_unrelated_category_pools(client_and_db, e
     rule(db, code='speaker', platform='jd')
     captured = []
     def capture(conn, cursor, statement, parameters, context, executemany):
-        if 'count(dispatch_items.id)' in statement:
+        if 'count(dispatch_items.id)' in statement and 'dispatch_items.matched_rule_id AS rule_id' in statement:
             captured.append((statement, parameters))
     event.listen(db.bind, 'before_cursor_execute', capture)
     try:

@@ -43,6 +43,7 @@ from app.services.export_guards import (
     reserve_async_export_capacity,
 )
 from app.services.dispatch_scope import latest_done_batch_subquery
+from app.services.dispatch_coverage import CHANGE_THRESHOLD, previous_month, monthly_summaries
 from app.services.price_values import display_price
 from app.services.data_period import filter_period, normalize_week
 from app.services.filename_metadata import parse_filename_metadata
@@ -423,7 +424,7 @@ def _latest_dispatch_export_query(
     elif allowed_category_codes is not None:
         query = query.filter(DispatchItem.category_code.in_(allowed_category_codes))
     if platform:
-        query = query.filter(RawDataRecord.platform == platform)
+        query = query.filter(func.lower(RawDataRecord.platform) == platform.strip().lower())
     if months:
         query = query.filter(RawDataRecord.month.in_(months))
     query = filter_period(query, RawDataRecord, period_type)
@@ -1602,6 +1603,10 @@ def get_rule_coverage(
     if any(not _is_valid_export_month(month) for month in month_values):
         raise HTTPException(status_code=400, detail="月份格式应为 YYYYMM")
 
+    comparison_months = sorted({previous_month(month, offset) for month in month_values for offset in range(1, 4)})
+    display_months = set(month_values) | set(comparison_months)
+    # Include one extra baseline month for the oldest visible summary's MoM.
+    query_months = sorted(display_months | {previous_month(month) for month in display_months})
     scoped_codes = _category_scope_codes(db, current_user)
     category_values = sorted({code.strip() for code in category_codes or [] if code.strip()})
     platform_values = sorted({platform.strip().lower() for platform in platforms or [] if platform.strip()})
@@ -1628,13 +1633,14 @@ def get_rule_coverage(
             RawDataRecord.week_of_month.label("week_of_month"),
             platform_expr.label("platform"),
             DispatchItem.matched_rule_id.label("rule_id"),
+            DispatchItem.category_code.label("category_code"),
             func.count(DispatchItem.id).label("count"),
         )
         .join(latest_batches, DispatchItem.batch_id == latest_batches.c.batch_id)
         .join(RawDataRecord, DispatchItem.raw_data_id == RawDataRecord.id)
         .filter(
             DispatchItem.raw_data_id.isnot(None),
-            RawDataRecord.month.in_(month_values),
+            RawDataRecord.month.in_(query_months),
         )
     )
     data_q = filter_period(data_q, RawDataRecord, period_type)
@@ -1643,18 +1649,27 @@ def get_rule_coverage(
     if platform_values:
         data_q = data_q.filter(platform_expr.in_(platform_values))
     data_q = _apply_category_scope(data_q, DispatchItem.category_code, scoped_codes)
-    # Count only categories with visible applicable rules; unrelated category pools
-    # can contain millions of rows and cannot contribute to the displayed counts.
+    # Summary includes actual results even if their old rule is disabled/deleted,
+    # or the platform uses direct dispatch without a rule (e.g. Kuaishou).
+    if category_values:
+        data_q = data_q.filter(DispatchItem.category_code.in_(category_values))
+    summary_rows = data_q.with_entities(
+        RawDataRecord.month.label("month"),
+        func.count(DispatchItem.id).label("count"),
+        func.coalesce(func.sum(RawDataRecord.sales_qty), 0).label("sales_qty"),
+    ).group_by(RawDataRecord.month).all()
+    # Keep the detailed hit query scoped to applicable visible rule categories.
     data_q = data_q.filter(DispatchItem.category_code.in_(sorted({rule.category_code for rule, _ in rules})))
     data_rows = data_q.group_by(
         RawDataRecord.month,
         RawDataRecord.week_of_month,
         platform_expr,
         DispatchItem.matched_rule_id,
+        DispatchItem.category_code,
     ).all()
 
     source_q = db.query(RawDataRecord.month, platform_expr.label("platform"), RawDataRecord.week_of_month).filter(
-        RawDataRecord.month.in_(month_values),
+        RawDataRecord.month.in_(query_months),
     )
     source_q = filter_period(source_q, RawDataRecord, period_type)
     if week_values:
@@ -1663,20 +1678,29 @@ def get_rule_coverage(
         source_q = source_q.filter(platform_expr.in_(platform_values))
     combos = sorted({(row.month, row.platform, row.week_of_month) for row in source_q.distinct().all()},
                     key=lambda item: (-item[0], item[1] or "", item[2] or 0))
-    counts: dict[tuple[int, Optional[str], int, int], int] = {}
+    counts = {}
+    history_counts = {}
+    totals = {row.month: (int(row.count or 0), int(row.sales_qty or 0)) for row in summary_rows}
     for row in data_rows:
+        count = int(row.count or 0)
         if row.rule_id is not None:
-            counts[(row.month, row.platform, row.week_of_month, row.rule_id)] = int(row.count or 0)
+            counts[(row.month, row.platform, row.week_of_month, row.category_code, row.rule_id)] = count
+            key = (row.month, row.platform, row.category_code, row.rule_id)
+            history_counts[key] = history_counts.get(key, 0) + count
+    source_combos = {(month, platform) for month, platform, _ in combos}
+    summaries = monthly_summaries(display_months, month_values, {m for m, _, _ in combos}, totals)
 
 
     rows = []
     empty_rule_ids: set[int] = set()
     for month, platform, local_week in combos:
+        if month not in month_values:
+            continue
         platform_key = (platform or "").lower()
         for rule, category_name in rules:
             if rule.platform and rule.platform.strip().lower() != platform_key:
                 continue
-            count = counts.get((month, platform, local_week, rule.id), 0)
+            count = counts.get((month, platform, local_week, rule.category_code, rule.id), 0)
             is_empty = count == 0
             if is_empty:
                 empty_rule_ids.add(rule.id)
@@ -1695,6 +1719,14 @@ def get_rule_coverage(
                 "is_active": rule.is_active,
                 "assigned_count": count,
                 "is_empty": is_empty,
+                "previous_month_counts": [
+                    {
+                        "month": previous_month(month, offset),
+                        "assigned_count": history_counts.get((previous_month(month, offset), platform, rule.category_code, rule.id), 0)
+                            if (previous_month(month, offset), platform) in source_combos else None,
+                    }
+                    for offset in range(1, 4)
+                ],
             })
 
     rows.sort(key=lambda item: (
@@ -1708,6 +1740,8 @@ def get_rule_coverage(
 
     return {
         "rows": rows,
+        "monthly_summary": summaries,
+        "change_threshold": CHANGE_THRESHOLD,
         "total": len(rows),
         "empty_count": sum(1 for row in rows if row["is_empty"]),
         "empty_rule_count": len(empty_rule_ids),

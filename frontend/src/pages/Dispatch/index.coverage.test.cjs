@@ -1,0 +1,12 @@
+const assert = require('node:assert/strict')
+;(async () => {
+  const { formatCoverageChange: f } = await import('./coverage.mjs')
+  assert.equal(f(13, 10, .3), '+30.0%')
+  assert.equal(f(7, 10, -.3), '-30.0%')
+  assert.equal(f(0, 0, null), '持平')
+  assert.equal(f(7, 0, null), '上月为 0')
+  assert.equal(f(7, null, null), '无上月数据')
+  assert.equal(f(0, 10, -1), '-100.0%')
+  assert.equal(f(10, 10, 0), '0.0%')
+  console.log('Coverage change presentation: passed')
+})().catch(e => { console.error(e); process.exitCode = 1 })

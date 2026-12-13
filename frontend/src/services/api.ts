@@ -1024,10 +1024,29 @@ export interface DispatchRuleCoverageRow {
   is_active: number
   assigned_count: number
   is_empty: boolean
+  previous_month_counts: { month: number; assigned_count: number | null }[]
+}
+
+export interface DispatchMonthlySummary {
+  month: number
+  is_selected: boolean
+  has_source: boolean
+  assigned_count: number
+  sales_qty: number
+  previous_month: number
+  has_previous_source: boolean
+  previous_assigned_count: number | null
+  previous_sales_qty: number | null
+  count_change_ratio: number | null
+  sales_change_ratio: number | null
+  count_large_change: boolean
+  sales_large_change: boolean
 }
 
 export interface DispatchRuleCoverageResponse {
   rows: DispatchRuleCoverageRow[]
+  monthly_summary: DispatchMonthlySummary[]
+  change_threshold: number
   total: number
   empty_count: number
   empty_rule_count: number

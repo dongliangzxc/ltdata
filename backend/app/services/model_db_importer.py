@@ -322,7 +322,7 @@ def import_model_db(
             if key in url_cache:
                 continue  # 本次 session 已处理，跳过（同一 item 出现在多个分组）
             existing_url = db.query(ItemUrlMapping).filter_by(
-                platform=u["platform"], item_id=u["item_id"]
+                platform=u["platform"], item_id=u["item_id"], data_period=0
             ).first()
             if existing_url:
                 existing_url.model_id = model_id
@@ -346,7 +346,7 @@ def import_model_db(
     url_batch_count = 0
     for (plat, iid), (bcode, iurl) in url_only_map.items():
         existing = db.query(ItemUrlMapping).filter_by(
-            platform=plat, item_id=iid
+            platform=plat, item_id=iid, data_period=0
         ).first()
         if existing:
             if existing.model_id is None:

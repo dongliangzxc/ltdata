@@ -22,8 +22,9 @@ def test_previous_natural_month(month, expected):
 
 def seed_months(db):
     tv, ac = seed_data(db)
+    db.query(ItemUrlMapping).update({"is_enabled":0,"enablement_auto":0})
     for key, year, month in [('sep',2026,9),('oct',2026,10),('nov',2026,11),('dec',2026,12),('old',2025,10),('undated',None,None)]:
-        db.add(ItemUrlMapping(platform='jd', item_id=key, model_id=tv.id, brand_code='SONY', category_code='TV',data_year=year,data_month=month))
+        db.add(ItemUrlMapping(platform='jd', item_id=key, model_id=tv.id, brand_code='SONY', category_code='TV',data_year=year,data_month=month,is_enabled=0 if month is None else 1,enablement_auto=0 if month is None else 1))
     db.commit()
 
 
@@ -67,11 +68,13 @@ def test_manual_exception_edit_and_restore_auto(client):
 
 @pytest.mark.parametrize('month',[202600,202613,0,1000000])
 def test_invalid_month_has_no_mutation(client,month):
-    with client.Session() as db: seed_months(db)
+    with client.Session() as db:
+        seed_months(db)
+        before=[(r.id,r.enablement_auto,r.is_enabled) for r in db.query(ItemUrlMapping).order_by(ItemUrlMapping.id)]
     assert client.get('/api/url-mappings',params={'processing_month':month}).status_code==422
     assert client.get('/api/url-mappings/category-count',params={'category_code':'TV','processing_month':month}).status_code==422
     assert client.post('/api/url-mappings/bulk-status',json={'category_code':'TV','processing_month':month,'is_enabled':True}).status_code==422
-    with client.Session() as db: assert all(r.enablement_auto==1 for r in db.query(ItemUrlMapping))
+    with client.Session() as db: assert [(r.id,r.enablement_auto,r.is_enabled) for r in db.query(ItemUrlMapping).order_by(ItemUrlMapping.id)]==before
 
 
 def test_permission_conflict_empty_selection_and_delete_scope(client):
@@ -89,7 +92,7 @@ def test_permission_conflict_empty_selection_and_delete_scope(client):
 @pytest.mark.parametrize('single',[False,True])
 @pytest.mark.parametrize('raw_month,mapping_month,auto,enabled,hit',[
     (202611,202610,1,1,True),(202612,202610,1,1,False),(202701,202612,1,1,True),
-    (202611,None,1,1,False),(202611,202609,0,1,True),(202611,202610,0,0,False),
+    (202611,None,1,1,True),(202611,202609,0,1,True),(202611,202610,0,0,False),
 ])
 def test_actual_month_applies_to_both_matching_paths(db,single,raw_month,mapping_month,auto,enabled,hit):
     model=_model(db)
@@ -163,8 +166,10 @@ def test_import_duplicate_preserves_manual_and_new_mapping_is_auto(db,confirm):
     assert not is_mapping_enabled(mapping,202612)
     mapping.enablement_auto=0;mapping.is_enabled=1;db.commit()
     confirm([row()],data_year=2026,data_month=9)
-    db.expire_all();mapping=db.query(ItemUrlMapping).one()
-    assert mapping.enablement_auto==0 and is_mapping_enabled(mapping,202612)
+    db.expire_all();versions={r.data_month:r for r in db.query(ItemUrlMapping)}
+    assert set(versions)=={9,10}
+    assert versions[10].enablement_auto==0 and is_mapping_enabled(versions[10],202612)
+    assert versions[9].enablement_auto==1 and not is_mapping_enabled(versions[9],202612)
 
 
 @pytest.mark.parametrize('helper', ['match','clean'])
@@ -180,7 +185,9 @@ def test_confirmation_records_business_month_and_preserves_manual_state(db, help
     assert is_mapping_enabled(mapping,202611)
     mapping.enablement_auto=0;mapping.is_enabled=0;raw.month=202611
     func(db,raw,model);db.flush()
-    assert (mapping.data_year,mapping.data_month,mapping.enablement_auto,mapping.is_enabled)==(2026,11,0,0)
+    assert (mapping.data_year,mapping.data_month,mapping.enablement_auto,mapping.is_enabled)==(2026,10,0,0)
+    latest=db.query(ItemUrlMapping).filter_by(data_month=11).one()
+    assert (latest.enablement_auto,latest.is_enabled)==(1,1)
 
 
 @pytest.mark.parametrize('single',[False,True])

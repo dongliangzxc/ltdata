@@ -2,10 +2,9 @@
 import logging
 from datetime import datetime
 
-from sqlalchemy import and_
-
-from app.models.schemas import ItemUrlMapping, MatchResult, MatchResultAttr, ModelRecord, RawDataRecord
-from app.services.url_mapping_importer import import_key
+from app.models.schemas import MatchResult, MatchResultAttr, ModelRecord, RawDataRecord
+from app.services.url_mapping_importer import upsert_url_import_rows
+from app.services.url_mapping_enablement import confirmation_period
 from app.services.model_review import selection_status
 
 
@@ -36,23 +35,11 @@ def _confirm_chunk(db, clean_job_id, entries, model_id):
     raw_by_id = {
         row.id: row for row in db.query(
             RawDataRecord.id, RawDataRecord.item_name, RawDataRecord.platform,
-            RawDataRecord.item_id, RawDataRecord.item_url, RawDataRecord.price,
+            RawDataRecord.item_id, RawDataRecord.item_url, RawDataRecord.price, RawDataRecord.month,
         ).filter(RawDataRecord.id.in_(raw_ids)).order_by(RawDataRecord.id).with_for_update().all()
     } if raw_ids else {}
-    # Let the database compare keys using its actual collation, rather than
-    # indexing existing URLs by Python's case-sensitive string equality.
-    mappings = {
-        row.raw_id: row for row in db.query(
-            RawDataRecord.id.label("raw_id"), ItemUrlMapping.id,
-        ).select_from(ItemUrlMapping)
-        .join(RawDataRecord, and_(ItemUrlMapping.platform == RawDataRecord.platform,
-                                 ItemUrlMapping.item_id == RawDataRecord.item_id))
-        .filter(RawDataRecord.id.in_(raw_ids))
-        .order_by(ItemUrlMapping.id, RawDataRecord.id).with_for_update().all()
-    } if raw_ids else {}
-
     now = datetime.utcnow()
-    updates, url_updates, url_inserts, outcomes = [], {}, {}, []
+    updates, url_rows, outcomes = [], [], []
     for position, match_id in entries:
         row = records.get(match_id)
         raw = raw_by_id.get(row["raw_data_id"]) if row else None
@@ -77,20 +64,15 @@ def _confirm_chunk(db, clean_job_id, entries, model_id):
             payload = dict(item_url=raw.item_url, model_id=model_id, brand_code=model.brand_code,
                            category_code=model.category_code, price=raw.price,
                            source="match_confirm", updated_at=now)
-            existing = mappings.get(raw.id)
-            if existing:
-                url_updates[existing.id] = {"id": existing.id, **payload}
-            else:
-                key = import_key(db, raw.platform, raw.item_id)
-                url_inserts[key] = dict(platform=raw.platform, item_id=raw.item_id, **payload)
+            url_rows.append(dict(platform=raw.platform, item_id=raw.item_id,
+                                 data_year=confirmation_period(raw.month).get("data_year"),
+                                 data_month=confirmation_period(raw.month).get("data_month"), **payload))
         outcomes.append((position, match_id, raw.item_name if raw else None, None))
 
     if updates:
         db.bulk_update_mappings(MatchResult, updates)
-        if url_updates:
-            db.bulk_update_mappings(ItemUrlMapping, list(url_updates.values()))
-        if url_inserts:
-            db.execute(ItemUrlMapping.__table__.insert(), list(url_inserts.values()))
+        if url_rows:
+            upsert_url_import_rows(db, url_rows, {"data_year", "data_month"}, update_url=True)
         db.query(MatchResultAttr).filter(
             MatchResultAttr.match_result_id.in_([row["id"] for row in updates]),
         ).delete(synchronize_session=False)

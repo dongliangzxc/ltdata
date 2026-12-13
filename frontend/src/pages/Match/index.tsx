@@ -3115,8 +3115,8 @@ export default function MatchPage() {
           <Alert
             type="warning"
             showIcon
-            message="本次记录将统一确认到下方选择的型号，已有的商品链接映射也会按所选型号更新。"
-            description="后续清洗会使用更新后的映射；其他任务中已有的确认结果不会自动修改。"
+            message="本次记录将统一确认到下方选择的型号，按各记录实际月份更新对应的商品链接映射。"
+            description="只更新各记录实际月份对应版本；其他月份的映射及其他任务中已有的确认结果不会自动修改。"
           />
           <div style={{ whiteSpace: 'pre-wrap' }}>
             <div>当前候选型号分布：</div>

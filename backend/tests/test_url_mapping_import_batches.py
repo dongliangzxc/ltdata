@@ -39,7 +39,7 @@ def test_duplicate_retry_preserves_price_and_omitted_dimensions(db, confirm):
     rows = [row(), {**row(), "price": "198"}, {**row(), "price": None}]
     first = confirm(rows, data_year=2026, data_month=10)
     assert (first["inserted"], first["updated"], first["duplicates"], first["errors"]) == (1, 0, 2, [])
-    second = confirm([{**row(), "price": None, "brand_code": "乔安"}])
+    second = confirm([{**row(), "price": None, "brand_code": "乔安"}], data_year=2026, data_month=10)
     assert (second["inserted"], second["updated"], second["duplicates"]) == (0, 1, 0)
     db.expire_all()
     saved = db.query(ItemUrlMapping).one()
@@ -49,7 +49,8 @@ def test_duplicate_retry_preserves_price_and_omitted_dimensions(db, confirm):
     assert saved.category_code == "camera" and saved.source == "url_import"
     confirm([row()], data_year=None, data_month=None)
     db.expire_all()
-    assert (saved.data_year, saved.data_month) == (None, None)
+    assert (saved.data_year, saved.data_month) == (2026, 10)
+    assert db.query(ItemUrlMapping).filter_by(data_period=0).count()==1
 
 
 def test_url_written_after_count_is_updated_without_unique_error(db, confirm, monkeypatch):
@@ -64,7 +65,7 @@ def test_url_written_after_count_is_updated_without_unique_error(db, confirm, mo
             # no record. An ORM INSERT would fail with the production 1062.
             execute(ItemUrlMapping.__table__.insert().values(
                 platform="jd", item_id="100058161923", brand_code="旧品牌", price=99,
-                data_year=2025, data_month=12,
+                data_year=None, data_month=None,
             ))
         return execute(statement, *args, **kwargs)
 
@@ -73,7 +74,7 @@ def test_url_written_after_count_is_updated_without_unique_error(db, confirm, mo
     assert injected
     saved = db.query(ItemUrlMapping).one()
     assert saved.brand_code == "小米" and float(saved.price) == 170.76
-    assert (saved.data_year, saved.data_month) == (2025, 12)
+    assert (saved.data_year, saved.data_month) == (None, None)
 
 
 def test_large_series_import_uses_bounded_reads_and_writes(db, confirm, monkeypatch):

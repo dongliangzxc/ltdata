@@ -43,7 +43,7 @@ from app.services.exclusion_store import (
     remove_exclusion_for_raw,
     upsert_exclusion_for_raw,
 )
-from app.services.url_mapping_enablement import confirmation_period
+from app.services.url_mapping_periods import mapping_for_business_month, write_confirmed_mapping
 from app.services.matcher import run_match, run_match_for_result
 from app.services.custom_fields import (
     get_match_category_code,
@@ -213,30 +213,7 @@ def _allowed_same_title_statuses(payload: dict) -> set[str]:
 
 
 def _upsert_url_mapping_for_raw(db: Session, rd: RawDataRecord, model: ModelRecord, source: str = "match_confirm") -> bool:
-    if not rd or not rd.item_url or not rd.platform or not rd.item_id:
-        return False
-    existing = db.query(ItemUrlMapping).filter_by(platform=rd.platform, item_id=rd.item_id).first()
-    if existing:
-        for name, value in confirmation_period(rd.month).items():
-            setattr(existing, name, value)
-        changed = existing.model_id != model.id or existing.brand_code != model.brand_code or existing.item_url != rd.item_url
-        existing.model_id = model.id
-        existing.item_url = rd.item_url
-        existing.brand_code = model.brand_code
-        existing.price = rd.price
-        existing.source = source
-        return changed
-    db.add(ItemUrlMapping(
-        **confirmation_period(rd.month),
-        platform=rd.platform,
-        item_id=rd.item_id,
-        item_url=rd.item_url,
-        model_id=model.id,
-        brand_code=model.brand_code,
-        price=rd.price,
-        source=source,
-    ))
-    return True
+    return write_confirmed_mapping(db, rd, model, source)
 
 
 def _clean_job_category_code(db: Session, clean_job_id: int | None) -> str | None:
@@ -983,7 +960,7 @@ def get_match_review_detail(match_id: int, db: Session = Depends(get_db), curren
     )
     mapping = None
     if rd.platform and rd.item_id:
-        mapping = db.query(ItemUrlMapping).filter_by(platform=rd.platform, item_id=rd.item_id).first()
+        mapping = mapping_for_business_month(db, rd.platform, rd.item_id, rd.month)
 
     cleaned = (
         db.query(CleanedDataRecord)
@@ -1099,6 +1076,8 @@ def get_match_review_detail(match_id: int, db: Session = Depends(get_db), curren
             "model_id": mapping.model_id,
             "brand_code": mapping.brand_code,
             "source": mapping.source,
+            "data_year": mapping.data_year,
+            "data_month": mapping.data_month,
         } if mapping else None,
         "candidates": [
             {

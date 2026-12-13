@@ -1,4 +1,4 @@
-"""Task-scoped URL reads preserve matching decisions and reuse bounded caches."""
+"""Task-scoped live monthly URL reads preserve decisions and bounded query size."""
 
 import pytest
 from sqlalchemy import event
@@ -18,7 +18,7 @@ def mapping_reads(db):
         # Track the expensive cached mapping columns separately from the live
         # status reads (covered by the enable/disable regression tests).
         if (statement.lstrip().upper().startswith("SELECT") and "FROM item_url_mappings" in statement
-                and "item_url_mappings.is_enabled" not in statement):
+                ):
             statements.append((statement, parameters))
 
     engine = db.get_bind()
@@ -108,7 +108,7 @@ def test_scoped_maps_match_full_map_decisions_without_unrelated_rows(db, mapping
     sql, params = mapping_reads[0]
     assert "WHERE item_url_mappings.platform =" in sql and "item_url_mappings.item_id IN" in sql
     assert "category_code" not in sql
-    assert set(params) == {"jd", *(item_id for platform, item_id in keys)}
+    assert {"jd", *(item_id for platform, item_id in keys)} <= set(params)
 
 
 def test_large_requests_deduplicate_keys_and_read_in_platform_batches(db, mapping_reads):
@@ -126,21 +126,21 @@ def test_large_requests_deduplicate_keys_and_read_in_platform_batches(db, mappin
     assert brand_map[("jd", "1")] == "SONY"
     assert brand_map[("tmall", "1")] == "APPLE"
     assert len(mapping_reads) == 3
-    assert sorted(len(params) - 1 for sql, params in mapping_reads) == [1, 5, 1000]
+    assert sorted(sum(isinstance(p,str) and p not in {"jd","tmall"} for p in params) for sql, params in mapping_reads) == [1, 5, 1000]
     assert all("WHERE" in sql and "item_url_mappings.item_id IN" in sql for sql, params in mapping_reads)
 
 
-def test_cached_batches_reuse_positive_and_negative_results_and_invalidate(db, mapping_reads, enabled_cache):
+def test_version_batches_read_positive_and_negative_results_live(db, mapping_reads, enabled_cache):
     db.add(ItemUrlMapping(enablement_auto=0, platform="jd", item_id="found", brand_code="SONY"))
     db.commit()
     keys = [("jd", "found"), ("jd", "missing")]
 
     assert matcher._build_url_maps(db, set(), keys)[1] == {("jd", "found"): "SONY"}
     assert matcher._build_url_maps(db, set(), reversed(keys * 2))[1] == {("jd", "found"): "SONY"}
-    # An entirely missing batch must also be cached, avoiding repeated empty reads.
+    # Missing batches are read live so newly imported months are immediately visible.
     assert matcher._build_url_maps(db, set(), [("tmall", "missing")]) == ({}, {})
     assert matcher._build_url_maps(db, set(), [("tmall", "missing")]) == ({}, {})
-    assert len(mapping_reads) == 2
+    assert len(mapping_reads) == 4
 
     db.query(ItemUrlMapping).filter_by(platform="jd", item_id="found").update({"brand_code": "APPLE"})
     db.add(ItemUrlMapping(enablement_auto=0, platform="jd", item_id="missing", brand_code="DJI"))
@@ -149,25 +149,19 @@ def test_cached_batches_reuse_positive_and_negative_results_and_invalidate(db, m
     assert matcher._build_url_maps(db, set(), keys)[1] == {
         ("jd", "found"): "APPLE", ("jd", "missing"): "DJI",
     }
-    assert len(mapping_reads) == 3
+    assert len(mapping_reads) == 5
 
 
-def test_cached_rows_expire(db, mapping_reads, enabled_cache, monkeypatch):
-    now = [0.0]
-    monkeypatch.setattr(rawdata_cache.time, "monotonic", lambda: now[0])
+def test_missing_mapping_becomes_visible_immediately_even_with_context_cache_enabled(db, mapping_reads, enabled_cache):
     keys = [("jd", "new")]
     assert matcher._build_url_maps(db, set(), keys) == ({}, {})
     db.add(ItemUrlMapping(enablement_auto=0, platform="jd", item_id="new", brand_code="SONY"))
     db.commit()
-    now[0] = matcher.URL_MAP_CACHE_TTL - 1
-    assert matcher._build_url_maps(db, set(), keys) == ({}, {})
-    assert len(mapping_reads) == 1
-    now[0] = matcher.URL_MAP_CACHE_TTL + 1
     assert matcher._build_url_maps(db, set(), keys)[1] == {("jd", "new"): "SONY"}
     assert len(mapping_reads) == 2
 
 
-def test_cached_raw_rows_apply_current_category_and_model_status(db, mapping_reads, enabled_cache):
+def test_live_versions_apply_current_category_and_model_status_with_context_cache(db, mapping_reads, enabled_cache):
     model = _model(db)
     db.add(ItemUrlMapping(enablement_auto=0, platform="jd", item_id="1", model_id=model.id, brand_code="SONY"))
     db.commit()
@@ -181,7 +175,7 @@ def test_cached_raw_rows_apply_current_category_and_model_status(db, mapping_rea
     inactive = matcher._load_match_context(db, "headphone", keys)
     assert inactive.url_map == {}
     assert inactive.url_brand_map == {("jd", "1"): "SONY"}
-    assert len(mapping_reads) == 1
+    assert len(mapping_reads) == 3
 
 
 @pytest.mark.parametrize("single", [False, True])
@@ -199,7 +193,8 @@ def test_matching_entry_points_only_request_parsed_url_key(db, mapping_reads, si
         result = db.query(MatchResult).filter_by(clean_job_id=job_id).one()
     assert (result.match_status, result.model_id, result.match_source) == ("url_matched", model.id, "s0")
     assert len(mapping_reads) == 1
-    assert mapping_reads[0][1] == ("jd", "123")
+    assert mapping_reads[0][1][:2] == ("jd", "123")
+    assert "unrelated" not in mapping_reads[0][1]
 
 
 @pytest.mark.parametrize("single", [False, True])

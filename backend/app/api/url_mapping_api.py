@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 from urllib.parse import quote
 from sqlalchemy import and_, or_, case, func
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.exc import IntegrityError
+from app.services.url_mapping_periods import mapping_period_query, mapping_period
 import openpyxl
 
 from app.core.auth_deps import get_current_user
@@ -107,7 +109,7 @@ def _legacy_headphone_category(m: ItemUrlMapping) -> tuple[str | None, str | Non
     return None, None
 
 
-def _to_out(m: ItemUrlMapping, category: Category | None = None, processing_month: int | None = None) -> ItemUrlMappingOut:
+def _to_out(m: ItemUrlMapping, category: Category | None = None, processing_month: int | None = None, *, effective_enabled: bool | None = None) -> ItemUrlMappingOut:
     model = m.model
     model_category = getattr(model, "category", None) if model else None
     fallback_category_code, fallback_category_name = _legacy_headphone_category(m)
@@ -130,7 +132,7 @@ def _to_out(m: ItemUrlMapping, category: Category | None = None, processing_mont
         category_name=category.name if category else None,
         item_name=None,
         source=m.source,
-        is_enabled=is_mapping_enabled(m, processing_month),
+        is_enabled=is_mapping_enabled(m, processing_month) if effective_enabled is None else effective_enabled,
         enablement_auto=bool(m.enablement_auto),
         data_year=m.data_year,
         data_month=m.data_month,
@@ -440,7 +442,7 @@ def import_url_mappings(
 
         # Upsert
         existing = db.query(ItemUrlMapping).filter_by(
-            platform=platform, item_id=item_id
+            platform=platform, item_id=item_id, data_period=0
         ).first()
         if existing:
             existing.model_id = model_id
@@ -578,6 +580,9 @@ def list_url_mappings(
         .limit(page_size)
         .all()
     )
+    enabled_ids = {rid for rid, in db.query(ItemUrlMapping.id).filter(
+        ItemUrlMapping.id.in_([r.id for r in rows]), enabled_expression(processing_month),
+    ).all()} if rows else set()
     record_category_codes = {m.category_code for m in rows if m.category_code}
     category_by_code = {
         c.code: c
@@ -585,7 +590,7 @@ def list_url_mappings(
     } if record_category_codes else {}
     return PaginatedResponse(
         total=total, page=page, page_size=page_size,
-        items=[_to_out(r, category_by_code.get(r.category_code), processing_month) for r in rows],
+        items=[_to_out(r, category_by_code.get(r.category_code), processing_month, effective_enabled=r.id in enabled_ids) for r in rows],
     )
 
 
@@ -600,10 +605,11 @@ def create_url_mapping(
         raise HTTPException(404, "型号不存在")
     _ensure_url_mapping_model_visible(db, current_user, model_for_brand)
     existing = db.query(ItemUrlMapping).filter_by(
-        platform=payload.platform, item_id=payload.item_id
+        platform=payload.platform, item_id=payload.item_id,
+        data_period=mapping_period(payload.data_year, payload.data_month)
     ).first()
     if existing:
-        raise HTTPException(409, "该 platform+item_id 已存在，请使用编辑功能")
+        raise HTTPException(409, "该平台、商品ID和确认月份的映射已存在，请编辑对应月份记录")
     m = ItemUrlMapping(
         platform=payload.platform,
         item_id=payload.item_id,
@@ -617,7 +623,11 @@ def create_url_mapping(
         data_month=payload.data_month,
     )
     db.add(m)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "该平台、商品ID和确认月份的映射已存在")
     db.refresh(m)
     return _to_out(m)
 
@@ -649,7 +659,11 @@ def update_url_mapping(
         if name in payload.model_fields_set:
             setattr(m, name, getattr(payload, name))
     m.updated_at = datetime.utcnow()
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "目标月份已有该链接映射，未覆盖任何记录")
     db.refresh(m)
     return _to_out(m)
 

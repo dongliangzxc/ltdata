@@ -1,0 +1,4 @@
+ARG BASE
+FROM ${BASE}
+COPY backend/alembic/versions/p92a1b2c3d4e5_mapping_month_versions.py /app/alembic/versions/
+COPY docs/mapping-month-versions-release-20261213/readonly.py /app/monthly-readonly.py

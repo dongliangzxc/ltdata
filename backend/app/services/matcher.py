@@ -65,10 +65,9 @@ from datetime import datetime
 from sqlalchemy import Select, and_, func, or_
 from sqlalchemy.orm import Session
 from app.services.rawdata_cache import cached_value
-from app.services.url_mapping_enablement import enabled_expression
+from app.services.url_mapping_enablement import enabled_expression, mapping_priority
 
-# 按平台及商品键批次缓存原始映射；共享缓存失效机制，TTL 兜底。
-URL_MAP_CACHE_TTL = 60.0
+# 月份版本及人工状态实时读取，避免独立worker沿用已覆盖或不存在的缓存版本。
 _URL_MAP_BATCH_SIZE = 1000
 from app.models.schemas import CleanedDataRecord, ModelRecord, ModelAlias, MatchResult, MatchResultAttr, MatchResultCandidate, MatchResultExtraValue, ItemUrlMapping, MatchRule, HistoricalMapping, CleanJobRecord, RawDataRecord, WhiteLabelPolicy, WhiteLabelRule
 from app.utils.url_utils import extract_item_id
@@ -122,30 +121,28 @@ class MatchContext:
     white_label_models: dict = field(default_factory=dict)
 
 
-def _load_url_mapping_rows(db: Session, platform: str, item_ids: tuple[str, ...]) -> tuple:
-    """使用 (platform, item_id) 联合索引，只读取当前批次需要的四列。"""
-    return tuple(
-        tuple(row) for row in db.query(
-            ItemUrlMapping.platform, ItemUrlMapping.item_id,
-            ItemUrlMapping.model_id, ItemUrlMapping.brand_code,
-        ).filter(
-            ItemUrlMapping.platform == platform,
-            ItemUrlMapping.item_id.in_(item_ids),
-        ).all()
-    )
+def _load_url_mapping_rows(db: Session, platform: str, item_ids: tuple[str, ...], month: int | None = None) -> tuple:
+    """One bounded indexed read per platform batch; never cache mutable versions."""
+    return tuple(tuple(row) for row in db.query(
+        ItemUrlMapping.platform, ItemUrlMapping.item_id,
+        ItemUrlMapping.model_id, ItemUrlMapping.brand_code,
+    ).filter(
+        ItemUrlMapping.platform == platform, ItemUrlMapping.item_id.in_(item_ids),
+        enabled_expression(month, current_month_default=False),
+    ).order_by(*mapping_priority(month)).all())
 
 
 def _build_url_maps(
     db: Session, url_reusable_model_ids: set[int], url_keys: Iterable[tuple[str, str]],
     month: int | None = None,
 ) -> tuple[dict, dict]:
-    """仅为本次商品构建 (url_map, url_brand_map)，空集合不查询映射表。
+    """Read current eligible versions and choose one deterministic version per URL.
 
-    不按映射的品类过滤，保留跨品类映射的品牌提示。缓存原始四列而非
-    品类相关判断，让同一批商品跨任务复用，并按本次有效型号集合重新判断。
+    Raw mappings are mutable across API and worker processes. Fetch only the
+    requested keys and current month instead of retaining stale positive or
+    negative cache entries. Other matching context caches remain unchanged.
     """
-    url_map: dict[tuple[str, str], int] = {}
-    url_brand_map: dict[tuple[str, str], str] = {}
+    url_map, url_brand_map = {}, {}
     by_platform: dict[str, set[str]] = {}
     for platform, item_id in url_keys:
         by_platform.setdefault(platform, set()).add(item_id)
@@ -153,26 +150,16 @@ def _build_url_maps(
         item_ids = sorted(by_platform[platform])
         for start in range(0, len(item_ids), _URL_MAP_BATCH_SIZE):
             batch = tuple(item_ids[start:start + _URL_MAP_BATCH_SIZE])
-            rows = cached_value(
-                "match_ctx", ("url_rows", platform, batch), URL_MAP_CACHE_TTL,
-                lambda: _load_url_mapping_rows(db, platform, batch),
-            )
-            # 状态不走进程缓存：API 和清洗 worker 是独立进程，批量禁用后，
-            # 下一次匹配必须读取最新状态；原映射四列仍复用有界批次缓存。
-            enabled_ids = {
-                item_id for item_id, in db.query(ItemUrlMapping.item_id).filter(
-                    ItemUrlMapping.platform == platform,
-                    ItemUrlMapping.item_id.in_(batch),
-                    enabled_expression(month, current_month_default=False),
-                ).all()
-            }
-            for row_platform, item_id, model_id, brand_code in rows:
-                if item_id not in enabled_ids:
+            seen = set()
+            for row_platform, item_id, model_id, brand_code in _load_url_mapping_rows(db, platform, batch, month):
+                key = (row_platform, item_id)
+                if key in seen:
                     continue
+                seen.add(key)
                 if model_id and model_id in url_reusable_model_ids:
-                    url_map[(row_platform, item_id)] = model_id
+                    url_map[key] = model_id
                 elif brand_code:
-                    url_brand_map[(row_platform, item_id)] = brand_code
+                    url_brand_map[key] = brand_code
     return url_map, url_brand_map
 
 

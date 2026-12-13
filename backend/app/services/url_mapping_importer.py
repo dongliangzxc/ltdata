@@ -7,6 +7,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.services.brand_display import first_brand_text
+from app.services.url_mapping_periods import mapping_period
 from app.models.schemas import BrandCategory, BrandRecord, ItemUrlMapping, ModelRecord
 
 
@@ -140,14 +141,14 @@ class ImportModelLookup:
         return ImportModelLookup(db, rows, self.category_code, self.has_series)
 
 
-def upsert_url_import_rows(db, rows, payload_fields):
+def upsert_url_import_rows(db, rows, payload_fields, *, update_url=False):
     """Last file row wins; a blank price preserves the last known price.
 
     The unique constraint resolves conflicts at write time, including another
     transaction inserting a URL after our count query. Never commit here.
 
     Returns ``(inserted, updated, duplicates)``. ``updated`` only counts unique
-    (platform, item_id) keys that already existed; rows duplicated inside the
+    (platform, item_id, month) keys that already existed; rows duplicated inside the
     same file are reported separately so the UI does not show an inflated
     update count.
     """
@@ -157,14 +158,15 @@ def upsert_url_import_rows(db, rows, payload_fields):
     unique_rows = {}
     duplicate_count = 0
     for row in rows:
-        key = import_key(db, row["platform"], row["item_id"])
+        key = (*import_key(db, row["platform"], row["item_id"]), mapping_period(row.get("data_year"), row.get("data_month")))
         previous = unique_rows.get(key)
         if previous is not None:
             duplicate_count += 1
             if row["price"] is None:
                 row["price"] = previous["price"]
             # Existing mappings have always retained the first stored URL.
-            row["item_url"] = previous["item_url"]
+            if not update_url:
+                row["item_url"] = previous["item_url"]
         unique_rows[key] = row
 
     inserted, updated, duplicates = 0, 0, duplicate_count
@@ -173,9 +175,9 @@ def upsert_url_import_rows(db, rows, payload_fields):
     insert = mysql_insert if dialect == "mysql" else sqlite_insert
     for start in range(0, len(values), BATCH_SIZE):
         batch = values[start:start + BATCH_SIZE]
-        keys = [(row["platform"], row["item_id"]) for row in batch]
-        existing = db.query(ItemUrlMapping.platform, ItemUrlMapping.item_id).filter(
-            tuple_(ItemUrlMapping.platform, ItemUrlMapping.item_id).in_(keys)
+        keys = [(row["platform"], row["item_id"], mapping_period(row.get("data_year"), row.get("data_month"))) for row in batch]
+        existing = db.query(ItemUrlMapping.id).filter(
+            tuple_(ItemUrlMapping.platform, ItemUrlMapping.item_id, ItemUrlMapping.data_period).in_(keys)
         ).all()
         updated += len(existing)
         inserted += len(batch) - len(existing)
@@ -186,6 +188,8 @@ def upsert_url_import_rows(db, rows, payload_fields):
         incoming = stmt.inserted if dialect == "mysql" else stmt.excluded
         updates = {name: getattr(incoming, name) for name in
                    ("model_id", "brand_code", "category_code", "source", "updated_at")}
+        if update_url:
+            updates["item_url"] = incoming.item_url
         updates["category_code"] = func.coalesce(func.nullif(incoming.category_code, ""), table.c.category_code)
         updates["price"] = func.coalesce(incoming.price, table.c.price)
         for name in ("data_year", "data_month"):
@@ -194,6 +198,6 @@ def upsert_url_import_rows(db, rows, payload_fields):
         if dialect == "mysql":
             stmt = stmt.on_duplicate_key_update(**updates)
         else:
-            stmt = stmt.on_conflict_do_update(index_elements=["platform", "item_id"], set_=updates)
+            stmt = stmt.on_conflict_do_update(index_elements=["platform", "item_id", "data_period"], set_=updates)
         db.execute(stmt)
     return inserted, updated, duplicates

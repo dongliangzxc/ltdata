@@ -149,10 +149,10 @@ def test_editing_or_importing_does_not_silently_reenable_disabled_links(db, conf
     mapping = db.query(ItemUrlMapping).one()
     mapping.is_enabled = 0
     db.commit()
-    confirm([row()], data_year=2026, data_month=10)
+    confirm([row()], data_year=2026, data_month=9)
     db.expire_all()
     saved = db.query(ItemUrlMapping).one()
-    assert (saved.data_year, saved.data_month, saved.is_enabled) == (2026, 10, 0)
+    assert (saved.data_year, saved.data_month, saved.is_enabled) == (2026, 9, 0)
 
 
 def test_manual_mapping_month_can_be_added_without_changing_status(client):
@@ -216,7 +216,7 @@ def test_status_reads_bypass_warm_worker_cache(db, enabled_cache, monkeypatch):
         assert url_map == ({("jd", "123"): model.id} if enabled else {})
         assert brand_map == {}
         db.commit()
-    assert len(loads) == 1, "Status toggles must work even when a worker reuses its raw mapping cache"
+    assert len(loads) == 3, "Each run must read live monthly versions across API/worker processes"
 
 
 def test_disabling_mapping_does_not_change_historical_matching_or_existing_results(db):

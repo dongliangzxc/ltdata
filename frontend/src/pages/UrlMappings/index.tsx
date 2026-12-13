@@ -529,7 +529,7 @@ export default function UrlMappingsPage() {
           type="info"
           showIcon
           message="默认使用处理月份的上一个月链接，可人工调整"
-          description={`处理 ${processingMonth.format('YYYY-MM')} 数据时，自动启用确认月份为 ${processingMonth.subtract(1, 'month').format('YYYY-MM')} 的链接。清洗按每条数据的实际月份自动计算；此处处理月份仅用于查看和筛选状态。人工启用或禁用持续优先，选择记录后点击「恢复自动」可重新按月份滚动。未标注月份的链接默认不启用，可补齐月份或人工启用。操作覆盖跨页勾选记录；已有结果、历史库及其他匹配规则保持原样。`}
+          description={`处理 ${processingMonth.format('YYYY-MM')} 数据时，自动启用确认月份为 ${processingMonth.subtract(1, 'month').format('YYYY-MM')} 的链接。清洗按每条数据的实际月份自动计算；此处处理月份仅用于查看和筛选状态。人工启用或禁用持续优先，选择记录后点击「恢复自动」可重新按月份滚动。同一平台和商品ID的各月份映射独立保留；同月重复导入只更新该月。该链接没有上月版本时，未标注月份的版本自动兜底；有上月版本时不兜底，即使上月版本被人工禁用。操作覆盖跨页勾选记录；已有结果、历史库及其他匹配规则保持原样。`}
           style={{ marginBottom: 16 }}
         />
         {!categoryCode ? (

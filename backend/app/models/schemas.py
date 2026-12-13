@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Optional
 from sqlalchemy import (
     Column, Integer, String, Numeric, Text, DateTime,
-    ForeignKey, JSON, SmallInteger, UniqueConstraint, CheckConstraint, Enum, Index
+    ForeignKey, JSON, SmallInteger, UniqueConstraint, CheckConstraint, Enum, Index, Computed
 )
 from sqlalchemy.orm import relationship, validates
 from sqlalchemy.dialects.mysql import DATETIME as MySQLDateTime
@@ -1044,7 +1044,7 @@ class BrandOut(BaseModel):
 
 class ItemUrlMapping(Base):
     __tablename__ = "item_url_mappings"
-    __table_args__ = (UniqueConstraint("platform", "item_id", name="uq_platform_item"),)
+    __table_args__ = (UniqueConstraint("platform", "item_id", "data_period", name="uq_platform_item_period"),)
 
     id         = Column(Integer, primary_key=True, autoincrement=True)
     platform   = Column(String(20), nullable=False)
@@ -1057,6 +1057,7 @@ class ItemUrlMapping(Base):
     source     = Column(String(30),   nullable=True,  comment='model_db_import/manual/match_confirm/url_import')
     is_enabled = Column(SmallInteger, nullable=False, default=1, server_default="1", comment='是否参与映射库自动匹配')
     enablement_auto = Column(SmallInteger, nullable=False, default=1, server_default="1", comment="按处理月份自动启用上月链接")
+    data_period = Column(Integer, Computed("coalesce(data_year, 0) * 100 + coalesce(data_month, 0)", persisted=False))
     data_year  = Column(SmallInteger, nullable=True,  comment='关联的上传年份')
     data_month = Column(SmallInteger, nullable=True,  comment='关联的上传月份')
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)

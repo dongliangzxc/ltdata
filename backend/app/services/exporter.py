@@ -308,6 +308,7 @@ def _filter_clean_job_ids(
     platforms: list[str],
     period_type: str = "month",
     weeks: list[int] | None = None,
+    include_unfinished: bool = False,
 ) -> list[int]:
     month_set = {int(month) for month in months}
     category_code = str(category_code).strip()
@@ -315,7 +316,7 @@ def _filter_clean_job_ids(
     jobs = (
         db.query(CleanJobRecord)
         .filter(
-            CleanJobRecord.status.in_(EXPORTABLE_CLEAN_JOB_STATUSES),
+            CleanJobRecord.status.in_(EXPORTABLE_CLEAN_JOB_STATUSES + (("queued", "created", "cleaning", "matching", "processing", "failed", "error") if include_unfinished else ())),
             CleanJobRecord.category_code.isnot(None),
             CleanJobRecord.platform.isnot(None),
         )

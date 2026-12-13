@@ -38,6 +38,7 @@ from app.models.schemas import (
 from app.services.clean_task_snapshot import ACTIVE_TASK_STATUSES, touch_clean_job
 from app.services.data_cleaner import _load_brand_alias_map, manual_brand_std
 from app.services.export_guards import ensure_export_row_limit
+from app.services.export_completion import ensure_export_tasks_complete
 from app.services.currency_service import build_rate_map, currency_amounts
 from app.services.exclusion_store import (
     remove_exclusion_for_raw,
@@ -3110,6 +3111,7 @@ def export_reviewed_matches(
     total = q.count()
     if total == 0:
         raise HTTPException(status_code=400, detail="当前筛选条件无可导出数据")
+    ensure_export_tasks_complete(db, [job_id for job_id, in q.with_entities(MatchResult.clean_job_id).distinct().all()])
     ensure_export_row_limit(total, max_rows=MAX_MATCH_EXPORT_ROWS, label="匹配结果导出")
 
     cat_map = {c.code: c.name for c in db.query(Category).all()}

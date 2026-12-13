@@ -1757,9 +1757,18 @@ export default function MatchPage() {
     }
   }
 
+  const exportBlockedReason = !summary || summary.clean_job_id !== selectedJobId
+    ? '正在核对整个任务的处理状态，请稍后'
+    : selectedJob && !['reviewing', 'done', 'published'].includes(selectedJob.status)
+      ? '清洗任务尚未处理完成，请等待处理完成或重试后再导出'
+    : reviewTodoCount(summary) + (summary.invalid_model ?? 0) > 0
+      ? '请先完成整个任务的处理：未识别品牌、URL映射待确认、待确认、争议复核、型号失效、机型待核对和待补属性须全部清空后才能导出'
+      : ''
+
   const handleExport = async () => {
     if (exportPollRef.current) return
     if (!selectedJobId) { message.warning('请先选择清洗任务'); return }
+    if (exportBlockedReason) { message.warning(exportBlockedReason); return }
     setExporting(true)
     setExportProgress(0)
     setExportError('')
@@ -1801,7 +1810,9 @@ export default function MatchPage() {
           }
         }
       }, 1000)
-    } catch {
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || '导出失败，请刷新任务后重试')
+      fetchSummary().catch(() => {})
       setExportProgressVisible(false)
       setExporting(false)
     }
@@ -1993,12 +2004,14 @@ export default function MatchPage() {
               icon={<DownloadOutlined />}
               loading={exporting}
               onClick={handleExport}
-              disabled={!selectedJobId || modelReviewBusy}
+              title={exportBlockedReason || undefined}
+              disabled={!selectedJobId || modelReviewBusy || !!exportBlockedReason}
             >
               导出
             </Button>
           </Col>}
         </Row>
+        {canUseProducts && selectedJobId && exportBlockedReason && <Alert style={{ marginTop: 12 }} type="info" showIcon message={exportBlockedReason} />}
       </Card>
 
       {hasSuccessfulPublish && (

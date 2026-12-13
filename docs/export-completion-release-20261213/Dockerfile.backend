@@ -1,0 +1,6 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY backend/app/api/export.py /app/app/api/export.py
+COPY backend/app/api/match_api.py /app/app/api/match_api.py
+COPY backend/app/services/exporter.py /app/app/services/exporter.py
+COPY backend/app/services/export_completion.py /app/app/services/export_completion.py

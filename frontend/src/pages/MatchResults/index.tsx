@@ -318,8 +318,12 @@ export default function MatchResultsPage() {
         '匹配结果_清洗数据.xlsx',
       )
       message.success('导出成功')
-    } catch {
-      message.error('导出失败，请缩小筛选范围后重试')
+    } catch (err: any) {
+      let detail = err?.response?.data?.detail
+      if (err?.response?.data instanceof Blob) {
+        try { detail = JSON.parse(await err.response.data.text()).detail } catch { /* use fallback */ }
+      }
+      message.error(detail || '导出失败，请缩小筛选范围后重试')
     } finally {
       setExporting(false)
     }

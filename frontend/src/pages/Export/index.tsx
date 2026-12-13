@@ -129,6 +129,8 @@ export default function ExportPage() {
       })
       message.success('导出任务已提交，文件生成后可在下方下载')
       loadExportJobs()
+    } catch {
+      // The API interceptor displays the task completion/permission reason.
     } finally {
       setTriggering(false)
     }

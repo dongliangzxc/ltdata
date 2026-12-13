@@ -203,21 +203,17 @@ def test_reviewed_export_brand_falls_back_to_model_brand_code(client, brand_name
 
 
 def test_reviewed_export_without_model_does_not_guess_brand_from_raw(client):
-    import io
-    from openpyxl import load_workbook
-
     job_id, match_id = _seed(client)
     with client.Session() as db:
         db.get(MatchResult, match_id).model_id = None
         db.query(RawDataRecord).one().brand_raw = "未核实原品牌"
         db.commit()
     res = client.get("/api/match/reviewed/export", params={"clean_job_id": job_id})
-    assert res.status_code == 200, res.text
-    rows = list(load_workbook(io.BytesIO(res.content))["匹配结果"].values)
-    row = dict(zip(rows[0], rows[1]))
-    assert row["原品牌"] == "未核实原品牌"
-    assert row["入库品牌"] is None
-    assert row["匹配型号"] is None
+    assert res.status_code == 409, res.text
+    assert "型号失效" in res.json()["detail"]
+    with client.Session() as db:
+        assert db.get(MatchResult, match_id).model_id is None
+        assert db.query(RawDataRecord).one().brand_raw == "未核实原品牌"
 
 
 def test_bulk_update_by_url_recalculates_coefficients(client):

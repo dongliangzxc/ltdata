@@ -17,7 +17,8 @@ from app.core.auth_deps import get_current_user
 from app.core.permissions import visible_category_codes
 from app.models.database import get_db, SessionLocal
 from app.models.schemas import CleanJobRecord, Category, ExportJob, ExportJobOut, User
-from app.services.exporter import EXPORTABLE_CLEAN_JOB_STATUSES, export_match_filters, export_match_job
+from app.services.exporter import EXPORTABLE_CLEAN_JOB_STATUSES, export_match_filters, export_match_job, _filter_clean_job_ids, _export_match_jobs
+from app.services.export_completion import ensure_export_tasks_complete, ensure_completed_workbook
 from app.services.export_guards import reserve_async_export_capacity
 
 router = APIRouter(prefix="/api/export", tags=["export"])
@@ -71,6 +72,13 @@ def _job_months(job: CleanJobRecord) -> list[int]:
     return _parse_job_months(job.source_scope, getattr(job, "month", None))
 
 
+def _export_task_ids(db, job):
+    if job.clean_job_id is not None:
+        return [job.clean_job_id]
+    return _filter_clean_job_ids(db, months=job.months or [], category_code=job.category_code or '',
+                                 platforms=job.platforms or [], period_type=job.period_type or 'month', weeks=job.weeks or [], include_unfinished=True)
+
+
 def _run_export_thread(export_job_id: int):
     db = SessionLocal()
     try:
@@ -80,18 +88,14 @@ def _run_export_thread(export_job_id: int):
         job.status = "running"
         db.commit()
 
+        clean_job_ids = _export_task_ids(db, job)
+        ensure_export_tasks_complete(db, clean_job_ids)
         if job.clean_job_id is not None:
             files = export_match_job(db, job.clean_job_id, job.filename_prefix)
         else:
-            files = export_match_filters(
-                db,
-                months=job.months or [],
-                category_code=job.category_code or "",
-                platforms=job.platforms or [],
-                filename_prefix=job.filename_prefix,
-                period_type=job.period_type,
-                weeks=job.weeks or [],
-            )
+            # Export exactly the locked/validated tasks. Re-evaluating the scope
+            # here could include a newly created task that was never checked.
+            files = _export_match_jobs(db, clean_job_ids, job.filename_prefix) if clean_job_ids else []
 
         if not files:
             job.status = "error"
@@ -109,7 +113,7 @@ def _run_export_thread(export_job_id: int):
             job = db.query(ExportJob).filter(ExportJob.id == export_job_id).first()
             if job:
                 job.status = "error"
-                job.error_msg = str(e)
+                job.error_msg = e.detail if isinstance(e, HTTPException) else str(e)
                 db.commit()
         except Exception:
             pass
@@ -190,6 +194,8 @@ def trigger_export(
             "platforms": platforms,
         }
 
+    scope = ExportJob(period_type=period_type, weeks=weeks, **job_kwargs)
+    ensure_export_tasks_complete(db, _export_task_ids(db, scope))
     with reserve_async_export_capacity(db):
         export_job = ExportJob(
             filename_prefix=filename_prefix,
@@ -289,6 +295,8 @@ def download_export(token: str, db: Session = Depends(get_db)):
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="文件已被清理，请重新导出")
 
+    ensure_export_tasks_complete(db, _export_task_ids(db, job))
+    ensure_completed_workbook(file_path, job.pending_rows)
     return FileResponse(
         path=str(file_path),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

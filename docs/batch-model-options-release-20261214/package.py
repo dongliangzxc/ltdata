@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2];OUT=Path(os.environ['QA_RELEASE_DIR'])
 front=json.loads((OUT/'frontend-candidate.json').read_text());assert not any(r['exit'] for r in front)
 comparison=json.loads((OUT/'test-comparison.json').read_text());assert not comparison['new_failures'] and not comparison['changed_reasons']
-for name,n in [('browser-results.json',9),('regression-results.json',17)]:
+for name,n in [('browser-results.json',10),('regression-results.json',17)]:
  r=json.loads((OUT/'isolated'/name).read_text());assert len(r['checks'])==n and all(c['status']=='passed' for c in r['checks']);assert not r['pageErrors'] and not r['serverErrors']
 assert json.loads((OUT/'isolated/data-check.json').read_text())['status']=='passed'
 for name,sha in json.loads((OUT/'tested-source-hashes.json').read_text()).items():assert hashlib.sha256((ROOT/name).read_bytes()).hexdigest()==sha,name
@@ -22,4 +22,4 @@ with tarfile.open(OUT/'frontend-dist.tar.gz','w:gz') as tar:
  for name in sorted(assets):tar.add(dist/name,arcname=name)
 with tarfile.open(OUT/'release-bundle.tar.gz','w:gz') as tar:
  for name in ['release-meta.json','source-manifest.json','frontend-manifest.json','frontend-dist.tar.gz','runtime-baseline-manifest.json','test-comparison.json','frontend-candidate.json']:tar.add(OUT/name,arcname=name)
-print(json.dumps({'revision':revision,'sources':len(source),'assets':len(assets),'frontend_tests':len(front),'isolated_browser_checks':26,'backend_changes':0}))
+print(json.dumps({'revision':revision,'sources':len(source),'assets':len(assets),'frontend_tests':len(front),'isolated_browser_checks':27,'backend_changes':0}))

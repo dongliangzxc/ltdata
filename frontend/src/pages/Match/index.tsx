@@ -576,6 +576,8 @@ export default function MatchPage() {
     }
   }
 
+  const batchModelCategory = selectedJob?.category_code || selectedJob?.dispatch_category_code
+    || (reviewDetail?.clean_job_id === selectedJobId ? reviewDetail?.category_code : undefined)
   const batchModelSelectOptions = useMemo(() => buildModelSelectOptions(batchModelOptions), [batchModelOptions])
 
   useEffect(() => {
@@ -583,14 +585,18 @@ export default function MatchPage() {
     setBatchModelOptions([])
     setBatchModelId(null)
     setBatchModelSearchLoading(false)
-  }, [selectedJobId, selectedJob?.category_code, selectedJob?.dispatch_category_code, batchConfirmModalOpen, invalidModelModalOpen])
+  }, [selectedJobId, batchModelCategory, batchConfirmModalOpen, invalidModelModalOpen])
 
   const handleBatchModelSearch = async () => {
+    if (!batchModelCategory) {
+      message.info('当前任务品类加载中，请稍后重新展开型号列表')
+      return
+    }
     const searchSeq = batchModelSearchSeqRef.current + 1
     batchModelSearchSeqRef.current = searchSeq
     setBatchModelSearchLoading(true)
     try {
-      const models = await modelOptionsLoader.load(selectedJob?.category_code || selectedJob?.dispatch_category_code || undefined)
+      const models = await modelOptionsLoader.load(batchModelCategory)
       if (searchSeq !== batchModelSearchSeqRef.current) return
       setBatchModelOptions(models.map(modelOptionFromModel))
     } catch {
@@ -3224,11 +3230,11 @@ export default function MatchPage() {
       </Modal>
 
       <CreateModelModal
-        allowDeferredSpecs={isModelReviewCategory(createModelContext === 'batch' ? selectedJob?.category_code || selectedJob?.dispatch_category_code : reviewDetail?.category_code)}
+        allowDeferredSpecs={isModelReviewCategory(createModelContext === 'batch' ? batchModelCategory : reviewDetail?.category_code)}
         open={createModelOpen}
         onCancel={closeCreateModelModal}
         onCreated={handleCreatedModel}
-        defaultCategoryCode={createModelContext === 'batch' ? selectedJob?.category_code || selectedJob?.dispatch_category_code || null : reviewDetail?.category_code ?? null}
+        defaultCategoryCode={createModelContext === 'batch' ? batchModelCategory || null : reviewDetail?.category_code ?? null}
         defaultCategoryName={createModelContext === 'batch' ? null : reviewDetail?.category_name ?? null}
         brandSuggestion={createModelContext === 'batch' ? null : reviewDetail?.brand_raw ?? null}
         productImage={createModelContext === 'batch' ? null : reviewDetail?.item_image ?? null}

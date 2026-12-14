@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'index.tsx'),'utf8');
+assert.match(source,/matched_reason: '过滤原因'/);assert.match(source,/matched_reason: '搜索过滤原因'/);
+assert.match(source,/activeTab === 'filtered'\s*\? \(\['item_name', 'item_id', 'brand_raw', 'matched_reason'\]/);
+const nonFiltered=source.match(/: \(\[('item_name'[^\]]+)\] as SearchBy\[\]\)/);assert(nonFiltered);assert(!nonFiltered[1].includes('matched_reason'));
+assert.match(source,/nextTab !== 'filtered' && searchBy === 'matched_reason'/);
+const jobReset=source.slice(source.indexOf('    setSummary(null)'),source.indexOf('  }, [selectedJobId])'));
+assert.match(jobReset,/if \(searchBy === 'matched_reason'\) \{\s*setSearchBy\('item_name'\)\s*setKeyword\(''\)\s*setInputValue\(''\)/);
+const manual=JSON.parse(fs.readFileSync(path.join(__dirname,'../Manual/content.json'),'utf8'));
+const note=manual.sections.find(s=>s.id==='review').blocks.find(b=>b.title==='干扰项过滤：排序、销量与恢复');
+for(const text of ['上方搜索字段下拉框','搜索过滤原因','包含任一条件','同时使用则取交集','其他队列的列表和统计'])assert(note.text.includes(text),text);
+console.log('Top reason search: archive-only option, task/tab reset, compatibility and manual passed');

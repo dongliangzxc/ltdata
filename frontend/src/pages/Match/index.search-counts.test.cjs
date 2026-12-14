@@ -39,6 +39,11 @@ function render(overrides = {}, data) {
   assert.equal(after.summaryView.total, 2, 'Same-scope results remain visible during refresh')
   assert.equal(render({ keyword: '', topBrandsOnly: true, isPowerBankJob: true }).summaryFilterParams.top_brands, 40)
   assert.equal(render({ keyword: '', topBrandsOnly: true }).hasSummaryFilter, false)
+  const reason = render({ searchBy: 'matched_reason', keyword: '儿童1', summary: globalSummary });
+  assert.equal(reason.hasSummaryFilter, false);
+  assert.equal(reason.summaryView, globalSummary);
+  assert.equal(reason.summaryFilterParams.keyword, undefined);
+  assert.equal(reason.summaryFilterParams.search_by, 'item_name');
   assert.doesNotMatch(source, /refreshViewSummary/, 'All mutation entry points share task-summary invalidation')
   console.log('Filtered summary invalidation, scope isolation, equal-total transitions, zero boundaries and clear-filter regression passed')
 })().catch(e => { console.error(e); process.exitCode = 1 })

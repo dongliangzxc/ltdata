@@ -2,7 +2,7 @@ const fs = require('node:fs'), assert = require('node:assert/strict'), path = re
 const source = fs.readFileSync(path.join(__dirname, 'index.tsx'), 'utf8');
 assert.match(source, /item_id: '商品ID'/);
 assert.match(source, /item_id: '搜索商品ID'/);
-assert.match(source, /\['item_name', 'item_id', 'brand_raw'\] as SearchBy\[\]/);
+assert.match(source, /\['item_name', 'item_id', 'brand_raw', 'matched_reason'\] as SearchBy\[\]/);
 assert.match(source, /多个条件用空格、换行、逗号、分号或顿号分隔，匹配任一条件/);
 assert.match(source, /onPaste=\{e =>/);
 assert.ok(source.includes("text.replace(/\\s+/g, ' ')"));

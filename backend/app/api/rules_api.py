@@ -864,10 +864,13 @@ def list_filtered_items(
         q = q.filter(FilteredItem.clean_job_id == clean_job_id)
     q = _filter_visible_filtered_items(q, db, current_user)
 
-    allowed_search_fields = {"item_name", "brand_raw", "item_id"}
-    if search_by not in allowed_search_fields:
-        search_by = "item_name"
-    condition = contains_any([getattr(RawDataRecord, search_by)], keyword)
+    search_columns = {
+        "item_name": RawDataRecord.item_name,
+        "brand_raw": RawDataRecord.brand_raw,
+        "item_id": RawDataRecord.item_id,
+        "matched_reason": FilteredItem.matched_reason,
+    }
+    condition = contains_any([search_columns.get(search_by, RawDataRecord.item_name)], keyword)
     if condition is not None:
         q = q.filter(condition)
 

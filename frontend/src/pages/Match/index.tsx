@@ -197,9 +197,10 @@ type MatchProgress = {
 
 type ReviewTabKey = 'text_only' | 'pending' | 'unidentified_brand' | 'disputed' | 'matched' | 'confirmed' | 'invalid_model' | 'excluded' | 'ignored' | 'filtered' | 'model_pending' | 'attrs_pending' | 'ai_confirmed'
 
-type SearchBy = 'item_id' | 'item_name' | 'brand_raw' | 'brand_code' | 'shop_name' | 'model_code' | 'series'
+type SearchBy = 'matched_reason' | 'item_id' | 'item_name' | 'brand_raw' | 'brand_code' | 'shop_name' | 'model_code' | 'series'
 
 const searchByLabelMap: Record<SearchBy, string> = {
+  matched_reason: '过滤原因',
   item_id: '商品ID',
   item_name: '商品名称',
   brand_raw: '原品牌',
@@ -210,6 +211,7 @@ const searchByLabelMap: Record<SearchBy, string> = {
 }
 
 const searchByPlaceholderMap: Record<SearchBy, string> = {
+  matched_reason: '搜索过滤原因',
   item_id: '搜索商品ID',
   item_name: '搜索宝贝名称',
   brand_raw: '搜索原品牌',
@@ -317,6 +319,11 @@ export default function MatchPage() {
     setSummary(null)
     setPage(1)
     setPublishJobs([])
+    if (searchBy === 'matched_reason') {
+      setSearchBy('item_name')
+      setKeyword('')
+      setInputValue('')
+    }
     setReasonInput('')
     setReasonKeyword('')
     setSelectedReviewId(null)
@@ -444,13 +451,13 @@ export default function MatchPage() {
 
   // 复核队列的筛选条件（与列表一致），用于把统计条数也按搜索/筛选后展示
   const hasSummaryFilter = !!(
-    keyword || categoryName ||
+    (searchBy !== 'matched_reason' && keyword) || categoryName ||
     priceMin != null || priceMax != null || salesMin != null || salesMax != null ||
     (topBrandsOnly && isPowerBankJob)
   )
   const summaryFilterParams = {
-    keyword: keyword || undefined,
-    search_by: searchBy,
+    keyword: searchBy === 'matched_reason' ? undefined : keyword || undefined,
+    search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
     category_name: categoryName || undefined,
     price_min: priceMin ?? undefined,
     price_max: priceMax ?? undefined,
@@ -684,7 +691,7 @@ export default function MatchPage() {
   const { data: pendingData, loading: pendingLoading, refresh: refreshPending, refreshAsync: refreshPendingAsync } = useRequest(
     () => listPendingMatches(selectedJobId!, {
       keyword: keyword || undefined,
-      search_by: searchBy,
+      search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
       page,
       page_size: 20,
       status: activeTab === 'unidentified_brand' ? 'pending' : activeTab,
@@ -1287,7 +1294,7 @@ export default function MatchPage() {
     const filter: BatchConfirmFilter = {
       tab: activeTab as 'text_only' | 'pending',
       keyword: keyword || null,
-      search_by: searchBy,
+      search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
       category_name: categoryName ?? null,
       sort_by: sortBy as BatchConfirmFilter['sort_by'],
       top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : null,
@@ -1411,7 +1418,7 @@ export default function MatchPage() {
         payload.filter = {
           tab: activeTab === 'unidentified_brand' ? 'unidentified_brand' : activeTab,
           keyword: keyword || null,
-          search_by: searchBy,
+          search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
           category_name: categoryName ?? null,
           sort_by: sortBy,
           top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : null,
@@ -1436,7 +1443,7 @@ export default function MatchPage() {
     const filter: BatchIgnoreFilter = {
       tab: activeTab as BatchIgnoreFilter['tab'],
       keyword: keyword || null,
-      search_by: searchBy,
+      search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
       category_name: categoryName ?? null,
       sort_by: sortBy as BatchIgnoreFilter['sort_by'],
       top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : null,
@@ -1490,7 +1497,7 @@ export default function MatchPage() {
     const filter: BatchIgnoreFilter = {
       tab: activeTab as BatchIgnoreFilter['tab'],
       keyword: keyword || null,
-      search_by: searchBy,
+      search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
       category_name: categoryName ?? null,
       sort_by: sortBy as BatchIgnoreFilter['sort_by'],
       top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : null,
@@ -1544,7 +1551,7 @@ export default function MatchPage() {
     const filter: BatchRestoreFilter = {
       tab: 'ignored',
       keyword: keyword || null,
-      search_by: searchBy,
+      search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
       category_name: categoryName ?? null,
       sort_by: sortBy as BatchRestoreFilter['sort_by'],
       top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : null,
@@ -2378,6 +2385,7 @@ export default function MatchPage() {
                 ]}
               />
               <Select
+                aria-label="搜索字段"
                 value={searchBy}
                 onChange={next => {
                   setSearchBy(next)
@@ -2388,7 +2396,7 @@ export default function MatchPage() {
                 }}
                 style={{ width: 130 }}
                 options={(activeTab === 'filtered'
-                  ? (['item_name', 'item_id', 'brand_raw'] as SearchBy[])
+                  ? (['item_name', 'item_id', 'brand_raw', 'matched_reason'] as SearchBy[])
                   : (['item_name', 'item_id', 'brand_raw', 'brand_code', 'shop_name', 'model_code', 'series'] as SearchBy[])
                 ).map(value => ({ value, label: searchByLabelMap[value] }))}
               />
@@ -2460,7 +2468,7 @@ export default function MatchPage() {
               setFilteredDetail(null)
               setReviewReason('')
               resetBatchSelection()
-              if (nextTab === 'filtered' && ['brand_code', 'shop_name', 'model_code', 'series'].includes(searchBy)) {
+              if ((nextTab === 'filtered' && ['brand_code', 'shop_name', 'model_code', 'series'].includes(searchBy)) || (nextTab !== 'filtered' && searchBy === 'matched_reason')) {
                 setSearchBy('item_name')
                 setKeyword('')
                 setInputValue('')

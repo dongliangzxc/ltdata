@@ -1,0 +1,4 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY docs/filtered-recovery-release-20261214/patch-worker.py /tmp/luotu-patch-worker.py
+RUN python /tmp/luotu-patch-worker.py && rm /tmp/luotu-patch-worker.py

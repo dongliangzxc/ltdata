@@ -474,14 +474,14 @@ function FilteredItemTab() {
 
   const handleRecover = async (id: number) => {
     await recoverFilteredItem(id)
-    message.success('已恢复')
+    message.success('已恢复到原任务并完成匹配，可前往任务复核队列查看')
     refresh()
   }
 
   const handleBatchRecover = async () => {
     if (!selectedIds.length) { message.warning('请先勾选数据'); return }
-    await recoverFilteredItemsBatch(selectedIds)
-    message.success(`已恢复 ${selectedIds.length} 条`)
+    const result = await recoverFilteredItemsBatch(selectedIds)
+    message.success(`已恢复 ${result.data.recovered} 条并完成匹配，可前往原任务复核队列查看`)
     setSelectedIds([])
     refresh()
   }

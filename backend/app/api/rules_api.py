@@ -28,7 +28,7 @@ from app.services.review_search import contains_any
 from app.services.currency_service import build_rate_map, currency_amounts
 from app.models.schemas import (
     NoiseWord, FilteredItem, BrandAlias, MatchRule, CleanJobRecord,
-    AttrRule, MatchResultAttr,
+    AttrRule, MatchResultAttr, MatchResult,
     RawDataRecord, CleanedDataRecord, ModelRecord,
     AttrRuleIn, AttrRuleOut,
     Category, InterventionRule, InterventionRuleIn,
@@ -38,6 +38,8 @@ from app.models.schemas import (
 from app.services.import_helper import save_tmp_file, read_columns, find_best_template, col_fingerprint
 from app.utils.time_utils import format_beijing_datetime
 from app.services.rawdata_cache import invalidate_rawdata_cache
+from app.services.clean_task_queue import lock_idle_clean_jobs
+from app.services.matcher import run_match
 
 UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "./uploads")
 
@@ -916,17 +918,31 @@ def list_filtered_items(
 
 
 def _recover_one(fi: FilteredItem, db: Session) -> None:
-    """将单条 filtered_item 恢复写回 cleaned_data，标记 is_recovered=1"""
+    """Restore the cleaned row once; the caller matches all restored gaps atomically."""
     raw = db.query(RawDataRecord).filter(RawDataRecord.id == fi.raw_data_id).first()
     if not raw:
         raise HTTPException(404, f"raw_data_id={fi.raw_data_id} 不存在")
 
+    existing = db.query(CleanedDataRecord).filter_by(
+        clean_job_id=fi.clean_job_id, raw_data_id=raw.id,
+    ).first()
+    if existing:
+        existing.is_recovered = 1
+        fi.is_recovered = 1
+        fi.recovered_at = datetime.utcnow()
+        return
+    from app.services.data_cleaner import _load_brand_alias_map
+    aliases = _load_brand_alias_map(db)
+    brand_std = aliases.get((raw.brand_raw or "").upper()) or raw.brand_std or raw.brand_raw
     db.add(CleanedDataRecord(
         raw_data_id=raw.id,
         clean_job_id=fi.clean_job_id,
         country_code=raw.country_code,
         platform=raw.platform,
         month=raw.month,
+        week=raw.week,
+        week_of_month=raw.week_of_month,
+        category_lv0=raw.category_lv0,
         category_lv1=raw.category_lv1,
         category_lv2=raw.category_lv2,
         category_lv3=raw.category_lv3,
@@ -942,13 +958,55 @@ def _recover_one(fi: FilteredItem, db: Session) -> None:
         sales_qty=raw.sales_qty,
         sales_amount=raw.sales_amount,
         price=raw.price,
-        brand_std=raw.brand_std or raw.brand_raw,
+        brand_std=brand_std,
         model_std=raw.model_std,
+        calc_price=(round(float(raw.sales_amount) / int(raw.sales_qty), 2)
+                    if raw.sales_amount is not None and raw.sales_qty is not None and raw.sales_qty > 0 else None),
+        corrected_sales_qty=raw.sales_qty,
+        corrected_sales_amount=raw.sales_amount,
         is_recovered=1,
     ))
 
     fi.is_recovered = 1
     fi.recovered_at = datetime.utcnow()
+
+
+def _recover_filtered_items(db: Session, current_user: User, ids: list[int], *, single=False) -> int:
+    def pending():
+        return _filter_visible_filtered_items(db.query(FilteredItem), db, current_user).filter(
+            FilteredItem.id.in_(ids), FilteredItem.is_recovered == 0,
+        )
+
+    rows = pending().all()
+    if single and not rows:
+        raise HTTPException(404, "干扰项不存在或已恢复")
+    if any(fi.clean_job_id is None for fi in rows):
+        raise HTTPException(404, "清洗任务不存在")
+    # Serialize with task rebuilds and other recovery requests, then read again:
+    # an earlier request may have recovered this archive while we waited.
+    jobs = lock_idle_clean_jobs(db, [fi.clean_job_id for fi in rows]) if rows else []
+    rows = pending().populate_existing().all()
+    if single and not rows:
+        raise HTTPException(404, "干扰项不存在或已恢复")
+    restored_by_job: dict[int, set[int]] = {}
+    for fi in rows:
+        _recover_one(fi, db)
+        restored_by_job.setdefault(fi.clean_job_id, set()).add(fi.raw_data_id)
+    db.flush()
+    for job in jobs:
+        raw_ids = restored_by_job.get(job.id, set())
+        existing = {raw_id for raw_id, in db.query(MatchResult.raw_data_id).filter(
+            MatchResult.clean_job_id == job.id, MatchResult.raw_data_id.in_(raw_ids),
+        )}
+        missing = sorted(raw_ids - existing)
+        if missing:
+            # Never rebuild the whole task or replace an existing manual result.
+            run_match(db, job.id, raw_data_ids=missing, commit=False, strict_audit=True)
+        job.row_out = db.query(CleanedDataRecord).filter_by(clean_job_id=job.id).count()
+        job.row_filtered = db.query(FilteredItem).filter_by(clean_job_id=job.id, is_recovered=0).count()
+        job.updated_at = datetime.utcnow()
+    db.commit()
+    return len(rows)
 
 
 class BatchRecoverIn(BaseModel):
@@ -957,23 +1015,20 @@ class BatchRecoverIn(BaseModel):
 
 @router.post("/filtered-items/recover-batch")
 def recover_filtered_items_batch(body: BatchRecoverIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    rows = _filter_visible_filtered_items(db.query(FilteredItem), db, current_user).filter(
-        FilteredItem.id.in_(body.ids), FilteredItem.is_recovered == 0
-    ).all()
-    for fi in rows:
-        _recover_one(fi, db)
-    db.commit()
-    return {"recovered": len(rows)}
+    try:
+        return {"recovered": _recover_filtered_items(db, current_user, body.ids)}
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.post("/filtered-items/{fi_id}/recover")
 def recover_filtered_item(fi_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    fi = _filter_visible_filtered_items(db.query(FilteredItem), db, current_user).filter(FilteredItem.id == fi_id, FilteredItem.is_recovered == 0).first()
-    if not fi:
-        raise HTTPException(404, "干扰项不存在或已恢复")
-    _recover_one(fi, db)
-    db.commit()
-    return {"recovered": 1}
+    try:
+        return {"recovered": _recover_filtered_items(db, current_user, [fi_id], single=True)}
+    except Exception:
+        db.rollback()
+        raise
 
 
 # ═══════════════════════════════════════════════════════════

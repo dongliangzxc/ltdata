@@ -494,3 +494,16 @@ def test_enqueue_failure_rolls_back_append_snapshot_and_previous_queue_row(db,mo
     assert db.get(CleanJobRecord,job_id).row_in==1
     assert _append(client)['snapshot_count']==1
     assert queue.execute_next_run(db)
+
+
+def test_append_does_not_count_recovered_archives_as_still_filtered(db):
+    client, job_id, old_raw = _base(db)
+    db.add(FilteredItem(clean_job_id=job_id, raw_data_id=old_raw, is_recovered=1))
+    db.commit()
+    _add(db, [('recovery-follow-up', '恢复后追加商品')])
+    _append(client)
+    assert queue.execute_next_run(db)
+    db.expire_all()
+    job=db.get(CleanJobRecord,job_id)
+    assert (job.row_in,job.row_out,job.row_filtered)==(2,2,0)
+    assert db.query(FilteredItem).filter_by(clean_job_id=job_id,is_recovered=1).count()==1

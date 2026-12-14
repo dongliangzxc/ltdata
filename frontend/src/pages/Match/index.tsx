@@ -1689,11 +1689,15 @@ export default function MatchPage() {
     setRecoveringFilteredIds(prev => new Set(prev).add(item.id))
     try {
       await recoverFilteredItem(item.id)
-      message.success('已恢复到清洗结果，重新匹配后可进入复核队列')
-      setSelectedFilteredId(null)
-      setFilteredDetail(null)
-      refreshFiltered()
+      message.success('已恢复到当前任务并完成匹配，可在对应复核队列查看')
       refreshJobs()
+      if (transferNoticeJobRef.current !== item.clean_job_id) return
+      if (reviewLocationRef.current === reviewLocationKey) {
+        setSelectedFilteredId(current => current === item.id ? null : current)
+        setFilteredDetail(current => current?.id === item.id ? null : current)
+      }
+      refreshFiltered()
+      refreshPending()
       fetchSummary()
     } finally {
       setRecoveringFilteredIds(prev => { const s = new Set(prev); s.delete(item.id); return s })
@@ -2664,7 +2668,7 @@ export default function MatchPage() {
                       <Popconfirm
                         key={filteredDetail.id}
                         title="确认恢复此干扰项？"
-                        description="恢复后该商品会重新进入清洗结果，不再作为干扰项存档排除。"
+                        description="恢复后立即匹配此商品，进入当前任务的对应复核队列，不会自动发布。"
                         okText="恢复/放行"
                         cancelText="取消"
                         onConfirm={() => handleRecoverFilteredItem(filteredDetail)}
@@ -2779,7 +2783,7 @@ export default function MatchPage() {
                       <Alert
                         type="warning"
                         showIcon
-                        message="恢复后会回到清洗结果中，不会自动发布；如需进入复核队列，请重新匹配或重新处理当前任务。"
+                        message="恢复后立即匹配此商品，可在已匹配、待确认或未识别品牌等对应复核队列查看，无需重新处理整个任务；不会自动发布。"
                       />
 
 

@@ -506,7 +506,7 @@ def _run_incremental_clean_and_match_for_job(
     db.flush()
     job.row_in = db.query(CleanJobItemRecord).filter_by(clean_job_id=job.id).count()
     job.row_out = db.query(CleanedDataRecord).filter_by(clean_job_id=job.id).count()
-    job.row_filtered = db.query(FilteredItem).filter_by(clean_job_id=job.id).count()
+    job.row_filtered = db.query(FilteredItem).filter_by(clean_job_id=job.id, is_recovered=0).count()
     if job.row_duplicated is not None:
         job.row_duplicated = db.query(CleanDuplicateRecord).filter_by(clean_job_id=job.id).count()
     job.status, job.progress_stage = "reviewing", "处理完成"
@@ -1459,7 +1459,7 @@ def rerun_clean_task_with_current_rules(
             raise HTTPException(status_code=500, detail=f"重新处理任务失败: {str(e)}") from e
 
         counts = _match_status_counts(db, job.id)
-        filtered_count = db.query(FilteredItem).filter(FilteredItem.clean_job_id == job.id).count()
+        filtered_count = db.query(FilteredItem).filter_by(clean_job_id=job.id, is_recovered=0).count()
         invalidate_clean_pool_cache()
         return {
             "clean_job_id": job.id,

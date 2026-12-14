@@ -1,0 +1,3 @@
+services:
+  clean-worker:
+    image: ${FILTERED_RECOVERY_WORKER_IMAGE:?}

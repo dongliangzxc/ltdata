@@ -1,0 +1,3 @@
+FROM ltdata-frontend:before-filtered-position-20261214
+RUN rm -rf /usr/share/nginx/html/*
+COPY dist/ /usr/share/nginx/html/

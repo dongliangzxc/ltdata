@@ -330,6 +330,15 @@ export default function MatchPage() {
     result?: { items: PendingItem[]; total: number }; edge?: 'first' | 'last'
   } | null>(null)
   const [selectedFilteredId, setSelectedFilteredId] = useState<number | null>(null)
+  const filteredQueryKey = JSON.stringify({ jobId: selectedJobId, keyword, searchBy, page, activeTab, sortBy })
+  const filteredLocationKey = `${filteredQueryKey}:${selectedFilteredId}`
+  const filteredLocationRef = useRef({ key: filteredLocationKey })
+  if (filteredLocationRef.current.key !== filteredLocationKey) filteredLocationRef.current = { key: filteredLocationKey }
+  const filteredLocation = filteredLocationRef.current
+  const [filteredNavigation, setFilteredNavigation] = useState<{
+    queryKey: string; location: { key: string }; before: number[]; itemId: number;
+    result?: { items: FilteredItemOut[]; total: number }; edge?: 'first' | 'last'
+  } | null>(null)
   const [reviewDetail, setReviewDetail] = useState<MatchReviewDetail | null>(null)
   const [filteredDetail, setFilteredDetail] = useState<FilteredItemOut | null>(null)
   const [reviewDetailLoading, setReviewDetailLoading] = useState(false)
@@ -692,7 +701,7 @@ export default function MatchPage() {
       sort_by: sortBy,
       page,
       page_size: 20,
-    }).then(r => r.data),
+    }).then(r => ({ ...r.data, filteredQueryKey })),
     {
       ready: selectedJobId != null,
       refreshDeps: [selectedJobId, keyword, searchBy, page, activeTab, sortBy],
@@ -768,17 +777,38 @@ export default function MatchPage() {
 
   useEffect(() => {
     if (rerunningRules || activeTab !== 'filtered') return
-    const items = filteredData?.items ?? []
-    if (items.length === 0) {
-      setSelectedFilteredId(null)
-      setFilteredDetail(null)
+    if (filteredData?.filteredQueryKey !== filteredQueryKey) return
+    if (filteredNavigation && !filteredNavigation.edge && filteredNavigation.location !== filteredLocation) {
+      setFilteredNavigation(null)
       return
     }
-    if (!selectedFilteredId || !items.some((item: FilteredItemOut) => item.id === selectedFilteredId)) {
-      setSelectedFilteredId(items[0].id)
-      setFilteredDetail(items[0])
+    const items = filteredData?.items ?? []
+    if (filteredNavigation?.queryKey === filteredQueryKey) {
+      if (!filteredNavigation.edge && filteredData !== filteredNavigation.result) return
+      const ids = items.map((item: FilteredItemOut) => item.id)
+      const next: ReturnType<typeof nextReviewPosition> = filteredNavigation.edge
+        ? { id: (filteredNavigation.edge === 'first' ? ids[0] : ids[ids.length - 1]) ?? null, page }
+        : nextReviewPosition(filteredNavigation.before, filteredNavigation.itemId, ids, filteredData.total, page)
+      if (next.page !== page) {
+        setFilteredNavigation({ ...filteredNavigation, queryKey: JSON.stringify({ ...JSON.parse(filteredQueryKey), page: next.page }), edge: next.edge, result: undefined })
+        setPage(next.page)
+        return
+      }
+      setFilteredNavigation(null)
+      setSelectedFilteredId(next.id)
+      setFilteredDetail(items.find((item: FilteredItemOut) => item.id === next.id) ?? null)
+      return
     }
-  }, [activeTab, filteredData, selectedFilteredId, rerunningRules])
+    if (filteredNavigation) setFilteredNavigation(null)
+    const selected = items.find((item: FilteredItemOut) => item.id === selectedFilteredId) ?? items[0] ?? null
+    setSelectedFilteredId(selected?.id ?? null)
+    setFilteredDetail(selected)
+  }, [activeTab, filteredData, selectedFilteredId, rerunningRules, filteredQueryKey, filteredLocation, filteredNavigation, page])
+
+  useEffect(() => {
+    if (activeTab !== 'filtered' || selectedFilteredId == null) return
+    document.querySelector(`[data-filtered-id="${selectedFilteredId}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [activeTab, selectedFilteredId, filteredData])
 
   useEffect(() => {
     if (rerunningRules || !selectedReviewId || activeTab === 'filtered') return
@@ -1686,19 +1716,34 @@ export default function MatchPage() {
   }
 
   const handleRecoverFilteredItem = async (item: FilteredItemOut) => {
+    const location = filteredLocation
+    if (activeTab !== 'filtered' || selectedJobId !== item.clean_job_id || selectedFilteredId !== item.id || filteredData?.filteredQueryKey !== filteredQueryKey || filteredLocationRef.current !== location) return
+    const navigation = { queryKey: filteredQueryKey, location, before: (filteredData?.items ?? []).map((row: FilteredItemOut) => row.id), itemId: item.id }
     setRecoveringFilteredIds(prev => new Set(prev).add(item.id))
     try {
       await recoverFilteredItem(item.id)
       message.success('已恢复到当前任务并完成匹配，可在对应复核队列查看')
       refreshJobs()
       if (transferNoticeJobRef.current !== item.clean_job_id) return
-      if (reviewLocationRef.current === reviewLocationKey) {
-        setSelectedFilteredId(current => current === item.id ? null : current)
-        setFilteredDetail(current => current?.id === item.id ? null : current)
-      }
-      refreshFiltered()
       refreshPending()
       fetchSummary()
+      // A manual selection, task/filter/page change takes priority over this save.
+      if (filteredLocationRef.current !== location || selectedFilteredId !== item.id) {
+        refreshFiltered()
+        return
+      }
+      setFilteredNavigation(navigation)
+      // useRequest leaves cancelled refresh promises pending. Do not keep the
+      // recovery action locked when the user changes task/filter during reload.
+      void refreshFilteredAsync().then(result => {
+        if (filteredLocationRef.current !== location) return
+        setFilteredNavigation({ ...navigation, result })
+      }, () => {
+        setFilteredNavigation(current => current?.location === location ? null : current)
+        message.error('商品已恢复，列表刷新失败，请刷新列表后继续处理')
+      })
+    } catch {
+      // The API interceptor reports recovery failures; retain this row for retry.
     } finally {
       setRecoveringFilteredIds(prev => { const s = new Set(prev); s.delete(item.id); return s })
     }
@@ -2538,6 +2583,7 @@ export default function MatchPage() {
                     }}
                     renderItem={(item: FilteredItemOut) => (
                       <List.Item
+                        data-filtered-id={item.id}
                         onClick={() => { setSelectedFilteredId(item.id); setFilteredDetail(item) }}
                         style={{
                           cursor: 'pointer',
@@ -2673,7 +2719,7 @@ export default function MatchPage() {
                         cancelText="取消"
                         onConfirm={() => handleRecoverFilteredItem(filteredDetail)}
                       >
-                        <Button size="small" type="primary" loading={recoveringFilteredIds.has(filteredDetail.id)}>恢复/放行</Button>
+                        <Button size="small" type="primary" loading={recoveringFilteredIds.has(filteredDetail.id) || filteredLoading}>恢复/放行</Button>
                       </Popconfirm>
                       {filteredDetail.item_url ? <a href={filteredDetail.item_url} target="_blank" rel="noreferrer"><LinkOutlined /> 打开商品</a> : null}
                     </Space>

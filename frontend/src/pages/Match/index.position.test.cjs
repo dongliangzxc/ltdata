@@ -20,7 +20,7 @@ const source=fs.readFileSync(path.join(__dirname,'index.tsx'),'utf8')
 const ast=ts.createSourceFile('index.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),handlers={};let reconcile, autoTab
 function visit(n){
  if(ts.isVariableDeclaration(n)&&['refreshReviewWorkbench','handleSelectOtherModel','handleSelectCandidate'].includes(n.name.getText(ast)))handlers[n.name.getText(ast)]=n.initializer.getText(ast)
- if(ts.isCallExpression(n)&&n.expression.getText(ast)==='useEffect'&&n.arguments[0]?.getText(ast).includes('nextReviewPosition('))reconcile=n.arguments[0].getText(ast)
+ if(ts.isCallExpression(n)&&n.expression.getText(ast)==='useEffect'&&n.arguments[0]?.getText(ast).includes('nextReviewPosition(')&&n.arguments[0]?.getText(ast).includes('pendingData'))reconcile=n.arguments[0].getText(ast)
  if(ts.isCallExpression(n)&&n.expression.getText(ast)==='useEffect'&&n.arguments[0]?.getText(ast).includes('const counts: Record<ReviewTabKey'))autoTab=n.arguments[0].getText(ast)
  ts.forEachChild(n,visit)
 }

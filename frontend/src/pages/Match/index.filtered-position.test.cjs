@@ -18,7 +18,7 @@ function harness() {
   const location = { key: 'q:3' }, calls = [], errors = []
   let nav = null, selected = 3, detail = row(3), busy = new Set([99]), page = 1, saveOK, saveNO, listOK, listNO
   const query = JSON.stringify({ jobId:7, keyword:'', searchBy:'item_name', page:1, activeTab:'filtered', sortBy:'default' })
-  const c = { activeTab:'filtered', rerunningRules:false, selectedJobId:7, selectedFilteredId:3, filteredLocation:location, filteredLocationRef:{current:location}, filteredQueryKey:query,
+  const c = {filteredActionBusyRef:{current:false},setFilteredActionBusy:()=>{},filteredSelectionScopeRef:{current:'scope'},filteredSelectionScope:'scope',setSelectedFilteredIds:()=>{}, activeTab:'filtered', rerunningRules:false, selectedJobId:7, selectedFilteredId:3, filteredLocation:location, filteredLocationRef:{current:location}, filteredQueryKey:query,
     filteredData:{items:[1,2,3,4].map(row),total:4,filteredQueryKey:query}, transferNoticeJobRef:{current:7},
     recoverFilteredItem:id=>{calls.push(['recover',id]);return new Promise((yes,no)=>{saveOK=yes;saveNO=no})},
     refreshFilteredAsync:()=>{calls.push(['list']);return new Promise((yes,no)=>{listOK=yes;listNO=no})},

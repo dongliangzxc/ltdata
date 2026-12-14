@@ -1769,8 +1769,11 @@ export const listFilteredItems = (params: Record<string, unknown>) =>
 export const recoverFilteredItem = (id: number) =>
   api.post<{ recovered: number }>(`/rules/filtered-items/${id}/recover`)
 
-export const recoverFilteredItemsBatch = (ids: number[]) =>
-  api.post('/rules/filtered-items/recover-batch', { ids })
+export const recoverFilteredItemsBatch = (ids: number[], clean_job_id?: number) =>
+  api.post<{ recovered: number }>('/rules/filtered-items/recover-batch', { ids, clean_job_id })
+
+export const excludeFilteredItem = (id: number) =>
+  api.post<{ excluded: number }>(`/rules/filtered-items/${id}/exclude`)
 
 // ─── Rules - Attr Rules ─────────────────────────────────────
 export const listAttrRuleCategories = () =>

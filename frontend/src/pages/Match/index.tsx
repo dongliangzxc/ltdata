@@ -16,7 +16,7 @@ import {
   enableMatch, avgPriceDisable, listDisabled,
   triggerExport, getExportJob, getDownloadUrl,
   getCleanMonthlyPool, rerunCleanTaskWithCurrentRules,
-  listFilteredItems, recoverFilteredItem,
+  listFilteredItems, recoverFilteredItem, recoverFilteredItemsBatch, excludeFilteredItem,
   batchConfirmMatch, previewBatchConfirmMatch, reassignInvalidModel, batchIgnoreMatches, batchExcludeMatches, batchRestoreMatches,
   classifyWhiteLabel, listWhiteLabelModels,
   searchCleanTasks, transferMatchItem, getTransferNotice, fetchAllCategories,
@@ -282,6 +282,9 @@ export default function MatchPage() {
   const [page, setPage] = useState(1)
   const [confirmingIds, setConfirmingIds] = useState<Set<number>>(new Set())
   const [recoveringFilteredIds, setRecoveringFilteredIds] = useState<Set<number>>(new Set())
+  const [selectedFilteredIds, setSelectedFilteredIds] = useState<Set<number>>(new Set())
+  const [filteredActionBusy, setFilteredActionBusy] = useState(false)
+  const filteredActionBusyRef = useRef(false)
   const [selectedModels, setSelectedModels] = useState<Record<number, number>>({})
   const [publishJobs, setPublishJobs] = useState<PublishJob[]>([])
   const hasSuccessfulPublish = publishJobs.some(job => job.status === 'done')
@@ -291,6 +294,10 @@ export default function MatchPage() {
   const [disabledLoading, setDisabledLoading] = useState(false)
   const [avgPriceThreshold, setAvgPriceThreshold] = useState(200)
   const [activeTab, setActiveTab] = useState<ReviewTabKey>('text_only')
+  const filteredSelectionScope = JSON.stringify([selectedJobId, activeTab, keyword, searchBy, sortBy])
+  const filteredSelectionScopeRef = useRef(filteredSelectionScope)
+  filteredSelectionScopeRef.current = filteredSelectionScope
+  useEffect(() => { setSelectedFilteredIds(new Set()) }, [filteredSelectionScope])
   const [selectedBatchIds, setSelectedBatchIds] = useState<Set<number>>(new Set())
   const [batchConfirming, setBatchConfirming] = useState(false)
   const [batchIgnoring, setBatchIgnoring] = useState(false)
@@ -800,6 +807,10 @@ export default function MatchPage() {
       return
     }
     if (filteredNavigation) setFilteredNavigation(null)
+    if (!items.length && page > 1) {
+      setPage(Math.max(1, Math.ceil((filteredData?.total ?? 0) / 20)))
+      return
+    }
     const selected = items.find((item: FilteredItemOut) => item.id === selectedFilteredId) ?? items[0] ?? null
     setSelectedFilteredId(selected?.id ?? null)
     setFilteredDetail(selected)
@@ -1715,16 +1726,56 @@ export default function MatchPage() {
     finally { setConfirmingIds(prev => { const next = new Set(prev); next.delete(matchId); return next }) }
   }
 
+  const handleFilteredAction = async (ids: number[], exclude = false) => {
+    if (!selectedJobId || !ids.length || filteredActionBusyRef.current) return
+    if (ids.length > 500) { message.warning('单次最多恢复 500 条，请减少勾选'); return }
+    const jobId = selectedJobId
+    const scope = filteredSelectionScope
+    const location = reviewLocationKey
+    filteredActionBusyRef.current = true
+    setFilteredActionBusy(true)
+    try {
+      const result = exclude
+        ? await excludeFilteredItem(ids[0])
+        : await recoverFilteredItemsBatch(ids, jobId)
+      message.success(exclude ? '已移入当前任务的已排除队列，可在那里撤销' : `已恢复 ${'recovered' in result.data ? result.data.recovered : 0} 条并完成匹配`)
+      refreshJobs()
+      if (transferNoticeJobRef.current !== jobId) return
+      if (filteredSelectionScopeRef.current === scope) {
+        setSelectedFilteredIds(current => new Set([...current].filter(id => !ids.includes(id))))
+      }
+      if (reviewLocationRef.current === location) {
+        setSelectedFilteredId(current => current != null && ids.includes(current) ? null : current)
+        setFilteredDetail(current => current && ids.includes(current.id) ? null : current)
+      }
+      refreshFiltered()
+      refreshPending()
+      fetchSummary()
+    } catch {
+      // The API interceptor displays the error; preserve selection for retry
+      // and consume the rejection from the confirmation popup.
+    } finally {
+      filteredActionBusyRef.current = false
+      setFilteredActionBusy(false)
+    }
+  }
+
   const handleRecoverFilteredItem = async (item: FilteredItemOut) => {
     const location = filteredLocation
     if (activeTab !== 'filtered' || selectedJobId !== item.clean_job_id || selectedFilteredId !== item.id || filteredData?.filteredQueryKey !== filteredQueryKey || filteredLocationRef.current !== location) return
     const navigation = { queryKey: filteredQueryKey, location, before: (filteredData?.items ?? []).map((row: FilteredItemOut) => row.id), itemId: item.id }
+    if (filteredActionBusyRef.current) return
+    filteredActionBusyRef.current = true
+    setFilteredActionBusy(true)
     setRecoveringFilteredIds(prev => new Set(prev).add(item.id))
     try {
       await recoverFilteredItem(item.id)
       message.success('已恢复到当前任务并完成匹配，可在对应复核队列查看')
       refreshJobs()
       if (transferNoticeJobRef.current !== item.clean_job_id) return
+      if (filteredSelectionScopeRef.current === filteredSelectionScope) {
+        setSelectedFilteredIds(current => new Set([...current].filter(id => id !== item.id)))
+      }
       refreshPending()
       fetchSummary()
       // A manual selection, task/filter/page change takes priority over this save.
@@ -1745,6 +1796,8 @@ export default function MatchPage() {
     } catch {
       // The API interceptor reports recovery failures; retain this row for retry.
     } finally {
+      filteredActionBusyRef.current = false
+      setFilteredActionBusy(false)
       setRecoveringFilteredIds(prev => { const s = new Set(prev); s.delete(item.id); return s })
     }
   }
@@ -2413,6 +2466,37 @@ export default function MatchPage() {
               children: null,
             }))}
           />
+          {activeTab === 'filtered' && (() => {
+            const pageIds = filteredData?.filteredQueryKey === filteredQueryKey ? filteredData.items.map(item => item.id) : []
+            const selectedOnPage = pageIds.filter(id => selectedFilteredIds.has(id))
+            return (
+              <Space wrap style={{ padding: '8px 12px', background: '#fafafa', marginBottom: 12 }}>
+                <Checkbox
+                  checked={pageIds.length > 0 && selectedOnPage.length === pageIds.length}
+                  indeterminate={selectedOnPage.length > 0 && selectedOnPage.length < pageIds.length}
+                  disabled={filteredLoading || filteredActionBusy || !pageIds.length}
+                  onChange={e => setSelectedFilteredIds(current => {
+                    const next = new Set(current)
+                    pageIds.forEach(id => e.target.checked ? next.add(id) : next.delete(id))
+                    return next
+                  })}
+                >全选当前页（{pageIds.length}）</Checkbox>
+                <Text type="secondary">已勾选 {selectedFilteredIds.size} 条（可跨页，单次最多500条）</Text>
+                <Popconfirm
+                  key={filteredSelectionScope + ':' + [...selectedFilteredIds].join(',')}
+                  title={`确认恢复选中的 ${selectedFilteredIds.size} 条干扰项？`}
+                  description="恢复到当前任务并立即匹配，不会自动发布。已恢复或不存在的记录自动跳过。"
+                  okText="确认批量恢复" cancelText="取消"
+                  disabled={!selectedFilteredIds.size || filteredActionBusy}
+                  onConfirm={() => handleFilteredAction([...selectedFilteredIds])}
+                >
+                  <Button type="primary" size="small" loading={filteredActionBusy}
+                    disabled={!selectedFilteredIds.size || filteredLoading || selectedFilteredIds.size > 500}>批量恢复</Button>
+                </Popconfirm>
+                <Button size="small" disabled={!selectedFilteredIds.size || filteredActionBusy} onClick={() => setSelectedFilteredIds(new Set())}>清空勾选</Button>
+              </Space>
+            )
+          })()}
           {selectedJobId && <AiConfirmAction visible={['pending', 'text_only', 'disputed'].includes(activeTab)}
             key={selectedJobId} jobId={selectedJobId} ids={[...selectedBatchIds]} crossPage={batchAllPages}
             selectPage={() => { setBatchAllPages(false); setSelectedBatchIds(new Set((pendingData?.items ?? []).map((item: PendingItem) => item.id))) }}
@@ -2571,7 +2655,7 @@ export default function MatchPage() {
                 {activeTab === 'filtered' ? (
                   <List
                     loading={filteredLoading}
-                    dataSource={filteredData?.items ?? []}
+                    dataSource={filteredData?.filteredQueryKey === filteredQueryKey ? filteredData.items : []}
                     locale={{ emptyText: '当前暂无干扰项过滤记录' }}
                     pagination={{
                       current: page,
@@ -2591,6 +2675,19 @@ export default function MatchPage() {
                           background: selectedFilteredId === item.id ? '#fff7e6' : undefined,
                         }}
                       >
+                        <Checkbox
+                          aria-label={`勾选干扰项 ${item.item_name || item.id}`}
+                          style={{ marginRight: 8, alignSelf: 'flex-start' }}
+                          checked={selectedFilteredIds.has(item.id)}
+                          disabled={filteredActionBusy || filteredLoading}
+                          onClick={e => e.stopPropagation()}
+                          onChange={e => setSelectedFilteredIds(current => {
+                            const next = new Set(current)
+                            if (e.target.checked) next.add(item.id)
+                            else next.delete(item.id)
+                            return next
+                          })}
+                        />
                         <List.Item.Meta
                           title={
                             <div>
@@ -2712,6 +2809,16 @@ export default function MatchPage() {
                     <Space>
                       <Tag color="orange">干扰过滤</Tag>
                       <Popconfirm
+                        key={`exclude-${filteredDetail.id}`}
+                        title="确认排除此干扰项？"
+                        description="移入当前任务的已排除队列，并按现有规则保存排除记录供后续同品类任务沿用；可在已排除队列撤销。不会自动发布。"
+                        okText="确认排除" cancelText="取消"
+                        onConfirm={() => handleFilteredAction([filteredDetail.id], true)}
+                        disabled={filteredActionBusy || filteredLoading}
+                      >
+                        <Button danger size="small" icon={<StopOutlined />} disabled={filteredActionBusy || filteredLoading}>排除</Button>
+                      </Popconfirm>
+                      <Popconfirm
                         key={filteredDetail.id}
                         title="确认恢复此干扰项？"
                         description="恢复后立即匹配此商品，进入当前任务的对应复核队列，不会自动发布。"
@@ -2719,7 +2826,7 @@ export default function MatchPage() {
                         cancelText="取消"
                         onConfirm={() => handleRecoverFilteredItem(filteredDetail)}
                       >
-                        <Button size="small" type="primary" loading={recoveringFilteredIds.has(filteredDetail.id) || filteredLoading}>恢复/放行</Button>
+                        <Button size="small" type="primary" disabled={filteredActionBusy} loading={recoveringFilteredIds.has(filteredDetail.id) || filteredLoading}>恢复/放行</Button>
                       </Popconfirm>
                       {filteredDetail.item_url ? <a href={filteredDetail.item_url} target="_blank" rel="noreferrer"><LinkOutlined /> 打开商品</a> : null}
                     </Space>

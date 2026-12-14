@@ -6,7 +6,7 @@ OUT=Path(os.environ.get('QA_OUTPUT_DIR',ROOT/'outputs/filtered-recovery-20261214
 RUNTIME=Path(tempfile.mkdtemp(prefix='luotu-filtered-recovery-'))
 with socket.socket() as s:s.bind(('127.0.0.1',0));PORT=s.getsockname()[1]
 os.environ.update(DATABASE_URL=f'sqlite:///{RUNTIME}/main.db',ANALYTICS_DATABASE_URL=f'sqlite:///{RUNTIME}/analytics.db',UPLOAD_DIR=str(RUNTIME/'uploads'),EXPORT_DIR=str(RUNTIME/'exports'),CLEAN_BACKGROUND_ENABLED='true',TRANSLATION_ENABLED='false',LLM_ENABLED='false',OPENCODE_API_KEY='',SECRET_KEY='disposable-recovery-qa')
-sys.path.insert(0,str(ROOT/'backend'))
+sys.path.insert(0,str(os.environ.get('QA_BACKEND',ROOT/'backend')))
 from app.core import security
 from passlib.context import CryptContext
 security.pwd_context=CryptContext(schemes=['pbkdf2_sha256'])

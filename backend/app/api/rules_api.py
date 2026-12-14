@@ -971,11 +971,12 @@ def _recover_one(fi: FilteredItem, db: Session) -> None:
     fi.recovered_at = datetime.utcnow()
 
 
-def _recover_filtered_items(db: Session, current_user: User, ids: list[int], *, single=False) -> int:
+def _recover_filtered_items(db: Session, current_user: User, ids: list[int], *, single=False, clean_job_id=None, exclude=False) -> int:
     def pending():
-        return _filter_visible_filtered_items(db.query(FilteredItem), db, current_user).filter(
+        query = _filter_visible_filtered_items(db.query(FilteredItem), db, current_user).filter(
             FilteredItem.id.in_(ids), FilteredItem.is_recovered == 0,
         )
+        return query.filter(FilteredItem.clean_job_id == clean_job_id) if clean_job_id is not None else query
 
     rows = pending().all()
     if single and not rows:
@@ -1002,6 +1003,33 @@ def _recover_filtered_items(db: Session, current_user: User, ids: list[int], *, 
         if missing:
             # Never rebuild the whole task or replace an existing manual result.
             run_match(db, job.id, raw_data_ids=missing, commit=False, strict_audit=True)
+        if exclude:
+            # Use the same snapshot/store semantics as the review queue, without
+            # committing between restoration and exclusion.
+            from app.api.match_api import _snapshot_prev_state, _clean_job_category_code
+            from app.services.exclusion_store import upsert_exclusion_for_raw
+            for mr in db.query(MatchResult).filter(
+                MatchResult.clean_job_id == job.id, MatchResult.raw_data_id.in_(raw_ids),
+            ).all():
+                if mr.match_status != 'excluded':
+                    _snapshot_prev_state(mr)
+                    mr.match_status = 'excluded'
+                    mr.model_id = None
+                    mr.matched_by = 'manual'
+                    mr.dispute_reason = None
+                    mr.review_note = '干扰项人工排除'
+                    mr.reviewed_at = datetime.utcnow()
+                raw = db.get(RawDataRecord, mr.raw_data_id)
+                upsert_exclusion_for_raw(db, raw, _clean_job_category_code(db, job.id),
+                                         reason=mr.review_note, source='manual')
+            # Legacy duplicate archives must not keep an excluded row visible.
+            for archive in db.query(FilteredItem).filter(
+                FilteredItem.clean_job_id == job.id, FilteredItem.raw_data_id.in_(raw_ids),
+                FilteredItem.is_recovered == 0,
+            ).all():
+                archive.is_recovered = 1
+                archive.recovered_at = datetime.utcnow()
+            db.flush()
         job.row_out = db.query(CleanedDataRecord).filter_by(clean_job_id=job.id).count()
         job.row_filtered = db.query(FilteredItem).filter_by(clean_job_id=job.id, is_recovered=0).count()
         job.updated_at = datetime.utcnow()
@@ -1010,13 +1038,14 @@ def _recover_filtered_items(db: Session, current_user: User, ids: list[int], *, 
 
 
 class BatchRecoverIn(BaseModel):
-    ids: list[int]
+    ids: list[Annotated[int, Field(strict=True, gt=0)]] = Field(max_length=500)
+    clean_job_id: Optional[Annotated[int, Field(strict=True, gt=0)]] = None
 
 
 @router.post("/filtered-items/recover-batch")
 def recover_filtered_items_batch(body: BatchRecoverIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     try:
-        return {"recovered": _recover_filtered_items(db, current_user, body.ids)}
+        return {"recovered": _recover_filtered_items(db, current_user, body.ids, clean_job_id=body.clean_job_id)}
     except Exception:
         db.rollback()
         raise
@@ -1026,6 +1055,15 @@ def recover_filtered_items_batch(body: BatchRecoverIn, db: Session = Depends(get
 def recover_filtered_item(fi_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     try:
         return {"recovered": _recover_filtered_items(db, current_user, [fi_id], single=True)}
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post("/filtered-items/{fi_id}/exclude")
+def exclude_filtered_item(fi_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    try:
+        return {"excluded": _recover_filtered_items(db, current_user, [fi_id], single=True, exclude=True)}
     except Exception:
         db.rollback()
         raise

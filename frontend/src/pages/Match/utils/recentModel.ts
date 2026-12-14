@@ -22,9 +22,10 @@ export function createRecentModelSelection() {
         modelId = nextModelId
       }
     },
-    searchValue(options: { value: number; label: string }[]) {
-      // 型号删除/不再可见时，不回填失效的旧文案。
-      return options.find(option => option.value === modelId)?.label || ''
+    displayOptions<T extends { value: number }>(options: T[], keyword: string): T[] {
+      // 记忆只作为下拉推荐，输入框只显示用户实际输入；按ID保持同名型号隔离。
+      const recent = options.find(option => option.value === modelId)
+      return !keyword.trim() && recent ? [recent] : options
     },
   }
 }

@@ -455,10 +455,12 @@ export default function MatchPage() {
   const [modelSearchLoading, setModelSearchLoading] = useState(false)
   const [modelSearchValue, setModelSearchValue] = useState('')
   const modelSearchSeqRef = useRef(0)
-  const modelSearchEditRef = useRef(0)
   const [recentModelSelection] = useState(() => createRecentModelSelection())
   const [modelOptionsLoader] = useState(() => createModelOptionsLoader())
-  const modelSelectOptions = useMemo(() => buildModelSelectOptions(modelOptions), [modelOptions])
+  const allModelSelectOptions = useMemo(() => buildModelSelectOptions(modelOptions), [modelOptions])
+  const modelSelectOptions = useMemo(() => recentModelSelection.displayOptions(
+    allModelSelectOptions, modelSearchValue,
+  ), [allModelSelectOptions, modelSearchValue, recentModelSelection])
   const [createModelOpen, setCreateModelOpen] = useState(false)
   const [createModelContext, setCreateModelContext] = useState<'review' | 'batch'>('review')
   const [batchConfirmModalOpen, setBatchConfirmModalOpen] = useState(false)
@@ -556,7 +558,6 @@ export default function MatchPage() {
 
   useEffect(() => {
     modelSearchSeqRef.current += 1
-    modelSearchEditRef.current += 1
     setModelSearchValue('')
     setModelOptions([])
     setModelSearchLoading(false)
@@ -564,17 +565,12 @@ export default function MatchPage() {
 
   const handleModelSearch = async () => {
     const searchSeq = ++modelSearchSeqRef.current
-    const editRevision = ++modelSearchEditRef.current
     setModelSearchValue('')
     setModelSearchLoading(true)
     try {
       const models = await modelOptionsLoader.load(reviewDetail?.category_code || undefined)
       if (searchSeq !== modelSearchSeqRef.current) return
-      const options = models.map(modelOptionFromModel)
-      setModelOptions(options)
-      if (editRevision === modelSearchEditRef.current) {
-        setModelSearchValue(recentModelSelection.searchValue(buildModelSelectOptions(options)))
-      }
+      setModelOptions(models.map(modelOptionFromModel))
     } catch {
       // handled by interceptor
     } finally {
@@ -2839,16 +2835,12 @@ export default function MatchPage() {
                             optionRender={option => <span style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{option.label}</span>}
                             allowClear
                             searchValue={modelSearchValue}
-                            onSearch={value => {
-                              modelSearchEditRef.current += 1
-                              setModelSearchValue(value)
-                            }}
+                            onSearch={setModelSearchValue}
                             filterOption={(input, option) => (option?.searchText || '').includes(input.trim().toLocaleLowerCase())}
                             onDropdownVisibleChange={open => {
                               if (open) void handleModelSearch()
                               else {
                                 modelSearchSeqRef.current += 1
-                                modelSearchEditRef.current += 1
                                 setModelSearchValue('')
                                 setModelSearchLoading(false)
                               }

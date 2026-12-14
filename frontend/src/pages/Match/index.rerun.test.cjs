@@ -17,4 +17,4 @@ assert.match(source, /if \(rerunningRules \|\| !selectedReviewId \|\| activeTab 
 assert.match(source, /if \(rerunningRules \|\| activeTab === 'filtered'\) return/)
 
 assert.match(source, /if \(!summary \|\| rerunningRules \|\| activeTab === 'filtered'\) return/)
-assert.match(source, /summary && \(summary.total > 0 \|\| \(filteredData\?\.total \?\? 0\) > 0\)/)
+assert.match(source, /summary && \(summary.total > 0 \|\| \(filteredData\?\.total \?\? 0\) > 0 \|\| activeTab === 'filtered'\)/)

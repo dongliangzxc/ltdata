@@ -283,6 +283,8 @@ export default function MatchPage() {
   const [confirmingIds, setConfirmingIds] = useState<Set<number>>(new Set())
   const [recoveringFilteredIds, setRecoveringFilteredIds] = useState<Set<number>>(new Set())
   const [selectedFilteredIds, setSelectedFilteredIds] = useState<Set<number>>(new Set())
+  const [reasonInput, setReasonInput] = useState('')
+  const [reasonKeyword, setReasonKeyword] = useState('')
   const [filteredActionBusy, setFilteredActionBusy] = useState(false)
   const filteredActionBusyRef = useRef(false)
   const [selectedModels, setSelectedModels] = useState<Record<number, number>>({})
@@ -294,7 +296,7 @@ export default function MatchPage() {
   const [disabledLoading, setDisabledLoading] = useState(false)
   const [avgPriceThreshold, setAvgPriceThreshold] = useState(200)
   const [activeTab, setActiveTab] = useState<ReviewTabKey>('text_only')
-  const filteredSelectionScope = JSON.stringify([selectedJobId, activeTab, keyword, searchBy, sortBy])
+  const filteredSelectionScope = JSON.stringify([selectedJobId, activeTab, keyword, searchBy, sortBy, reasonKeyword])
   const filteredSelectionScopeRef = useRef(filteredSelectionScope)
   filteredSelectionScopeRef.current = filteredSelectionScope
   useEffect(() => { setSelectedFilteredIds(new Set()) }, [filteredSelectionScope])
@@ -315,6 +317,8 @@ export default function MatchPage() {
     setSummary(null)
     setPage(1)
     setPublishJobs([])
+    setReasonInput('')
+    setReasonKeyword('')
     setSelectedReviewId(null)
     setSelectedFilteredId(null)
     setReviewDetail(null)
@@ -337,7 +341,7 @@ export default function MatchPage() {
     result?: { items: PendingItem[]; total: number }; edge?: 'first' | 'last'
   } | null>(null)
   const [selectedFilteredId, setSelectedFilteredId] = useState<number | null>(null)
-  const filteredQueryKey = JSON.stringify({ jobId: selectedJobId, keyword, searchBy, page, activeTab, sortBy })
+  const filteredQueryKey = JSON.stringify({ jobId: selectedJobId, keyword, searchBy, page, activeTab, sortBy, reasonKeyword })
   const filteredLocationKey = `${filteredQueryKey}:${selectedFilteredId}`
   const filteredLocationRef = useRef({ key: filteredLocationKey })
   if (filteredLocationRef.current.key !== filteredLocationKey) filteredLocationRef.current = { key: filteredLocationKey }
@@ -700,9 +704,21 @@ export default function MatchPage() {
     }
   )
 
+  const applyReasonFilter = (value: string) => {
+    const next = value.trim()
+    setReasonInput(next)
+    setReasonKeyword(next)
+    setFilteredNavigation(null)
+    setPage(1)
+    setSelectedFilteredIds(new Set())
+    setSelectedFilteredId(null)
+    setFilteredDetail(null)
+  }
+
   const { data: filteredData, loading: filteredLoading, refresh: refreshFiltered, refreshAsync: refreshFilteredAsync } = useRequest(
     () => listFilteredItems({
       clean_job_id: selectedJobId!,
+      reason_keyword: activeTab === 'filtered' ? reasonKeyword || undefined : undefined,
       keyword: keyword || undefined,
       search_by: searchBy === 'brand_code' ? 'item_name' : searchBy,
       sort_by: sortBy,
@@ -711,7 +727,7 @@ export default function MatchPage() {
     }).then(r => ({ ...r.data, filteredQueryKey })),
     {
       ready: selectedJobId != null,
-      refreshDeps: [selectedJobId, keyword, searchBy, page, activeTab, sortBy],
+      refreshDeps: [selectedJobId, keyword, searchBy, page, activeTab, sortBy, reasonKeyword],
     }
   )
 
@@ -2261,7 +2277,7 @@ export default function MatchPage() {
         <Alert type="error" message={`匹配出错：${matchProgress.error}`} showIcon />
       )}
 
-      {!isModelView && summary && (summary.total > 0 || (filteredData?.total ?? 0) > 0) && (
+      {!isModelView && summary && (summary.total > 0 || (filteredData?.total ?? 0) > 0 || activeTab === 'filtered') && (
         <Card>
           <Row gutter={16}>
             <Col span={3}><Statistic title="总条数" value={summaryView?.total ?? 0} /></Col>
@@ -2301,7 +2317,7 @@ export default function MatchPage() {
         </Card>
       )}
 
-      {!isModelView && summary && (summary.total > 0 || (filteredData?.total ?? 0) > 0) && (
+      {!isModelView && summary && (summary.total > 0 || (filteredData?.total ?? 0) > 0 || activeTab === 'filtered') && (
         <Card
           title={
             <Space>
@@ -2429,6 +2445,8 @@ export default function MatchPage() {
             onChange={key => {
               const nextTab = key as ReviewTabKey
               setActiveTab(nextTab)
+              setReasonInput('')
+              setReasonKeyword('')
               setPage(1)
               setCategoryName(undefined)
               setSortBy('default')
@@ -2471,6 +2489,21 @@ export default function MatchPage() {
             const selectedOnPage = pageIds.filter(id => selectedFilteredIds.has(id))
             return (
               <Space wrap style={{ padding: '8px 12px', background: '#fafafa', marginBottom: 12 }}>
+                <Text>过滤原因</Text>
+                <Input.Search
+                  aria-label="过滤原因关键词"
+                  placeholder="输入过滤原因关键词"
+                  value={reasonInput}
+                  maxLength={500}
+                  allowClear
+                  enterButton="筛选"
+                  style={{ width: 320 }}
+                  onChange={e => {
+                    setReasonInput(e.target.value)
+                    if (!e.target.value) applyReasonFilter('')
+                  }}
+                  onSearch={applyReasonFilter}
+                />
                 <Checkbox
                   checked={pageIds.length > 0 && selectedOnPage.length === pageIds.length}
                   indeterminate={selectedOnPage.length > 0 && selectedOnPage.length < pageIds.length}
@@ -3241,7 +3274,7 @@ export default function MatchPage() {
         </Card>
       )}
 
-      {!isModelView && summary && summary.total === 0 && (filteredData?.total ?? 0) === 0 && (
+      {!isModelView && summary && summary.total === 0 && (filteredData?.total ?? 0) === 0 && activeTab !== 'filtered' && (
         <Card>
           <Text type="secondary">该任务暂无匹配结果，请稍后刷新；如任务失败，可使用「重新匹配」。</Text>
         </Card>

@@ -847,6 +847,7 @@ def _filter_visible_filtered_items(query, db: Session, current_user: User):
 def list_filtered_items(
     clean_job_id: Optional[int] = Query(None),
     keyword: Optional[str] = Query(None),
+    reason_keyword: Optional[str] = Query(None, max_length=500),
     search_by: str = Query("item_name"),
     sort_by: str = Query("default"),
     page: int = Query(1, ge=1),
@@ -869,6 +870,11 @@ def list_filtered_items(
     condition = contains_any([getattr(RawDataRecord, search_by)], keyword)
     if condition is not None:
         q = q.filter(condition)
+
+    # Search the historical reason snapshot literally; %, _ and / are text.
+    reason = (reason_keyword or "").strip()
+    if reason:
+        q = q.filter(FilteredItem.matched_reason.contains(reason, autoescape=True))
 
     total = q.count()
     # Sort the entire search result before paging; preserve legacy default order.

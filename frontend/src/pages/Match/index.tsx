@@ -11,7 +11,7 @@ import { useRequest } from 'ahooks'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import {
   listCleanJobs, runMatch, getMatchProgress, getMatchSummary, listPendingMatches,
-  confirmMatch, revertMatch, listModels, runPublish, listPublishJobs,
+  confirmMatch, revertMatch, runPublish, listPublishJobs,
   getMatchReviewDetail,
   enableMatch, avgPriceDisable, listDisabled,
   triggerExport, getExportJob, getDownloadUrl,
@@ -82,8 +82,6 @@ const renderMatchSource = (source?: string | null) => {
 
 const getTopCandidate = (item: PendingItem): MatchCandidateOut | undefined =>
   item.candidates?.slice().sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))[0]
-
-const modelChoiceLabel = (model: ModelOption): string => formatModelLabel(model)
 
 const candidateDistributionLabel = (
   brand_code: string | null | undefined,
@@ -578,21 +576,25 @@ export default function MatchPage() {
     }
   }
 
-  const handleBatchModelSearch = async (keyword: string) => {
-    if (!keyword.trim()) return
+  const batchModelSelectOptions = useMemo(() => buildModelSelectOptions(batchModelOptions), [batchModelOptions])
+
+  useEffect(() => {
+    batchModelSearchSeqRef.current += 1
+    setBatchModelOptions([])
+    setBatchModelId(null)
+    setBatchModelSearchLoading(false)
+  }, [selectedJobId, selectedJob?.category_code, selectedJob?.dispatch_category_code, batchConfirmModalOpen, invalidModelModalOpen])
+
+  const handleBatchModelSearch = async () => {
     const searchSeq = batchModelSearchSeqRef.current + 1
     batchModelSearchSeqRef.current = searchSeq
     setBatchModelSearchLoading(true)
     try {
-      const res = await listModels({
-        keyword,
-        page: 1,
-        page_size: 50,
-        category_code: selectedJob?.category_code || selectedJob?.dispatch_category_code || undefined,
-        exclude_placeholder: false,
-      }).then(r => r.data)
+      const models = await modelOptionsLoader.load(selectedJob?.category_code || selectedJob?.dispatch_category_code || undefined)
       if (searchSeq !== batchModelSearchSeqRef.current) return
-      setBatchModelOptions((res.items ?? []).map(modelOptionFromModel))
+      setBatchModelOptions(models.map(modelOptionFromModel))
+    } catch {
+      // handled by interceptor; the loader discards failed pages so reopening can retry
     } finally {
       if (searchSeq === batchModelSearchSeqRef.current) setBatchModelSearchLoading(false)
     }
@@ -609,6 +611,8 @@ export default function MatchPage() {
     setModelSearchLoading(false)
     const option = modelOptionFromModel(model)
     if (createModelContext === 'batch') {
+      batchModelSearchSeqRef.current += 1
+      setBatchModelSearchLoading(false)
       setBatchModelOptions(prev => {
         const exists = prev.some(item => item.id === model.id)
         return exists ? prev : [option, ...prev]
@@ -3135,14 +3139,11 @@ export default function MatchPage() {
               value={batchModelId ?? undefined}
               placeholder="搜索并选择确认型号"
               style={{ flex: 1 }}
-              filterOption={false}
-              onSearch={handleBatchModelSearch}
+              filterOption={(input, option) => (option?.searchText ?? '').includes(input.trim().toLocaleLowerCase())}
+              onDropdownVisibleChange={open => { if (open) void handleBatchModelSearch() }}
               onChange={(value) => setBatchModelId(value ?? null)}
               loading={batchModelSearchLoading}
-              options={batchModelOptions.map(m => ({
-                value: m.id,
-                label: modelChoiceLabel(m),
-              }))}
+              options={batchModelSelectOptions}
             />
             <Button icon={<PlusOutlined />} onClick={() => { setCreateModelContext('batch'); setCreateModelOpen(true) }}>
               新建型号
@@ -3209,14 +3210,11 @@ export default function MatchPage() {
               value={batchModelId ?? undefined}
               placeholder="搜索并选择要指定的型号"
               style={{ flex: 1 }}
-              filterOption={false}
-              onSearch={handleBatchModelSearch}
+              filterOption={(input, option) => (option?.searchText ?? '').includes(input.trim().toLocaleLowerCase())}
+              onDropdownVisibleChange={open => { if (open) void handleBatchModelSearch() }}
               onChange={(value) => setBatchModelId(value ?? null)}
               loading={batchModelSearchLoading}
-              options={batchModelOptions.map(m => ({
-                value: m.id,
-                label: modelChoiceLabel(m),
-              }))}
+              options={batchModelSelectOptions}
             />
             <Button icon={<PlusOutlined />} onClick={() => { setCreateModelContext('batch'); setCreateModelOpen(true) }}>
               新建型号

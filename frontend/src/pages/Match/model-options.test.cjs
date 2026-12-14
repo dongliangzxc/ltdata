@@ -69,13 +69,12 @@ async function main() {
   assert.notEqual(boundaries.find(o => o.value === 24).label, boundaries.find(o => o.value === 25).label)
   assert.equal(boundaries.length, 6, '相同文案的不同型号ID仍须保留，不能改变实际选型')
   const pageSource = fs.readFileSync(path.join(__dirname, 'index.tsx'), 'utf8')
-  const helpers = pageSource.slice(pageSource.indexOf('const modelChoiceLabel'), pageSource.indexOf('const isCandidateValidForBatch'))
+  const helpers = pageSource.slice(pageSource.indexOf('const candidateDistributionLabel'), pageSource.indexOf('const isCandidateValidForBatch'))
   const helperModule = { exports: {} }
-  new Function('formatModelLabel', 'exports', ts.transpileModule(helpers + '\nexport { modelChoiceLabel, candidateDistributionLabel }', {
+  new Function('formatModelLabel', 'exports', ts.transpileModule(helpers + '\nexport { candidateDistributionLabel }', {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText)(labelModule.exports.formatModelLabel, helperModule.exports)
   const fixture = { id: 30, brand_code: '无品牌', series: '太阳能系列', model_code: '-', model_name: '-' }
-  assert.equal(helperModule.exports.modelChoiceLabel(fixture), '[无品牌] 太阳能系列 -', '批量确认及失效重指定应显示系列')
   assert.equal(helperModule.exports.candidateDistributionLabel(fixture.brand_code, fixture.model_code, fixture.model_name, fixture.series), '[无品牌] 太阳能系列 -', '批量预览与选择文案一致')
   for (const keyword of ['xdf', '新东方', 'k10', '学习机']) {
     assert.ok(xdf.searchText.includes(keyword), `搜索索引应覆盖 ${keyword}`)
@@ -89,6 +88,13 @@ async function main() {
   assert.deepEqual(calls.map(c => c.page), [1, 2])
   assert.ok(calls.every(c => c.category_code === 'dictionary' && c.exclude_placeholder === false))
   assert.ok(calls.every(c => !c.keyword), '打开和清空搜索均应可显示当前品类全部型号')
+
+  calls.length = 0
+  response = ({ page }) => ({ total: 2056, items: page === 1 ? firstPage : Array.from({length:56},(_,i)=>({id:2001+i,brand_code:'小天才',model_code:i===55?'待补':`Z${i}`})) })
+  const complete = await loadAllModelOptions('kids_smartwatch')
+  assert.equal(complete.length,2056)
+  assert.equal(complete.at(-1).model_code,'待补','待补不能因超50或2000条消失')
+  assert.equal(buildModelSelectOptions(complete).find(o=>o.value===2056).label,'[小天才] 待补')
 
   calls.length = 0
   response = () => ({ total: 0, items: [] })

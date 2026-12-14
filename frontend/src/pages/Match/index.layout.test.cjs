@@ -165,7 +165,7 @@ const batchActionsIndex = source.indexOf('<SameTitleBatchActions');
 const attributeInsightIndex = source.indexOf('<AttributeInsightCard detail={reviewDetail} />');
 const modelSearchPlaceholderIndex = source.indexOf('placeholder="搜索/选择其他型号确认"');
 const createModelButtonIndex = source.indexOf('新建型号');
-const modelSearchApiIndex = source.indexOf('const res = await listModels({');
+const modelSearchApiIndex = source.indexOf('const models = await modelOptionsLoader.load(');
 const selectOtherModelIndex = source.indexOf('handleSelectOtherModel');
 const systemSourceIndex = source.indexOf('<Descriptions.Item label="系统来源">{renderMatchSource(reviewDetail.match_source)}</Descriptions.Item>');
 assert.equal(source.indexOf('<span>已匹配 / 已确认条目</span>'), -1, 'reviewed table title should not exist');

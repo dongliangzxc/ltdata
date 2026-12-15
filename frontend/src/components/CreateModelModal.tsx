@@ -249,6 +249,33 @@ export default function CreateModelModal({
             }}
           >
             <Form form={form} layout="vertical" style={{ marginTop: 8 }}>
+          <Divider orientation="left" plain style={{ fontSize: 13, color: '#666' }}>基础信息</Divider>
+          <Row gutter={12}>
+            <Col span={12}>
+              {defaultCategoryCode ? (
+                <Form.Item label="品类">
+                  <Input value={defaultCategoryName || defaultCategoryCode} disabled />
+                </Form.Item>
+              ) : (
+                <Form.Item label="品类" name="category_code">
+                  <Select
+                    disabled={saving}
+                    allowClear
+                    showSearch
+                    placeholder="请选择品类"
+                    options={categoryOptions}
+                    filterOption={(input, option) => String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())}
+                  />
+                </Form.Item>
+              )}
+            </Col>
+            <Col span={12}>
+              <Form.Item label="状态" name="status" initialValue="active">
+                <Select options={[{ value: 'active', label: '启用' }, { value: 'inactive', label: '停用' }]} />
+              </Form.Item>
+            </Col>
+          </Row>
+
           <Divider orientation="left" plain style={{ fontSize: 13, color: '#666' }}>品牌信息</Divider>
           {brandSuggestion && (
             <Alert
@@ -284,45 +311,6 @@ export default function CreateModelModal({
             </Col>
           </Row>
 
-          <Divider orientation="left" plain style={{ fontSize: 13, color: '#666' }}>型号信息</Divider>
-          <Row gutter={12}>
-            <Col span={12}>
-              <Form.Item label="型号码" name="model_code">
-                <Input placeholder="可留空（存空值）" />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item label="型号名称" name="model_name">
-                <Input placeholder="如 Osmo Action 4" />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Row gutter={12}>
-            <Col span={12}>
-              {defaultCategoryCode ? (
-                <Form.Item label="品类">
-                  <Input value={defaultCategoryName || defaultCategoryCode} disabled />
-                </Form.Item>
-              ) : (
-                <Form.Item label="品类" name="category_code">
-                  <Select
-                    disabled={saving}
-                    allowClear
-                    showSearch
-                    placeholder="请选择品类"
-                    options={categoryOptions}
-                    filterOption={(input, option) => String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())}
-                  />
-                </Form.Item>
-              )}
-            </Col>
-            <Col span={12}>
-              <Form.Item label="状态" name="status" initialValue="active">
-                <Select options={[{ value: 'active', label: '启用' }, { value: 'inactive', label: '停用' }]} />
-              </Form.Item>
-            </Col>
-          </Row>
-
           {selectedExtraFields.length > 0 && (
             <>
               <Divider orientation="left" plain style={{ fontSize: 13, color: '#666' }}>品类扩展字段</Divider>
@@ -342,6 +330,20 @@ export default function CreateModelModal({
               </Row>
             </>
           )}
+
+          <Divider orientation="left" plain style={{ fontSize: 13, color: '#666' }}>型号信息</Divider>
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item label="型号码" name="model_code">
+                <Input placeholder="可留空（存空值）" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item label="型号名称" name="model_name">
+                <Input placeholder="如 Osmo Action 4" />
+              </Form.Item>
+            </Col>
+          </Row>
 
           <Divider orientation="left" plain style={{ fontSize: 13, color: '#666' }}>品类属性 / 品类字段要求</Divider>
           {allowDeferredSpecs && <div style={{ marginBottom: 12 }}>

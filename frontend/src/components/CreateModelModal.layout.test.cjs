@@ -1,0 +1,43 @@
+// Render the production component with metadata fixtures; assert visible field order.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+const ts = require('typescript')
+const React = require('react')
+const { renderToStaticMarkup } = require('react-dom/server')
+const source = fs.readFileSync(path.join(__dirname, 'CreateModelModal.tsx'), 'utf8')
+const extras = [
+  { id: 1, category_code: 'tablet', field_key: 'series', field_label: '产品系列', required: 1 },
+  { id: 2, category_code: 'new_category', field_key: 'series', field_label: '产品系列', required: 0 },
+]
+const container = ({ children }) => React.createElement('div', null, children)
+const Form = Object.assign(container, {
+  useForm: () => [{}], useWatch: () => undefined,
+  Item: ({ label, children }) => React.createElement('section', { 'data-label': label }, children),
+})
+const moduleMock = { exports: {} }
+const sandbox = {
+  module: moduleMock, exports: moduleMock.exports,
+  require(name) {
+    if (name === 'react') return { ...React, useState: initial => [initial, () => {}], useMemo: fn => fn(), useEffect() {}, useRef: value => ({ current: value }) }
+    if (name === 'react/jsx-runtime') return require(name)
+    if (name === 'antd') return { Form, Typography: { Text: container }, Radio: { Group: container }, ...Object.fromEntries(['Alert', 'Button', 'Col', 'Divider', 'Input', 'InputNumber', 'Modal', 'Row', 'Select', 'Spin'].map(k => [k, container])) }
+    if (name === '@ant-design/icons') return { PlusOutlined: container }
+    if (name === 'ahooks') return { useRequest: () => ({ data: extras }) }
+    if (name.endsWith('/CreateBrandModal') || name.endsWith('/HoverZoomImage')) return { default: () => null, __esModule: true }
+    if (name.includes('/services/') || name.includes('/utils/')) return {}
+    throw new Error(name)
+  },
+}
+vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 } }).outputText, sandbox)
+const Modal = moduleMock.exports.default
+for (const category of ['tablet', 'vrar', 'new_category', null]) {
+  const html = renderToStaticMarkup(React.createElement(Modal, { open: true, onCancel() {}, defaultCategoryCode: category }))
+  const fields = [...html.matchAll(/data-label="([^"]*)"/g)].map(m => m[1]).filter(x => x.trim())
+  const expected = ['品类', '状态', '品牌', ...(['tablet', 'new_category'].includes(category) ? ['产品系列'] : []), '型号码', '型号名称']
+  assert.deepEqual(fields.slice(0, expected.length), expected, `${category}: field order must match the marked design`)
+  assert.equal(html.includes('品类扩展字段'), ['tablet', 'new_category'].includes(category), 'unconfigured categories must hide the whole empty section')
+  assert(html.includes('新建品牌'), 'inline create-brand entry must remain reachable')
+}
+console.log('CreateModelModal rendered order and configured/unconfigured/new category visibility passed')

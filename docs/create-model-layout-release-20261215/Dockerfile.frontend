@@ -1,0 +1,4 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+RUN find /usr/share/nginx/html -mindepth 1 -delete
+COPY . /usr/share/nginx/html/

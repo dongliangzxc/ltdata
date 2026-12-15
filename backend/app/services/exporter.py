@@ -100,6 +100,25 @@ def _matched_base_cn_names() -> list[str]:
 PAGE_SIZE = 5000
 EXPORTABLE_CLEAN_JOB_STATUSES = ("reviewing", "done", "published")
 
+# 已确认的历史字段改名：表头继续采用当前定义，仅读取同品类的旧值。
+# 当前名称存在（包括人工清空）时优先，避免旧值覆盖新的维护结果。
+SPEC_NAME_ALIASES = {
+    "smart_lock": {
+        "续航方式": "续航方案",
+        "人员检测": "人员监测",
+        "人脸识别": "人脸识别开锁",
+        "指静脉": "指静脉开锁",
+        "掌静脉": "掌静脉开锁",
+    },
+}
+
+
+def _export_spec_value(category_code: str, specs: dict[str, str], name: str):
+    if name in specs:
+        return specs[name]
+    legacy_name = SPEC_NAME_ALIASES.get(category_code, {}).get(name)
+    return specs.get(legacy_name, "") if legacy_name else ""
+
 
 def _iter_keyset(query, id_col, page_size: int = PAGE_SIZE):
     """按主键升序 keyset 分页遍历查询结果。
@@ -559,7 +578,7 @@ def _export_match_jobs(
                     for field in custom_fields
                 ]
                 + [row.get(field) for field in MATCHED_ADJUSTMENT_FIELD_NAMES]
-                + [model_specs.get(sn, "") for sn in spec_names]
+                + [_export_spec_value(cat_code, model_specs, sn) for sn in spec_names]
             )
 
     pending_sheet = None

@@ -1,0 +1,474 @@
+{
+  "definitions": [
+    {
+      "category_code": "smart_lock",
+      "spec_name": "把手形态",
+      "required": 0,
+      "sort_order": 1
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "智能互联",
+      "required": 0,
+      "sort_order": 2
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "连接方式",
+      "required": 0,
+      "sort_order": 3
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "摄像头像素",
+      "required": 0,
+      "sort_order": 5
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "屏幕尺寸",
+      "required": 0,
+      "sort_order": 4
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "续航方式",
+      "required": 0,
+      "sort_order": 6
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "电池容量",
+      "required": 0,
+      "sort_order": 7
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "标称续航",
+      "required": 0,
+      "sort_order": 8
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "上锁方式",
+      "required": 0,
+      "sort_order": 9
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "门铃",
+      "required": 0,
+      "sort_order": 10
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "对讲功能",
+      "required": 0,
+      "sort_order": 11
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "人员检测",
+      "required": 0,
+      "sort_order": 12
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "童锁",
+      "required": 0,
+      "sort_order": 13
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "存储方式",
+      "required": 0,
+      "sort_order": 14
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "中框材质",
+      "required": 0,
+      "sort_order": 15
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "面板材质",
+      "required": 0,
+      "sort_order": 16
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "技术商/版本",
+      "required": 0,
+      "sort_order": 17
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "指纹开锁",
+      "required": 0,
+      "sort_order": 18
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "人脸识别",
+      "required": 0,
+      "sort_order": 19
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "人脸",
+      "required": 0,
+      "sort_order": 20
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "智能猫眼",
+      "required": 0,
+      "sort_order": 21
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "室内屏幕",
+      "required": 0,
+      "sort_order": 22
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "指静脉",
+      "required": 0,
+      "sort_order": 23
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "掌静脉",
+      "required": 0,
+      "sort_order": 24
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "摄像头",
+      "required": 0,
+      "sort_order": 25
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "市场形态",
+      "required": 0,
+      "sort_order": 26
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "密码开锁",
+      "required": 0,
+      "sort_order": 27
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "钥匙开锁",
+      "required": 0,
+      "sort_order": 28
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "磁卡开锁",
+      "required": 0,
+      "sort_order": 29
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "蓝牙开锁",
+      "required": 0,
+      "sort_order": 30
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "NFC开锁",
+      "required": 0,
+      "sort_order": 31
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "远程开锁",
+      "required": 0,
+      "sort_order": 32
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "APP开锁",
+      "required": 0,
+      "sort_order": 33
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "微信开锁",
+      "required": 0,
+      "sort_order": 34
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "临时密码",
+      "required": 0,
+      "sort_order": 35
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "虚位密码",
+      "required": 0,
+      "sort_order": 36
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "静脉",
+      "required": 0,
+      "sort_order": 37
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "交互屏",
+      "required": 0,
+      "sort_order": 38
+    },
+    {
+      "category_code": "smart_lock",
+      "spec_name": "AI智能体",
+      "required": 0,
+      "sort_order": 39
+    }
+  ],
+  "specs": [
+    {
+      "id": 2339900,
+      "model_id": 95803,
+      "spec_name": "把手形态",
+      "spec_value": "全把手"
+    },
+    {
+      "id": 2348217,
+      "model_id": 95803,
+      "spec_name": "智能互联",
+      "spec_value": "小度"
+    },
+    {
+      "id": 2356534,
+      "model_id": 95803,
+      "spec_name": "连接方式",
+      "spec_value": "-"
+    },
+    {
+      "id": 2364851,
+      "model_id": 95803,
+      "spec_name": "屏幕尺寸",
+      "spec_value": "4英寸"
+    },
+    {
+      "id": 2373168,
+      "model_id": 95803,
+      "spec_name": "摄像头像素",
+      "spec_value": "-"
+    },
+    {
+      "id": 2381485,
+      "model_id": 95803,
+      "spec_name": "续航方案",
+      "spec_value": "双锂电池"
+    },
+    {
+      "id": 2389802,
+      "model_id": 95803,
+      "spec_name": "电池容量",
+      "spec_value": "7750+1000mAh"
+    },
+    {
+      "id": 2398119,
+      "model_id": 95803,
+      "spec_name": "标称续航",
+      "spec_value": "6个月"
+    },
+    {
+      "id": 2406436,
+      "model_id": 95803,
+      "spec_name": "上锁方式",
+      "spec_value": "全自动"
+    },
+    {
+      "id": 2414753,
+      "model_id": 95803,
+      "spec_name": "门铃",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2423070,
+      "model_id": 95803,
+      "spec_name": "对讲功能",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2431387,
+      "model_id": 95803,
+      "spec_name": "人员监测",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2439704,
+      "model_id": 95803,
+      "spec_name": "童锁",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2448021,
+      "model_id": 95803,
+      "spec_name": "存储方式",
+      "spec_value": "云端"
+    },
+    {
+      "id": 2456338,
+      "model_id": 95803,
+      "spec_name": "中框材质",
+      "spec_value": "铝合金"
+    },
+    {
+      "id": 2464655,
+      "model_id": 95803,
+      "spec_name": "面板材质",
+      "spec_value": "-"
+    },
+    {
+      "id": 2472972,
+      "model_id": 95803,
+      "spec_name": "技术商/版本",
+      "spec_value": "-"
+    },
+    {
+      "id": 2481289,
+      "model_id": 95803,
+      "spec_name": "指纹开锁",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2489606,
+      "model_id": 95803,
+      "spec_name": "人脸识别开锁",
+      "spec_value": "3D"
+    },
+    {
+      "id": 2497923,
+      "model_id": 95803,
+      "spec_name": "人脸",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2506240,
+      "model_id": 95803,
+      "spec_name": "智能猫眼",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2514557,
+      "model_id": 95803,
+      "spec_name": "室内屏幕",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2522874,
+      "model_id": 95803,
+      "spec_name": "指静脉开锁",
+      "spec_value": "不支持"
+    },
+    {
+      "id": 2531191,
+      "model_id": 95803,
+      "spec_name": "掌静脉开锁",
+      "spec_value": "不支持"
+    },
+    {
+      "id": 2539508,
+      "model_id": 95803,
+      "spec_name": "摄像头",
+      "spec_value": "单摄"
+    },
+    {
+      "id": 2547825,
+      "model_id": 95803,
+      "spec_name": "市场形态",
+      "spec_value": "人脸+猫眼+屏幕"
+    },
+    {
+      "id": 2556142,
+      "model_id": 95803,
+      "spec_name": "密码开锁",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2564459,
+      "model_id": 95803,
+      "spec_name": "钥匙开锁",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2572776,
+      "model_id": 95803,
+      "spec_name": "磁卡开锁",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2581093,
+      "model_id": 95803,
+      "spec_name": "蓝牙开锁",
+      "spec_value": "不支持"
+    },
+    {
+      "id": 2589410,
+      "model_id": 95803,
+      "spec_name": "NFC开锁",
+      "spec_value": "不支持"
+    },
+    {
+      "id": 2597727,
+      "model_id": 95803,
+      "spec_name": "远程开锁",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2606044,
+      "model_id": 95803,
+      "spec_name": "APP开锁",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2614361,
+      "model_id": 95803,
+      "spec_name": "微信开锁",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2622678,
+      "model_id": 95803,
+      "spec_name": "临时密码",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2630995,
+      "model_id": 95803,
+      "spec_name": "虚位密码",
+      "spec_value": "支持"
+    },
+    {
+      "id": 2639312,
+      "model_id": 95803,
+      "spec_name": "静脉",
+      "spec_value": "不支持"
+    },
+    {
+      "id": 2647629,
+      "model_id": 95803,
+      "spec_name": "交互屏",
+      "spec_value": "单屏"
+    },
+    {
+      "id": 2655946,
+      "model_id": 95803,
+      "spec_name": "AI智能体",
+      "spec_value": "不支持"
+    }
+  ]
+}

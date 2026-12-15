@@ -370,7 +370,6 @@ def test_nonexistent_required_source_column_is_rejected(harness):
     assert response.status_code == 422
 
 
-@known_bug("P1: ignored columns still satisfy required mapping validation")
 def test_ignored_required_source_column_is_rejected(harness):
     response = submit(harness, "normal/quoted_multiline.csv", ignore_columns=["item_name"])
     assert response.status_code == 422

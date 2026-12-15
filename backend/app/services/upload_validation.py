@@ -40,7 +40,7 @@ def inspect_upload_values(
     }
     ignored = set(ignore_columns)
     kuaishou = filename_platform == "kuaishou" and is_kuaishou_mapping({k: v for k, v in mapping.items() if k not in ignored})
-    from app.services.data_period import normalize_week, normalize_week_selection
+    from app.services.data_period import normalize_week, normalize_week_selection, source_month
     from app.services.excel_parser import _clean
     selected = normalize_week_selection(selected_weeks)
     week_column = next((column for column, target in mapping.items() if target == "week" and column not in ignored), None)
@@ -87,6 +87,8 @@ def inspect_upload_values(
             if kuaishou and field == "item_id":
                 column = next((c for c, target in mapping.items() if target == "item_url" and c not in ignored), None)
                 values = frame[column].map(lambda v: (extract_item_id(str(v)) or (None, None))[1])
+            if field == "month" and week_column is not None:
+                values = pd.Series([source_month(_clean(m), _clean(w)) for m, w in zip(values, frame[week_column])], index=frame.index)
             missing = values.isna() | values.fillna("").astype(str).str.strip().eq("")
             if field in REQUIRED_FIELDS:
                 add_warning(missing, "missing_required", field, column, values, f"{label}为空")

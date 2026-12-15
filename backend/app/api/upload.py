@@ -388,7 +388,7 @@ def upload_file(file: UploadFile = File(...), db: Session = Depends(get_db)):
     weeks: set[int] = set()
 
     try:
-        mode = "week" if {"week", "周", "周次", "周度"}.intersection(_read_columns(Path(save_path))) else "month"
+        mode = "week" if {"week", "周", "周次", "周度", "日期", "时间", "周一日期", "week_start"}.intersection(_read_columns(Path(save_path))) else "month"
         file_record.period_type = mode
         for chunk_records, chunk_platform, chunk_months in iter_raw_chunks(save_path):
             if chunk_platform:
@@ -876,8 +876,8 @@ def _run_upload_confirm_thread(
                 included_records.append(record)
 
             chunk_records = included_records
+            chunk_months = {record["month"] for record in chunk_records if record.get("month") is not None}
             if selected:
-                chunk_months = {record["month"] for record in chunk_records if record.get("month") is not None}
                 chunk_platform = next((str(record["platform"]).upper() for record in chunk_records if record.get("platform")), None)
 
             if not platform and chunk_platform and chunk_platform != "UNKNOWN":
@@ -1310,9 +1310,9 @@ def upload_confirm(payload: dict, db: Session = Depends(get_db)):
             data_month = filename_hints.month % 100
 
     # 校验必填字段映射（同步校验，快）；文件名已识别的字段不再要求映射
-    mapped_targets = {v for v in mapping.values() if v != "__ext__"}
+    mapped_targets = {v for k, v in mapping.items() if k not in ignore_columns and v != "__ext__"}
     inferred_fields = set()
-    if filename_hints.month is not None:
+    if filename_hints.month is not None or "week" in mapped_targets:
         inferred_fields.add("month")
     if filename_hints.platform is not None:
         inferred_fields.add("platform")

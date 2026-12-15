@@ -1,5 +1,6 @@
 import { formatCoverageChange } from './coverage.mjs'
-import DataPeriodFilter, { WEEK_OPTIONS } from '../../components/DataPeriodFilter'
+import { formatWeek } from '../../utils/dataPeriod'
+import YearWeekSelect from '../../components/YearWeekSelect'
 import { useEffect, useMemo, useState } from 'react'
 import {
   Tabs, Table, Button, Tag, Space, Modal, Form, Select,
@@ -677,7 +678,7 @@ function DispatchExportTab({ visibleCategories }: { visibleCategories: CategoryO
 
   const exportJobColumns = [
     { title: '任务ID', dataIndex: 'job_id', width: 90 },
-    { title: '粒度 / 周次', width: 170, render: (_: unknown, row: DispatchExportJob) => row.period_type === 'week' ? `周度：${row.weeks?.length ? row.weeks.map(week => `第${week}周`).join('、') : '全部周次'}` : '月度' },
+    { title: '粒度 / 周次', width: 170, render: (_: unknown, row: DispatchExportJob) => row.period_type === 'week' ? `周度：${row.weeks?.length ? row.weeks.map(week => formatWeek(week)).join('、') : '全部周次'}` : '月度' },
     {
       title: '月份', dataIndex: 'months', width: 180,
       render: (values: number[] | null, row: DispatchExportJob) => {
@@ -758,8 +759,8 @@ function DispatchExportTab({ visibleCategories }: { visibleCategories: CategoryO
         message="按品类和平台下载当前分发结果池。系统会按每个上传文件的最新已完成分发批次取数，多个文件命中的数据会串联导出。"
       />
       <Space wrap>
-        <DataPeriodFilter value={periodType} onChange={value => { setPeriodType(value); setWeeks([]) }} />
-        {periodType === 'week' && <Select aria-label="导出周次" mode="multiple" allowClear placeholder="全部周次" value={weeks} options={WEEK_OPTIONS} onChange={setWeeks} style={{ minWidth: 180 }} />}
+        <Select aria-label="数据粒度" value={periodType} style={{ width: 100 }} options={[{ value: 'month', label: '月度' }, { value: 'week', label: '周度' }]} onChange={value => { setPeriodType(value); setWeeks([]) }} />
+        {periodType === 'week' && <YearWeekSelect multiple label="导出周次" value={weeks} onChange={value => setWeeks(Array.isArray(value) ? value : [])} />}
         <Select
           mode="multiple"
           allowClear
@@ -1384,7 +1385,7 @@ function DispatchRuleCoverageTab({ visibleCategories, refreshVersion }: { visibl
       render: (value: number) => formatMonth(value),
       sorter: (a: DispatchRuleCoverageRow, b: DispatchRuleCoverageRow) => a.month - b.month,
     },
-    { title: '周次', dataIndex: 'week_of_month', width: 85, render: (v: number) => v ? `第${v}周` : '月度' },
+    { title: '周次', dataIndex: 'week_of_month', width: 85, render: (v: number) => formatWeek(v) },
     {
       title: '品类', dataIndex: 'category_name', width: 140,
       render: (value: string | null, row: DispatchRuleCoverageRow) => value || row.category_code,
@@ -1444,7 +1445,7 @@ function DispatchRuleCoverageTab({ visibleCategories, refreshVersion }: { visibl
         <Select aria-label="核对数据粒度" value={periodType} style={{ width: 100 }}
           options={[{ value: 'month', label: '月度' }, { value: 'week', label: '周度' }]}
           onChange={value => { setPeriodType(value); setWeeks([]) }} />
-        {periodType === 'week' && <Select aria-label="核对周次" mode="multiple" allowClear placeholder="全部周次" value={weeks} showSearch optionFilterProp="label" options={WEEK_OPTIONS} onChange={setWeeks} style={{ minWidth: 180 }} />}
+        {periodType === 'week' && <YearWeekSelect multiple label="核对周次" value={weeks} onChange={value => setWeeks(Array.isArray(value) ? value : [])} />}
         <Select
           mode="multiple" allowClear showSearch optionFilterProp="label" maxTagCount="responsive"
           placeholder="月度" style={{ width: 200 }}

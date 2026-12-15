@@ -58,7 +58,7 @@ def _ensure_workbench_category_visible(category_names: set[str] | None, category
         raise HTTPException(status_code=403, detail="无权限访问该品类")
 
 
-from app.services.data_period import filter_period, normalize_week
+from app.services.data_period import filter_period, normalize_week, export_week
 
 
 class WorkbenchExportParams(BaseModel):
@@ -372,7 +372,7 @@ def _run_wb_export_thread(job_id: int, params: dict):
             for r in page_rows:
                 base_values = [
                     r.month,
-                    r.week_of_month or None,
+                    export_week(r.week_of_month),
                     r.platform,
                     r.item_name,
                     r.brand_code,

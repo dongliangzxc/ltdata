@@ -21,6 +21,7 @@ from app.services.tiktok import numeric_price as tiktok_numeric_price
 from app.services.price_values import price_range
 from app.utils.url_utils import extract_item_id
 from app.services.sales_workbook import is_amazon_file, sales_header, tabular_sales_header
+from app.services.data_period import source_month
 
 
 # 京东原始数据列映射
@@ -28,6 +29,7 @@ JD_COLUMN_MAP = {
     "平台": "platform",
     "月": "month",
     "周": "week", "周次": "week", "周度": "week",
+    "日期": "week", "时间": "week", "周一日期": "week", "week_start": "week",
     "Lv0类目名称(逐月固定)": "category_lv0",
     "Lv1类目名称(逐月固定)": "category_lv1",
     "Lv2类目名称(逐月固定)": "category_lv2",
@@ -50,6 +52,7 @@ TM_TB_COLUMN_MAP = {
     "平台": "platform",
     "月": "month",
     "周": "week", "周次": "week", "周度": "week",
+    "日期": "week", "时间": "week", "周一日期": "week", "week_start": "week",
     "Lv1类目名称(逐月固定)": "category_lv1",
     "Lv2类目名称(逐月固定)": "category_lv2",
     "Lv3类目名称(逐月固定)": "category_lv3",
@@ -288,6 +291,8 @@ def _normalize_raw_df(df: pd.DataFrame, rename_map: dict) -> tuple[list[dict], l
             df[field] = None
     df = df[STANDARD_FIELDS].copy()
 
+    df["month"] = [source_month(_clean(month), _clean(week)) for month, week in zip(df["month"], df["week"])]
+
     for num_col in ["sales_qty"]:
         df[num_col] = pd.to_numeric(df[num_col], errors="coerce").astype("Int64")
     for float_col in ["ref_price", "sales_amount", "price"]:
@@ -332,7 +337,7 @@ def iter_raw_chunks(
     rename_map: dict = {}
     first_platform_seen = False
 
-    for df in iter_source_chunks(file_path, chunk_size, typed_columns={"week", "周", "周度", "周次"}):
+    for df in iter_source_chunks(file_path, chunk_size, typed_columns={"week", "周", "周度", "周次", "日期", "时间", "周一日期", "week_start"}):
         if first_chunk:
             platform_label = detect_platform(list(df.columns))
             col_map = JD_COLUMN_MAP if platform_label == "JD" else TM_TB_COLUMN_MAP
@@ -431,6 +436,8 @@ def _normalize_mapped_df(
             if (extract_item_id(value) or (None,))[0] == "kuaishou" else None
         )
         df_std["platform"] = "kuaishou"
+
+    df_std["month"] = [source_month(_clean(month), _clean(week)) for month, week in zip(df_std["month"], df_std["week"])]
 
     for num_col in ["sales_qty"]:
         values = (

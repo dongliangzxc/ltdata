@@ -45,7 +45,7 @@ from app.services.export_guards import (
 from app.services.dispatch_scope import latest_done_batch_subquery
 from app.services.dispatch_coverage import CHANGE_THRESHOLD, previous_month, monthly_summaries
 from app.services.price_values import display_price
-from app.services.data_period import filter_period, normalize_week
+from app.services.data_period import filter_period, normalize_week, export_week
 from app.services.filename_metadata import parse_filename_metadata
 
 router = APIRouter(prefix="/api/dispatch", tags=["dispatch"])
@@ -217,7 +217,7 @@ def _build_export_row(raw: RawDataRecord, file_record: UploadFileRecord, templat
             row[key] = _excel_value(value)
 
     if raw.week_of_month:
-        row["周次"] = raw.week_of_month
+        row["周次"] = export_week(raw.week_of_month)
     row["_raw_data_id"] = raw.id
     row["_source_filename"] = file_record.filename
     return row
@@ -231,7 +231,7 @@ def _build_fallback_row(raw: RawDataRecord, file_record: UploadFileRecord) -> di
         if key not in row:
             row[key] = _excel_value(value)
     if raw.week_of_month:
-        row["周次"] = raw.week_of_month
+        row["周次"] = export_week(raw.week_of_month)
     row["_raw_data_id"] = raw.id
     row["_source_filename"] = file_record.filename
     return row

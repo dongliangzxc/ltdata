@@ -57,6 +57,7 @@ vm.runInNewContext(compiled, {
     if (name === '@ant-design/icons') return { ReloadOutlined: 'ReloadOutlined' }
     if (name === 'ahooks') return { useRequest: () => ({ data, loading: false, refresh: () => {} }) }
     if (name === '../../services/api') return {}
+    if (name === '../../utils/dataPeriod') return { formatWeek: value => value > 5 ? `${Math.floor(value / 100)}W${String(value % 100).padStart(2, '0')}` : `第${value}周` }
     if (name === '../../components/DataPeriodFilter') return { __esModule: true, default: 'DataPeriodFilter' }
     throw new Error(`Unexpected import: ${name}`)
   },

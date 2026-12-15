@@ -1,3 +1,4 @@
+import { formatWeek } from '../../utils/dataPeriod'
 import DataPeriodFilter from '../../components/DataPeriodFilter'
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Card, Checkbox, Col, Collapse, Progress, Row, Select, Space, Statistic, Table, Tag, Typography } from 'antd'
@@ -312,7 +313,7 @@ export default function PlatformStatsPage() {
       return `/clean?${params.toString()}`
     }
     return [
-      { title: '周次', dataIndex: 'week_of_month', width: 85, render: (v: number) => v ? `第${v}周` : '月度' },
+      { title: '周次', dataIndex: 'week_of_month', width: 85, render: (v: number) => formatWeek(v) },
       ...progressColumns,
       {
         title: '操作',

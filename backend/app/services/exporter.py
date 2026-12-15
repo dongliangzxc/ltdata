@@ -9,6 +9,7 @@
 - 约定：models.category_name 与 metadata_specs.category_code 使用相同的品类码（如 SOUNDBAR）
 - 规格值从 model_specs 查询
 """
+from app.services.data_period import export_week
 import uuid
 from pathlib import Path
 
@@ -204,7 +205,7 @@ def _base_row(
                 else float(base_amount) if base_amount is not None else None
             )
         else:
-            row[field] = (getattr(rd, field, None) or None) if field == "week_of_month" else getattr(rd, field, None)
+            row[field] = export_week(getattr(rd, field, None)) if field == "week_of_month" else getattr(rd, field, None)
     return row
 
 

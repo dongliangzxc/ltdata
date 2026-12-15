@@ -1,0 +1,8 @@
+const {chromium}=require('/Users/linli04/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'../..'),out=process.env.QA_OUTPUT_DIR||path.join(root,'outputs/jan1-week-20261214'),base=JSON.parse(fs.readFileSync(path.join(out,'environment.json'))).url;
+(async()=>{const b=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});const c=await b.newContext({viewport:{width:1600,height:1000}});const result={checks:[],errors:[]};await c.tracing.start({screenshots:true,snapshots:true});const p=await c.newPage();p.on('pageerror',e=>result.errors.push(e.message));try{
+ await p.goto(base+'/login');await p.getByPlaceholder('用户名').fill('jan1_admin');await p.getByPlaceholder('密码').fill('LocalAudit123!');await p.getByRole('button',{name:/登\s*录/}).click();await p.waitForURL(u=>u.pathname!='/login');
+ for(const url of ['/clean?period_type=week&week=202701','/workbench?period_type=week&week=2027W01']){await p.goto(base+url);await p.locator('.ant-select-selection-item').filter({hasText:'2027W01'}).waitFor();await p.screenshot({path:path.join(out,'link-'+url.split('?')[0].slice(1)+'.png')});result.checks.push({url,status:'passed',selected:202701})}
+ assert.deepEqual(result.errors,[]);
+ }catch(e){result.failure=e.stack;throw e}finally{fs.writeFileSync(path.join(out,'links-browser-results.json'),JSON.stringify(result,null,2));await c.tracing.stop({path:path.join(out,'trace-links.zip')});await b.close()}})().catch(e=>{console.error(e);process.exitCode=1});

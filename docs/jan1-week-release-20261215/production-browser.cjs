@@ -1,0 +1,39 @@
+// Production read-only acceptance: short-lived tokens stay in memory, no trace/HAR.
+const {chromium}=require('/Users/linli04/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'../..'),out=process.env.QA_RELEASE_DIR,base='https://data.runtotech.com';
+const report={checks:[],pageErrors:[],serverErrors:[],blockedWrites:[]};let browser,page;const contexts=[];
+function account(admin){return JSON.parse(cp.execFileSync('ssh',['-o','BatchMode=yes','root@39.107.251.184','docker exec -i ltdata-backend-1 python -'],{input:`import json
+from datetime import datetime,timedelta
+from jose import jwt
+from app.models.database import SessionLocal
+from app.models.schemas import User
+from app.core.config import settings
+with SessionLocal() as db:
+ users=db.query(User).filter(User.is_active==1).order_by(User.id).all()
+ choices=[u for u in users if ${admin?'u.is_admin':"not u.is_admin and 'data_management' not in (u.permissions or [])"}]
+ if not choices:print('null')
+ else:
+  u=choices[0]
+  print(json.dumps({'token':jwt.encode({'sub':u.username,'exp':datetime.utcnow()+timedelta(minutes=30)},settings.SECRET_KEY,algorithm='HS256')}))
+`,encoding:'utf8'}))}
+async function session(admin){const info=account(admin);assert(info,'existing account required');const c=await browser.newContext({viewport:{width:1700,height:1100},acceptDownloads:true});contexts.push(c);await c.addInitScript(t=>localStorage.setItem('token',t),info.token);await c.route('**/api/**',r=>{if(!['GET','HEAD','OPTIONS'].includes(r.request().method())){report.blockedWrites.push({method:r.request().method(),path:new URL(r.request().url()).pathname});return r.abort()}return r.continue()});const p=await c.newPage();p.setDefaultTimeout(45000);p.setDefaultNavigationTimeout(60000);p.on('pageerror',e=>report.pageErrors.push(e.message));p.on('response',r=>{if(r.url().includes('/api/')&&r.status()>=500)report.serverErrors.push({path:new URL(r.url()).pathname,status:r.status()})});return p}
+async function api(url,p=page){return p.evaluate(async url=>{const r=await fetch(url,{headers:{Authorization:'Bearer '+localStorage.getItem('token')}});return{status:r.status,body:await r.json()}},url)}
+async function check(name,fn){console.log('START',name);try{report.checks.push({name,status:'passed',evidence:await fn()});console.log('PASS',name)}catch(e){report.checks.push({name,status:'failed',error:e.stack});throw e}finally{fs.writeFileSync(path.join(out,'production-browser-results.json'),JSON.stringify(report,null,2))}}
+async function shot(name,p=page){await p.screenshot({path:path.join(out,name+'.png'),fullPage:true})}
+async function select(label,text){const el=page.getByRole('combobox',{name:label,exact:true});await el.locator('..').locator('..').click();await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter({hasText:new RegExp('^'+text+'$')}).click()}
+async function year(label,value='2027W01'){const el=page.getByRole('combobox',{name:label,exact:true});await el.click();await el.fill(value);await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter({hasText:new RegExp('^'+value+'$')}).click();await page.keyboard.press('Escape')}
+(async()=>{browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-http2','--disable-quic']});page=await session(true);
+await check('P01 正式上传入口及历史读取',async()=>{await page.goto(base+'/upload',{waitUntil:'domcontentloaded'});await page.getByText('入库前检查已开启',{exact:true}).waitFor();const files=await api('/api/upload/files');assert.equal(files.status,200);await shot('production-01-upload');return{historyRead:true,noUploadSubmitted:true}});
+await check('P02 年周日期与W53校验、月周和历史兼容',async()=>{await page.goto(base+'/rawdata',{waitUntil:'domcontentloaded'});await select('数据粒度','周度');await year('周次');await shot('production-02-annual-filter');
+ for(const week of ['2027W01','2026/12/28','2026W52','2023W53','2']){const r=await api('/api/rawdata?period_type=week&week='+encodeURIComponent(week)+'&month=209912&page_size=1');assert.equal(r.status,200,JSON.stringify(r));assert.equal(r.body.total,0)}
+ for(const week of ['2026W53','2027W53','2026/12/29'])assert.equal((await api('/api/rawdata?period_type=week&week='+encodeURIComponent(week)+'&month=209912&page_size=1')).status,422);
+ const monthly=await api('/api/rawdata?period_type=month&page_size=1');assert.equal(monthly.status,200);assert(monthly.body.items.every(x=>x.week_of_month===0));await select('数据粒度','月度');assert.equal(await page.getByRole('combobox',{name:'周次',exact:true}).count(),0);return{validForms:5,invalidForms:3,monthlyRetained:true};});
+await check('P03 清洗成品统计及分发实际年周选择',async()=>{for(const route of ['/clean','/export','/workbench','/stats']){await page.goto(base+route,{waitUntil:'domcontentloaded'});await page.getByRole('combobox',{name:'数据粒度',exact:true}).waitFor({timeout:90000});await select('数据粒度','周度');await year('周次');await shot('production-03-'+route.slice(1))}
+ await page.goto(base+'/dispatch',{waitUntil:'domcontentloaded'});await page.getByRole('tab',{name:'分发结果下载',exact:true}).click();await select('数据粒度','周度');await year('导出周次');await shot('production-03-dispatch-download');await page.getByRole('tab',{name:'规则命中核对',exact:true}).click();await select('核对数据粒度','周度');await year('核对周次');await shot('production-03-dispatch-coverage');return{pageSelectors:6,exportNotCreated:true};});
+await check('P04 年周链接与关联只读接口',async()=>{for(const url of ['/clean?period_type=week&week=202701','/workbench?period_type=week&week=2027W01']){await page.goto(base+url,{waitUntil:'domcontentloaded'});await page.locator('.ant-select-selection-item').filter({hasText:'2027W01'}).waitFor()}
+ for(const url of ['/api/clean/pool?period_type=week&week=2027W01&month=209912&limit=5','/api/workbench/data?period_type=week&week=2027W01&month=209912&page_size=1','/api/dispatch/rule-coverage?months=209912&period_type=week&weeks=2027W01&category_codes=headphone&platforms=jd'])assert.equal((await api(url)).status,200,url);
+ return{deepLinks:2,relatedAPIs:3};});
+await check('P05 线上手册搜索下载及既有章节保留',async()=>{await page.goto(base+'/manual',{waitUntil:'domcontentloaded'});await page.getByRole('textbox',{name:'搜索使用手册'}).fill('含1月1日');await page.getByText('周度原始数据：周一日期自动转年周',{exact:true}).waitFor();await page.getByText(/2026\/12\/28 → 2027W01/).waitFor();await shot('production-05-manual');const[d]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:/下载完整手册/}).click()]);await d.saveAs(path.join(out,'production-manual.md'));assert.equal(fs.readFileSync(path.join(out,'production-manual.md'),'utf8'),fs.readFileSync(path.join(root,'docs/使用手册.md'),'utf8'));return{downloadExact:true};});
+await check('P06 模块及匿名权限、零写入错误审计',async()=>{const limited=await session(false);await limited.goto(base+'/upload',{waitUntil:'domcontentloaded'});await limited.getByText('无权限访问',{exact:true}).waitFor();assert.equal((await api('/api/rawdata?period_type=week&week=2027W01&month=209912',limited)).status,403);assert.equal((await page.request.get(base+'/api/rawdata?period_type=week&week=2027W01')).status(),401);assert.deepEqual(report.blockedWrites,[]);assert.deepEqual(report.pageErrors,[]);assert.deepEqual(report.serverErrors,[]);return{module:403,anonymous:401,businessWrites:0,pageErrors:0,server500:0};});
+})().catch(async e=>{report.failure=e.stack;console.error(e);if(page)await shot('production-failure').catch(()=>{});process.exitCode=1}).finally(async()=>{fs.writeFileSync(path.join(out,'production-browser-results.json'),JSON.stringify(report,null,2));for(const c of contexts)await c.close();if(browser)await browser.close()});

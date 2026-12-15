@@ -1,3 +1,4 @@
+import { formatWeek, parseWeekScope } from '../../utils/dataPeriod'
 import { formatCurrencyAmount, rateDescription } from '../../utils/currency'
 import DataPeriodFilter from '../../components/DataPeriodFilter'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -328,7 +329,7 @@ const monthlyQueueColumns = (
   },
   {
     title: '周期', dataIndex: 'month', width: 170,
-    render: (value: number, row) => `${value}${row.week_of_month ? ` 第${row.week_of_month}周` : ' 月度'}`,
+    render: (value: number, row) => `${value}${row.week_of_month ? ` ${formatWeek(row.week_of_month)}` : ' 月度'}`,
   },
   {
     title: '分发数量', dataIndex: 'dispatched_count', width: 110,
@@ -533,7 +534,7 @@ export default function CleanPage() {
     const monthRaw = searchParams.get('month')
     return {
       period_type: searchParams.get('period_type') === 'week' ? 'week' : 'month',
-      week: /^[1-5]$/.test(searchParams.get('week') || '') ? Number(searchParams.get('week')) : undefined,
+      week: parseWeekScope(searchParams.get('week')),
       category_code: searchParams.get('category_code') || undefined,
       platform: searchParams.get('platform') || undefined,
       month: monthRaw && /^\d{6}$/.test(monthRaw) ? Number(monthRaw) : undefined,
@@ -1037,7 +1038,7 @@ export default function CleanPage() {
               type="info"
               showIcon
               message="只补充新增数据"
-              description={`任务范围：${supplementJob.category_code || '-'} / ${formatPlatform(supplementJob.platform)} / ${supplementJob.month ?? '-'}${supplementJob.week_of_month ? ` 第${supplementJob.week_of_month}周` : ' 月度'}。文件上传、校验和入库后提交后台队列，只清洗/匹配新增行（使用当前历史库、映射库和规则），保留已有处理结果。`}
+              description={`任务范围：${supplementJob.category_code || '-'} / ${formatPlatform(supplementJob.platform)} / ${supplementJob.month ?? '-'}${supplementJob.week_of_month ? ` ${formatWeek(supplementJob.week_of_month)}` : ' 月度'}。文件上传、校验和入库后提交后台队列，只清洗/匹配新增行（使用当前历史库、映射库和规则），保留已有处理结果。`}
             />
             <Space align="start">
               <Button

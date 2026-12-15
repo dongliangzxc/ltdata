@@ -1,3 +1,4 @@
+import { formatWeek } from '../../utils/dataPeriod'
 import DataPeriodFilter from '../../components/DataPeriodFilter'
 import { useState, useRef, useCallback } from 'react'
 import {
@@ -76,7 +77,7 @@ const BASE_COLUMNS: ColDef[] = [
       return <Tag color="blue">{label}</Tag>
     }
   },
-  { title: '周次', dataIndex: 'week_of_month', width: 90, render: (v: number) => v ? `第${v}周` : '月度' },
+  { title: '周次', dataIndex: 'week_of_month', width: 90, render: (v: number) => formatWeek(v) },
   { title: '月份', dataIndex: 'month', width: 90, sorter: true, render: renderVal },
   { title: '品牌', dataIndex: 'brand_std', width: 110, fixed: 'left' as const, render: renderBrand },
   { title: '机型', dataIndex: 'model_std', width: 130, render: renderVal },

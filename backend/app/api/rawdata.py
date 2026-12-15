@@ -1,3 +1,4 @@
+from app.services.data_period import export_week
 from app.services.data_period import filter_period
 import io
 from typing import List, Optional
@@ -140,7 +141,7 @@ def export_raw_data(
     ensure_export_row_limit(total, max_rows=MAX_SYNC_EXPORT_ROWS, label="原始数据导出")
     rows = query.order_by(RawDataRecord.id).all()
     data = [
-        {label: (getattr(r, field, None) or None) if field == "week_of_month" else getattr(r, field, None)
+        {label: export_week(getattr(r, field, None)) if field == "week_of_month" else getattr(r, field, None)
          for field, label in EXPORT_COLUMNS}
         for r in rows
     ]

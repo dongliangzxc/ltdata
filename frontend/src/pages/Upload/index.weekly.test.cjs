@@ -21,7 +21,8 @@ function load(name, scope = {}) {
   vm.runInNewContext(code, { exports, ...scope })
   return exports.run
 }
-const group = load('groupUploadHistory')
+const formatWeek = value => !value ? '月度' : value > 5 ? `${Math.floor(value / 100)}W${String(value % 100).padStart(2, '0')}` : `第${value}周`
+const group = load('groupUploadHistory', { formatWeek })
 const file = { id: 1, filename: 'one.xlsx', batch_key: 'batch', period_type: 'week', weeks: [3, 1], row_count: 2 }
 const weeks = group([file, { ...file, id: 2, weeks: [5, 3], row_count: 4 }])[0]
 assert.equal(weeks.period_label, '周度：第1周、第3周、第5周')
@@ -37,9 +38,12 @@ const mapping = load('buildAutoMapping', {
   REQUIRED_FIELDS: required,
   inferredFieldSet: load('inferredFieldSet'),
 })
-for (const label of ['week', '周', '周次', '周度']) {
+for (const label of ['week', '周', '周次', '周度', '日期', '时间', '周一日期', 'week_start']) {
   const result = mapping({ columns: ['item_id', 'month', 'platform', 'item_name', 'sales_qty', 'sales_amount', 'price', label] })
   assert.equal(result.mapping[label], 'week')
   assert.equal(result.missing.length, 0)
 }
 console.log('Weekly upload: week aliases and mixed/monthly/weekly batch history verified')
+
+assert.equal(group([{ ...file, weeks: [202602] }, { ...file, id: 2, weeks: [202601] }])[0].period_label, '周度：2026W01、2026W02')
+assert.equal(group([{ ...file, weeks: [202701] }, { ...file, id: 2, weeks: [202702] }])[0].period_label, '周度：2027W01、2027W02')

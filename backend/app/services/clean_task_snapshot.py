@@ -15,7 +15,7 @@ from app.models.schemas import (
     RawDataRecord,
 )
 from app.services.dispatch_scope import latest_done_batch_subquery
-from app.services.data_period import job_week, period_key
+from app.services.data_period import job_week, period_key, export_week
 
 
 ACTIVE_TASK_STATUSES = {"queued", "created", "cleaning", "matching", "reviewing", "processing", "done"}
@@ -755,7 +755,7 @@ def upsert_monthly_task_snapshot(
             status="created",
             row_in=0,
             row_out=0,
-            task_name=_default_monthly_task_name(db, category_code, normalized_platform, month) + (f" / 第{week}周" if week else ""),
+            task_name=_default_monthly_task_name(db, category_code, normalized_platform, month) + ((f" / {export_week(week)}" if week > 5 else f" / 第{week}周") if week else ""),
             week_of_month=week,
             category_code=category_code,
             platform=normalized_platform,

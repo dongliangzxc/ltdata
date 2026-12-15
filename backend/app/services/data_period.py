@@ -1,21 +1,86 @@
 """Business periods. Zero is the internal monthly sentinel, never a weekly input."""
+from datetime import date, datetime
+import re
 from decimal import Decimal
 from numbers import Real
+
+
+def year_week_count(year):
+    """Monday weeks: the week containing January 1 belongs to the new year."""
+    first = date(year, 1, 1)
+    first_monday = first.toordinal() - first.weekday()
+    return (date(year, 12, 31).toordinal() - first_monday + 1) // 7
+
+
+def week_start_date(value):
+    """Return a strict Monday date, or None for non-date week representations."""
+    if isinstance(value, datetime):
+        if value.tzinfo is not None or value.time().isoformat() != "00:00:00":
+            raise ValueError("周一日期不能包含时区或非零时间")
+        result = value.date()
+    elif isinstance(value, date):
+        result = value
+    elif isinstance(value, str) and re.fullmatch(r"[0-9]{4}([/-])[0-9]{1,2}\1[0-9]{1,2}(?:[ T]00:00:00)?", value.strip()):
+        result = date.fromisoformat("-".join(part.zfill(2) for part in value.strip().replace("T", " ").split(" ")[0].replace("/", "-").split("-")))
+    else:
+        return None
+    if result.weekday() != 0:
+        raise ValueError("周度日期必须为周一，请核对原文件时间")
+    if result.year < 1000:
+        raise ValueError("周度日期年份须为四位数")
+    return result
 
 
 def normalize_week(value, *, required=False) -> int:
     if value is None or isinstance(value, str) and not value.strip():
         if required:
-            raise ValueError("周度数据缺少周次，请填写1～5的整数或对应数字字符串")
+            raise ValueError("周度数据缺少周次，请填写周一日期、YYYYWww年周或历史1～5周次")
         return 0
+    start = week_start_date(value)
+    if start:
+        year = start.year + (start.toordinal() + 6 > date(start.year, 12, 31).toordinal())
+        first = date(year, 1, 1)
+        week = (start.toordinal() - (first.toordinal() - first.weekday())) // 7 + 1
+        return year * 100 + week
     if isinstance(value, str):
         text = value.strip()
         if text in {"1", "2", "3", "4", "5"}:
             return int(text)
+        if re.fullmatch(r"[0-9]{4}W[0-9]{2}", text):
+            year, week = int(text[:4]), int(text[5:])
+        elif re.fullmatch(r"[0-9]{6}", text):
+            year, week = int(text[:4]), int(text[4:])
+        else:
+            raise ValueError(f"周次“{value}”格式不正确，请填写周一日期、YYYYWww年周或历史1～5周次")
     elif not isinstance(value, bool) and isinstance(value, (Real, Decimal)):
         if value in (1, 2, 3, 4, 5):
             return int(value)
-    raise ValueError(f"周次“{value}”格式不正确，请填写1～5的整数或对应数字字符串")
+        if not (100001 <= value <= 999953) or int(value) != value:
+            raise ValueError(f"周次“{value}”格式不正确")
+        year, week = divmod(int(value), 100)
+    else:
+        raise ValueError(f"周次“{value}”格式不正确")
+    if year < 1000:
+        raise ValueError("年周年份须为四位数")
+    if not 1 <= week <= year_week_count(year):
+        raise ValueError(f"{year}年周次须为W01～W{year_week_count(year):02d}（含1月1日的一周为W01）")
+    return year * 100 + week
+
+
+def export_week(value):
+    """Keep legacy numeric weeks; expose annual weeks as YYYYWww in files."""
+    if not value:
+        return None
+    return f"{int(value) // 100:04d}W{int(value) % 100:02d}" if int(value) > 5 else int(value)
+
+
+def source_month(month, week):
+    """Explicit business months win; date-only sources use the Monday's month."""
+    if month is None or isinstance(month, str) and not month.strip():
+        start = week_start_date(week)
+        if start:
+            return start.year * 100 + start.month
+    return month
 
 
 def period_key(month, week=0) -> str:
@@ -26,7 +91,7 @@ def normalize_week_selection(values) -> list[int]:
     if values is None:
         return []
     if not isinstance(values, list):
-        raise ValueError("筛选周次必须是1～5组成的数组，例如[1, 3]")
+        raise ValueError('筛选周次必须是年周或历史周次组成的数组，例如["2026W01", "2026W02"]')
     return sorted({normalize_week(value, required=True) for value in values})
 
 
@@ -39,6 +104,7 @@ def apply_record_period(record, *, period_type=None, default_week=None, row_numb
     try:
         if period_type not in (None, "month", "week"):
             raise ValueError("数据粒度只能为month（月度）或week（周度）")
+        record["month"] = source_month(record.get("month"), record.get("week"))
         week = normalize_week(record.get("week"))
         fallback = normalize_week(default_week)
         if week and fallback and week != fallback:
@@ -53,7 +119,7 @@ def apply_record_period(record, *, period_type=None, default_week=None, row_numb
             if isinstance(month, bool) or month is None or int(month) != month or not (100001 <= int(month) <= 999912 and 1 <= int(month) % 100 <= 12):
                 raise ValueError("周度数据月份无效，请填写YYYYMM格式的业务月份")
         record["week_of_month"] = week
-        record["week"] = str(week) if week else None
+        record["week"] = str(export_week(week)) if week else None
         return record
     except (ValueError, TypeError, OverflowError) as exc:
         prefix = f"第{row_number}行：" if row_number is not None else ""
@@ -101,7 +167,7 @@ def inspect_upload_periods(path, mapping, ignored, *, period_type=None, default_
                     continue
             month = filename_month if filename_month is not None else _clean(row.get(fields.get("month")))
             try:
-                numeric = Decimal(str(month))
+                numeric = Decimal(str(source_month(month, source_week)))
                 month = int(numeric) if numeric.is_finite() and numeric == int(numeric) else None
             except Exception:
                 month = None

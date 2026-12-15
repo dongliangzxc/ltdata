@@ -1,3 +1,4 @@
+import { formatWeek } from '../../utils/dataPeriod'
 import DataPeriodFilter from '../../components/DataPeriodFilter'
 import './upload.css'
 import { useState, useRef, useEffect, useMemo } from 'react'
@@ -36,7 +37,7 @@ const { Option } = Select
 // ─── Standard field options ────────────────────────────────────
 const STANDARD_FIELD_OPTIONS = [
   { value: 'item_id',       label: 'item_id（商品ID）',     required: true },
-  { value: 'week', label: 'week（周次，只填1～5）' },
+  { value: 'week', label: 'week（周一日期 / 年周，如2026W01）' },
   { value: 'month',         label: 'month（月份）',          required: true },
   { value: 'platform',      label: 'platform（平台）',       required: true },
   { value: 'item_name',     label: 'item_name（商品名称）',   required: true },
@@ -125,7 +126,7 @@ const groupUploadHistory = (files: UploadFileItem[]): UploadHistoryRow[] => {
       data_month: months.length === 1 ? months[0] : null,
       period_label: new Set(group.map(file => file.period_type ?? 'month')).size > 1
         ? '月度 / 周度'
-        : first.period_type === 'week' ? `周度：${Array.from(new Set(group.flatMap(file => file.weeks ?? []))).sort().map(week => `第${week}周`).join('、')}` : '月度',
+        : first.period_type === 'week' ? `周度：${Array.from(new Set(group.flatMap(file => file.weeks ?? []))).sort().map(week => formatWeek(week)).join('、')}` : '月度',
       is_batch: true,
       file_count: group.length,
     }
@@ -153,7 +154,7 @@ const historyColumns = (
     render: (v: string) => <Tag color="blue">{PLATFORM_LABEL[v] ?? v}</Tag>,
   },
   { title: '月份范围', dataIndex: 'month_range', width: 130 },
-  { title: '粒度 / 周次', width: 160, render: (_: unknown, row: UploadHistoryRow) => row.period_label ?? (row.period_type === 'week' ? `周度：${(row.weeks ?? []).map(week => `第${week}周`).join('、')}` : '月度') },
+  { title: '粒度 / 周次', width: 160, render: (_: unknown, row: UploadHistoryRow) => row.period_label ?? (row.period_type === 'week' ? `周度：${(row.weeks ?? []).map(week => formatWeek(week)).join('、')}` : '月度') },
   {
     title: '国内/海外',
     dataIndex: 'data_region',
@@ -301,7 +302,7 @@ const buildAutoMapping = (headersResult: HeadersResult, overrideTemplate?: Templ
   const mapping: Record<string, string> = {}
   for (const col of columns) {
     if (standardFields.has(col)) mapping[col] = col
-    if (['周', '周度', '周次'].includes(col)) mapping[col] = 'week'
+    if (['周', '周度', '周次', '日期', '时间', '周一日期', 'week_start'].includes(col)) mapping[col] = 'week'
   }
   const template = overrideTemplate ?? headersResult.suggested_template
   if (template) {
@@ -313,6 +314,7 @@ const buildAutoMapping = (headersResult: HeadersResult, overrideTemplate?: Templ
   }
   const targets = new Set(Object.values(mapping))
   const inferred = inferredFieldSet(headersResult)
+  if (targets.has('week')) inferred.add('month')
   const missing = [...REQUIRED_FIELDS].filter(field => !targets.has(field) && !inferred.has(field))
   return {
     mapping,
@@ -418,6 +420,7 @@ function MappingCard({
   }
 
   const inferredFields = inferredFieldSet(headersResult)
+  if (hasWeekColumn) inferredFields.add('month')
   const allRequiredMapped = [...REQUIRED_FIELDS]
     .filter(field => !inferredFields.has(field))
     .every(field => Object.values(mapping).includes(field))
@@ -665,7 +668,7 @@ function MappingCard({
           <DataPeriodFilter upload value={periodType ?? (hasWeekColumn ? 'week' : 'month')}
             hasWeekColumn={hasWeekColumn || !!weeks?.length}
             week={defaultWeek} weeks={weeks} onChange={(value, week) => onPeriodChange?.(value, week)} onWeeksChange={onWeeksChange} />
-          <div style={{ marginTop: 6 }}><Text type="secondary">文件有周次列时可多选；留空导入全部周次，仅筛选原有数据，不复制销量和金额。无周次列时可统一指定一周。</Text></div>
+          <div style={{ marginTop: 6 }}><Text type="secondary">将文件中的周一日期列映射为 week，周一至周日为一周，含1月1日的一周为新年W01，之后逐周累加。如2025/12/29 → 2026W01，2026/12/28 → 2027W01。可搜索年周多选，留空导入全部周次；缺少月份时取周一所在月。历史第1～5周继续兼容。</Text></div>
         </div>
         <Table
           dataSource={columns.map(col => ({ col }))}
@@ -1258,7 +1261,7 @@ export default function UploadPage() {
   const previewColumns = [
     { title: '平台', dataIndex: 'platform', width: 100, ellipsis: true, render: renderVal },
     { title: '月份', dataIndex: 'month', width: 90, render: renderVal },
-    { title: '周次', dataIndex: 'week_of_month', width: 80, render: (v: number) => v ? `第${v}周` : '月度' },
+    { title: '周次', dataIndex: 'week_of_month', width: 80, render: (v: number) => formatWeek(v) },
     { title: '品牌', dataIndex: 'brand_std', width: 100, render: renderVal },
     { title: '机型', dataIndex: 'model_std', width: 120, render: renderVal },
     { title: '宝贝名称', dataIndex: 'item_name', ellipsis: true, render: renderVal },

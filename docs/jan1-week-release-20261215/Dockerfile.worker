@@ -1,0 +1,6 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY docs/jan1-week-release-20261215/worker-patch/app/models/schemas.py /app/app/models/schemas.py
+COPY docs/jan1-week-release-20261215/worker-patch/app/services/data_period.py /app/app/services/data_period.py
+COPY docs/jan1-week-release-20261215/worker-patch/app/services/exporter.py /app/app/services/exporter.py
+COPY docs/jan1-week-release-20261215/worker-patch/app/services/clean_task_snapshot.py /app/app/services/clean_task_snapshot.py

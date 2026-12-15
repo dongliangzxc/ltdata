@@ -3,6 +3,7 @@ set -euo pipefail
 test "${JAN1_LOCK_HELD:-}" = 1
 flock -n 9
 release=/tmp/luotu-jan1-week-release-20261215
+exec > >(tee "$release/deploy-console.log") 2>&1
 source="$release/source"
 field(){ python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$release/release-meta.json" "$1"; }
 revision=$(field revision)

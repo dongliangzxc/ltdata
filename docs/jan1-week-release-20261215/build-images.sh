@@ -1,12 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 release=/tmp/luotu-jan1-week-release-20261215
+exec > >(tee "$release/build-images.log") 2>&1
 field(){ python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$release/release-meta.json" "$1"; }
 revision=$(field revision);short=${revision:0:7}
 cd /root/luotu/ltdata
 git fetch origin main
 test "$(git rev-parse origin/main)" = "$revision"
-git worktree add --detach "$release/source" "$revision"
+if [ -e "$release/source/.git" ];then test "$(git -C "$release/source" rev-parse HEAD)" = "$revision";else git worktree add --detach "$release/source" "$revision";fi
 source="$release/source"
 python3 "$source/docs/jan1-week-release-20261215/verify-package.py" "$release"
 for service in api worker;do

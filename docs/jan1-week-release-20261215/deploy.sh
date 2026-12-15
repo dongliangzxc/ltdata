@@ -16,7 +16,7 @@ for pair in 'api ltdata-backend-1' 'worker ltdata-clean-worker-1' 'frontend ltda
  read -r key container <<< "$pair";test "$(docker inspect "$container" --format '{{.Image}}')" = "$(field base_$key)"
 done
 git fetch origin main
-test "$(git rev-parse origin/main)" = "$revision"
+git merge-base --is-ancestor "$revision" origin/main
 git merge --ff-only "$revision"
 maintenance=0;switched=0;verified=0;worker_stopped=0
 cleanup(){ status=$?;trap - EXIT;if [ "$verified" -ne 1 ];then

@@ -6,7 +6,7 @@ field(){ python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv
 revision=$(field revision);short=${revision:0:7}
 cd /root/luotu/ltdata
 git fetch origin main
-test "$(git rev-parse origin/main)" = "$revision"
+git merge-base --is-ancestor "$revision" origin/main
 if [ -e "$release/source/.git" ];then test "$(git -C "$release/source" rev-parse HEAD)" = "$revision";else git worktree add --detach "$release/source" "$revision";fi
 source="$release/source"
 python3 "$source/docs/jan1-week-release-20261215/verify-package.py" "$release"

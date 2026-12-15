@@ -10,7 +10,7 @@ browser=read('isolated/browser-results.json');assert len(browser['checks'])==24 
 data=read('isolated/data-verification.json');assert data['status']=='passed' and data['newSeriesAndBrandSQL']=='passed'
 for name in ['typecheck.log','build.log']:assert (OUT/'isolated'/name).exists()
 assert not subprocess.check_output(['git','diff','HEAD','--name-only'],cwd=ROOT,text=True).strip()
-changed=[n for n in subprocess.check_output(['git','diff','HEAD^','HEAD','--name-only','-z'],cwd=ROOT).decode().split('\0') if n]
+changed=[n for n in subprocess.check_output(['git','diff',read('base-revision.json')['revision'],'HEAD','--name-only','-z'],cwd=ROOT).decode().split('\0') if n]
 allowed={'frontend/src/components/CreateModelModal.tsx','frontend/src/components/CreateModelModal.layout.test.cjs','frontend/src/pages/Manual/content.json','docs/使用手册.md','docs/快手数据操作指南.md','问题记录.md'}
 assert all(n in allowed or n.startswith('docs/create-model-layout-release-20261215/') or n.startswith('docs/create-model-layout-acceptance-20261214/') for n in changed),changed
 assert not subprocess.check_output(['git','ls-files','frontend/node_modules','backend/.venv'],cwd=ROOT,text=True).strip()

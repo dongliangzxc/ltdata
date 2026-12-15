@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
-exec 9>/tmp/luotu-production-release.lock
-flock -n 9
+if [ "${CREATE_MODEL_LAYOUT_LOCK_HELD:-0}" != 1 ];then
+ exec 9>/tmp/luotu-production-release.lock
+ flock -n 9
+fi
 release=/tmp/luotu-create-model-layout-release-20261215
 source="$release/source"
 field(){ python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$release/release-meta.json" "$1"; }

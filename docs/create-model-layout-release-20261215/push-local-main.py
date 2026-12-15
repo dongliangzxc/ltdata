@@ -3,6 +3,7 @@ import os,sys,json,subprocess,hashlib
 from pathlib import Path
 ROOT=Path(sys.argv[1]).resolve();revision=sys.argv[2];OUT=Path(os.environ['QA_RELEASE_DIR'])
 def git(*args):return subprocess.check_output(['git',*args],cwd=ROOT,text=True).strip()
+revision=git('rev-parse',revision)
 assert git('symbolic-ref','--short','HEAD')=='main'
 assert not git('diff','--cached','--name-only'),'Existing staged changes must be preserved; refusing index update'
 old=git('rev-parse','HEAD')
@@ -12,7 +13,7 @@ if not ancestor:
  assert old==previous['newMain'] and previous['trackedWorkingFilesPreserved'], 'Only this release owned unpublished main revision can be replaced after rebase'
  assert subprocess.run(['git','merge-base','--is-ancestor',old,'origin/main'],cwd=ROOT).returncode!=0, 'Never rewrite a published main revision'
  assert git('show',old+':frontend/src/components/CreateModelModal.tsx')==git('show',revision+':frontend/src/components/CreateModelModal.tsx')
- backup='refs/heads/codex/create-model-layout-pre-rebase-20261215'
+ backup='refs/heads/codex/create-model-layout-pre-rebase-20261215-'+old[:7]
  existing=subprocess.run(['git','show-ref','--verify','--quiet',backup],cwd=ROOT).returncode==0
  if existing:assert git('rev-parse',backup)==old
  else:subprocess.run(['git','update-ref',backup,old,'0'*40],cwd=ROOT,check=True)

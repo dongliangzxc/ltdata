@@ -1419,7 +1419,7 @@ export type BatchConfirmFilter = {
   keyword?: string | null
   search_by?: 'item_name' | 'item_id' | 'brand_raw' | 'brand_code' | 'shop_name' | 'model_code' | 'series'
   category_name?: string | null
-  sort_by?: 'default' | 'sales_qty_desc' | 'sales_qty_asc' | 'price_desc' | 'price_asc' | 'updated_at_desc' | 'updated_at_asc'
+  sort_by?: 'default' | 'sales_qty_desc' | 'sales_qty_asc' | 'sales_amount_desc' | 'sales_amount_asc' | 'price_desc' | 'price_asc' | 'updated_at_desc' | 'updated_at_asc'
   top_brands?: number | null
 }
 

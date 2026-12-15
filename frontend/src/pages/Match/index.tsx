@@ -2370,7 +2370,7 @@ export default function MatchPage() {
               />
               <Select
                 value={sortBy}
-                style={{ width: 130 }}
+                style={{ width: 150 }}
                 onChange={v => { setSortBy(v); setPage(1); resetBatchSelection() }}
                 options={[
                   { value: 'default', label: '默认排序' },
@@ -2378,6 +2378,8 @@ export default function MatchPage() {
                   { value: 'item_name_desc', label: '商品名称 Z→A' },
                   { value: 'sales_qty_desc', label: '销量从高到低' },
                   { value: 'sales_qty_asc', label: '销量从低到高' },
+                  { value: 'sales_amount_desc', label: '销售额从高到低' },
+                  { value: 'sales_amount_asc', label: '销售额从低到高' },
                   { value: 'price_desc', label: '价格从高到低' },
                   { value: 'price_asc', label: '价格从低到高' },
                   { value: 'updated_at_desc', label: activeTab === 'filtered' ? '过滤时间从近到远' : '处理时间从近到远' },

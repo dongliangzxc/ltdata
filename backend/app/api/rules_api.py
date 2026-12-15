@@ -885,6 +885,7 @@ def list_filtered_items(
     sort_columns = {
         "item_name": RawDataRecord.item_name,
         "sales_qty": RawDataRecord.sales_qty,
+        "sales_amount": RawDataRecord.sales_amount,
         "price": RawDataRecord.price,
         "updated_at": FilteredItem.created_at,
     }

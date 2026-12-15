@@ -681,7 +681,13 @@ def _build_review_queue_query(
     # before count/pagination/batch filter processing.
     q = q.distinct()
 
-    if sort_by == "sales_qty_desc":
+    if sort_by in {"sales_amount_desc", "sales_amount_asc"}:
+        # Original product amount; missing amounts always last, IDs stabilize pages.
+        amount = RawDataRecord.sales_amount
+        q = q.order_by(amount.is_(None).asc(),
+                       amount.desc() if sort_by == "sales_amount_desc" else amount.asc(),
+                       MatchResult.id.asc())
+    elif sort_by == "sales_qty_desc":
         q = q.order_by(func.isnull(RawDataRecord.sales_qty).asc(), RawDataRecord.sales_qty.desc())
     elif sort_by == "sales_qty_asc":
         q = q.order_by(func.isnull(RawDataRecord.sales_qty).asc(), RawDataRecord.sales_qty.asc())
@@ -775,7 +781,13 @@ def list_pending(
     if top_brands and top_brands > 0:
         q = _apply_top_brands_filter(db, q, clean_job_id, top_brands)
 
-    if sort_by == "sales_qty_desc":
+    if sort_by in {"sales_amount_desc", "sales_amount_asc"}:
+        # Original product amount; missing amounts always last, IDs stabilize pages.
+        amount = RawDataRecord.sales_amount
+        q = q.order_by(amount.is_(None).asc(),
+                       amount.desc() if sort_by == "sales_amount_desc" else amount.asc(),
+                       MatchResult.id.asc())
+    elif sort_by == "sales_qty_desc":
         # MySQL 旧版不支持 NULLS LAST 语法，用 ISNULL() 模拟（NULL 排末尾）
         q = q.order_by(func.isnull(RawDataRecord.sales_qty).asc(), RawDataRecord.sales_qty.desc())
     elif sort_by == "sales_qty_asc":
@@ -1164,7 +1176,13 @@ def list_missing_attrs(
     if category_name:
         q = q.filter(Category.code == category_name)
 
-    if sort_by == "sales_qty_desc":
+    if sort_by in {"sales_amount_desc", "sales_amount_asc"}:
+        # Original product amount; missing amounts always last, IDs stabilize pages.
+        amount = RawDataRecord.sales_amount
+        q = q.order_by(amount.is_(None).asc(),
+                       amount.desc() if sort_by == "sales_amount_desc" else amount.asc(),
+                       MatchResult.id.asc())
+    elif sort_by == "sales_qty_desc":
         # MySQL 旧版不支持 NULLS LAST 语法，用 ISNULL() 模拟（NULL 排末尾）
         q = q.order_by(func.isnull(RawDataRecord.sales_qty).asc(), RawDataRecord.sales_qty.desc())
     elif sort_by == "sales_qty_asc":
@@ -1783,7 +1801,20 @@ def _batch_status_filter_query(
     if filter_payload.get("sales_max") is not None:
         q = q.filter(RawDataRecord.sales_qty <= filter_payload["sales_max"])
     sort_by = filter_payload.get("sort_by") or "default"
-    if sort_by == "sales_qty_desc":
+    if sort_by in {"sales_amount_desc", "sales_amount_asc"}:
+        # Deduplicate the filtered IDs before ordering. MySQL rejects DISTINCT
+        # MatchResult-only selects ordered by an unselected raw-data amount.
+        filtered_ids = q.with_entities(MatchResult.id).distinct()
+        amount = RawDataRecord.sales_amount
+        return (
+            db.query(MatchResult)
+            .join(RawDataRecord, MatchResult.raw_data_id == RawDataRecord.id)
+            .filter(MatchResult.id.in_(filtered_ids))
+            .order_by(amount.is_(None).asc(),
+                      amount.desc() if sort_by == "sales_amount_desc" else amount.asc(),
+                      MatchResult.id.asc())
+        )
+    elif sort_by == "sales_qty_desc":
         q = q.order_by(func.isnull(RawDataRecord.sales_qty).asc(), RawDataRecord.sales_qty.desc())
     elif sort_by == "sales_qty_asc":
         q = q.order_by(func.isnull(RawDataRecord.sales_qty).asc(), RawDataRecord.sales_qty.asc())

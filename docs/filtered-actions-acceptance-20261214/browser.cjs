@@ -13,7 +13,7 @@ const summary=()=>api('/api/match/'+ids.main_job+'/summary');
 async function checkbox(i){return page.getByRole('checkbox',{name:'勾选干扰项 '+ids.filtered[i].title,exact:true})}
 async function batchConfirm(){const w=page.waitForResponse(r=>r.url().endsWith('/filtered-items/recover-batch')&&r.request().method()==='POST');await page.locator('.ant-popover:visible').getByRole('button',{name:'确认批量恢复',exact:true}).click();return await w}
 async function openJob(job){await page.goto(base+'/match?job_id='+job);await page.getByRole('tab',{name:/^干扰项过滤/}).click();await page.locator('.ant-list-item').first().waitFor()}
-(async()=>{browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});({c:ctx,p:page}=await login());
+(async()=>{browser=await chromium.launch({executablePath:process.env.QA_CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});({c:ctx,p:page}=await login());
 await check('B01 跨页勾选、取消及当前任务批量恢复',async()=>{
  await openJob(ids.main_job);assert.ok(await page.getByRole('button',{name:'批量恢复',exact:true}).isDisabled());await (await checkbox(23)).check();await page.getByTitle('2',{exact:true}).click();await (await checkbox(0)).check();await page.getByText('已勾选 2 条（可跨页，单次最多500条）',{exact:true}).waitFor();await shot('01-cross-page-selected');
  await page.getByRole('button',{name:'批量恢复',exact:true}).click();await page.locator('.ant-popover:visible').getByRole('button',{name:/取\s*消/}).click();assert.equal((await api('/api/rules/filtered-items?clean_job_id='+ids.main_job)).body.total,24);

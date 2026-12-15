@@ -32,6 +32,8 @@ import {
 import { useCategoryOptions } from '../../hooks/useCategoryOptions'
 import ImportMappingModal from '../../components/ImportMappingModal'
 import BulkDeleteByCategory from '../../components/BulkDeleteByCategory'
+import SalesQuantityConditionFields from '../../components/SalesQuantityConditionFields'
+import { buildSalesCondition, salesConditionToFormValues } from '../../components/salesQuantityCondition'
 import { formatModelLabel } from '../../utils/modelLabel'
 import { snapshotInterferenceSelection, validInterferenceImportTime } from './interferenceSelection'
 
@@ -61,6 +63,7 @@ function splitLines(value?: string) {
 function conditionsToFormValues(conditions: Record<string, any>) {
   const price = conditions.reference_price ?? {}
   return {
+    ...salesConditionToFormValues(conditions.sales_qty),
     brand_in_text: (conditions.brand_in ?? []).join('\n'),
     shop_name_in_text: (conditions.shop_name_in ?? []).join('\n'),
     item_name_contains_text: (conditions.item_name_contains_any ?? []).join('\n'),
@@ -76,6 +79,8 @@ function conditionsToFormValues(conditions: Record<string, any>) {
 
 function buildConditions(values: Record<string, any>) {
   const conditions: Record<string, any> = {}
+  const sales = buildSalesCondition(values)
+  if (sales) conditions.sales_qty = sales
   const brandIn = splitLines(values.brand_in_text)
   const shopNames = splitLines(values.shop_name_in_text)
   const nameContains = splitLines(values.item_name_contains_text)
@@ -119,7 +124,7 @@ function InterventionRuleTab() {
   const openCreate = () => {
     setEditing(null)
     form.resetFields()
-    form.setFieldsValue({ action: 'filter', priority: 100, price_op: 'gt', price_enabled: false })
+    form.setFieldsValue({ action: 'filter', priority: 100, price_op: 'gt', price_enabled: false, ...salesConditionToFormValues() })
     setModalOpen(true)
   }
 
@@ -262,6 +267,7 @@ function InterventionRuleTab() {
           >
             <Input.TextArea rows={2} placeholder="女装&#10;手机配件" />
           </Form.Item>
+          <SalesQuantityConditionFields />
           <Form.Item label="启用参考价格条件" name="price_enabled" valuePropName="checked">
             <Switch />
           </Form.Item>

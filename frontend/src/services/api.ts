@@ -788,7 +788,12 @@ export const updateCleanJobBrandRows = (
 export const rerunCleanTaskWithCurrentRules = (cleanJobId: number) =>
   api.post<RerunCleanTaskResult>(`/clean/tasks/${cleanJobId}/rerun-with-current-rules`)
 
+export type SalesQuantityCondition =
+  | { op: 'eq' | 'gt' | 'gte' | 'lt' | 'lte'; value: number }
+  | { op: 'between'; min: number; max: number }
+
 export interface InterventionRuleConditions extends Record<string, unknown> {
+  sales_qty?: SalesQuantityCondition
   brand_in?: string[]
   item_name_contains_any?: string[]
   item_name_not_contains_any?: string[]

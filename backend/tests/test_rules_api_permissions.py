@@ -13,6 +13,7 @@ from app.models.schemas import AttrRule, Category, CorrectionRule, InterventionR
 
 class DummyUser:
     def __init__(self, *, is_admin=0, category_permissions=None):
+        self.permissions = ["processing_workbench"]
         self.is_admin = is_admin
         self.category_permissions = category_permissions
 

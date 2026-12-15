@@ -40,6 +40,7 @@ from app.utils.time_utils import format_beijing_datetime
 from app.services.rawdata_cache import invalidate_rawdata_cache
 from app.services.clean_task_queue import lock_idle_clean_jobs
 from app.services.matcher import run_match
+from app.services.sales_condition import validate_sales_condition, sales_condition_summary
 
 UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "./uploads")
 
@@ -78,6 +79,7 @@ class _BulkDeleteIn(BaseModel):
 
 ALLOWED_PRICE_OPS = {"gt", "gte", "lt", "lte", "between"}
 ALLOWED_CONDITION_KEYS = {
+    "sales_qty",
     "brand_in",
     "shop_name_in",
     "item_name_contains_any",
@@ -145,6 +147,12 @@ def _validate_intervention_conditions(conditions: dict) -> dict:
                 raise HTTPException(400, "reference_price 比较必须包含 value")
             cleaned["reference_price"] = {"op": op, "value": _parse_price_number(price["value"])}
 
+    if "sales_qty" in conditions:
+        try:
+            cleaned["sales_qty"] = validate_sales_condition(conditions["sales_qty"])
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
     if not cleaned:
         raise HTTPException(400, "至少填写一个干预条件")
     return cleaned
@@ -190,6 +198,8 @@ def _intervention_condition_summary(conditions: dict) -> str:
             parts.append(f"参考价格 {price['min']} - {price['max']}")
         else:
             parts.append(f"参考价格 {op_label} {price['value']:g}")
+    if "sales_qty" in conditions:
+        parts.append(sales_condition_summary(conditions["sales_qty"]))
     return " 且 ".join(parts)
 
 
@@ -208,7 +218,12 @@ def _intervention_rule_to_dict(rule: InterventionRule) -> dict:
     }
 
 
-@router.get("/intervention-rules")
+def _require_intervention_permission(current_user: User = Depends(get_current_user)) -> None:
+    if not user_has_permission(current_user, PERMISSION_PROCESSING_WORKBENCH):
+        raise HTTPException(403, "无权限访问处理工作台")
+
+
+@router.get("/intervention-rules", dependencies=[Depends(_require_intervention_permission)])
 def list_intervention_rules(
     category_code: Optional[str] = Query(None),
     db: Session = Depends(get_db),
@@ -222,7 +237,7 @@ def list_intervention_rules(
     return [_intervention_rule_to_dict(rule) for rule in q.all()]
 
 
-@router.get("/intervention-rules/category-count")
+@router.get("/intervention-rules/category-count", dependencies=[Depends(_require_intervention_permission)])
 def intervention_rule_category_count(
     category_code: str = Query(...),
     db: Session = Depends(get_db),
@@ -233,7 +248,7 @@ def intervention_rule_category_count(
     return {"category_code": category_code, "count": count}
 
 
-@router.post("/intervention-rules/bulk-delete")
+@router.post("/intervention-rules/bulk-delete", dependencies=[Depends(_require_intervention_permission)])
 def bulk_delete_intervention_rules(
     payload: _BulkDeleteIn,
     db: Session = Depends(get_db),
@@ -247,7 +262,7 @@ def bulk_delete_intervention_rules(
     return {"category_code": payload.category_code, "deleted": deleted}
 
 
-@router.post("/intervention-rules", status_code=201)
+@router.post("/intervention-rules", status_code=201, dependencies=[Depends(_require_intervention_permission)])
 def create_intervention_rule(
     body: InterventionRuleIn,
     db: Session = Depends(get_db),
@@ -264,7 +279,7 @@ def create_intervention_rule(
     return _intervention_rule_to_dict(rule)
 
 
-@router.patch("/intervention-rules/{rule_id}")
+@router.patch("/intervention-rules/{rule_id}", dependencies=[Depends(_require_intervention_permission)])
 def update_intervention_rule(
     rule_id: int,
     body: InterventionRulePatch,
@@ -285,7 +300,7 @@ def update_intervention_rule(
     return _intervention_rule_to_dict(rule)
 
 
-@router.delete("/intervention-rules/{rule_id}", status_code=204)
+@router.delete("/intervention-rules/{rule_id}", status_code=204, dependencies=[Depends(_require_intervention_permission)])
 def delete_intervention_rule(
     rule_id: int,
     db: Session = Depends(get_db),

@@ -1,6 +1,9 @@
 import { Button, Form, Input, InputNumber, List, message, Modal, Popconfirm, Select, Space, Switch, Tabs, Tag, Typography } from 'antd'
 import { useEffect, useState } from 'react'
 import { useRequest } from 'ahooks'
+import SalesQuantityConditionFields from '../../../components/SalesQuantityConditionFields'
+import { buildSalesCondition, salesConditionToFormValues } from '../../../components/salesQuantityCondition'
+import type { SalesQuantityFormValues } from '../../../components/salesQuantityCondition'
 import {
   createInterventionRule,
   deleteInterventionRule,
@@ -21,7 +24,7 @@ type Props = {
   onRulesChanged: () => void
 }
 
-type FormValues = {
+type FormValues = SalesQuantityFormValues & {
   name: string
   action: 'filter' | 'allow'
   priority: number
@@ -48,6 +51,8 @@ const getFirstToken = (value?: string | null) => (
 
 const buildConditions = (values: FormValues) => {
   const conditions: RuleConditions = {}
+  const sales = buildSalesCondition(values)
+  if (sales) conditions.sales_qty = sales
   const nameContains = splitValues(values.item_name_contains_any)
   const brandIn = splitValues(values.brand_in)
   const nameNotContains = splitValues(values.item_name_not_contains_any)
@@ -103,6 +108,7 @@ export default function InterventionRuleModal({ open, categoryCode, detail, onCl
     form.resetFields()
     form.setFieldsValue({
       name: firstToken ? `过滤：${firstToken}` : '过滤：',
+      ...salesConditionToFormValues(),
       action: 'filter',
       priority: 100,
       item_name_contains_any: firstToken,
@@ -124,6 +130,7 @@ export default function InterventionRuleModal({ open, categoryCode, detail, onCl
     setEditingRule(null)
     form.setFieldsValue({
       name: '过滤：',
+      ...salesConditionToFormValues(),
       action: 'filter',
       priority: 100,
       item_name_contains_any: undefined,
@@ -141,6 +148,7 @@ export default function InterventionRuleModal({ open, categoryCode, detail, onCl
     const referencePriceValues = referencePriceToFormValues(rule.conditions)
     form.setFieldsValue({
       name: rule.name,
+      ...salesConditionToFormValues(rule.conditions.sales_qty),
       action: rule.action,
       priority: rule.priority,
       item_name_contains_any: joinValues(rule.conditions.item_name_contains_any),
@@ -298,6 +306,7 @@ export default function InterventionRuleModal({ open, categoryCode, detail, onCl
                   >
                     <Input.TextArea placeholder="每行或用逗号分隔多个类目关键词" style={textAreaStyle} />
                   </Form.Item>
+                  <SalesQuantityConditionFields />
                   <Form.Item label="启用参考价格条件" name="enable_reference_price" valuePropName="checked">
                     <Switch />
                   </Form.Item>

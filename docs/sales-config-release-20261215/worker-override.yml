@@ -1,0 +1,3 @@
+services:
+  clean-worker:
+    image: ${SALES_CONFIG_WORKER_IMAGE:?}

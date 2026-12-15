@@ -20,6 +20,7 @@ from app.models.schemas import (
     CleanJobItemRecord, DispatchItem,
 )
 from app.services.rawdata_cache import cached_value
+from app.services.sales_condition import validate_sales_condition, matches_sales_condition, sales_condition_summary
 
 logger = logging.getLogger(__name__)
 
@@ -40,10 +41,10 @@ def _load_intervention_rules(db: Session, category_code: str | None = None) -> l
     """
     if not category_code:
         return []
-    return cached_value(
-        "clean_rules", ("intervention_rules", category_code), _RULES_CACHE_TTL,
-        lambda: _load_intervention_rules_uncached(db, category_code),
-    )
+    # API and worker have independent process caches. Read this small,
+    # category-indexed rule set once per run so committed edits/toggles also
+    # apply to the next job in an already warm worker. Heavy lookup caches stay.
+    return _load_intervention_rules_uncached(db, category_code)
 
 
 def _load_intervention_rules_uncached(db: Session, category_code: str) -> list[dict]:
@@ -259,6 +260,8 @@ def _intervention_condition_summary(conditions: dict) -> str:
         elif op in {"gt", "gte", "lt", "lte"}:
             op_label = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[op]
             parts.append(f"参考价格 {op_label} {_format_number(price.get('value'))}")
+    if "sales_qty" in conditions:
+        parts.append(sales_condition_summary(conditions["sales_qty"]))
     return " 且 ".join(parts)
 
 
@@ -325,6 +328,11 @@ def _prepare_intervention_rule(rule: dict) -> _PreparedInterventionRule:
             conditions[key] = tuple(str(value).casefold() for value in values)
     if original.get("reference_price"):
         conditions["reference_price"] = _prepare_price_condition(original["reference_price"])
+    if "sales_qty" in original:
+        try:
+            conditions["sales_qty"] = validate_sales_condition(original["sales_qty"])
+        except ValueError:
+            conditions["sales_qty"] = None
     source = {
         **rule,
         "matched_reason": f"命中规则「{rule['name']}」：{_intervention_condition_summary(original)}",
@@ -414,6 +422,11 @@ def _matches_intervention_rule(
     if price_condition:
         has_recognized_condition = True
         if not _matches_prepared_price(values.price, price_condition):
+            return False
+
+    if "sales_qty" in conditions:
+        has_recognized_condition = True
+        if not matches_sales_condition(record.sales_qty, conditions["sales_qty"]):
             return False
 
     return has_recognized_condition

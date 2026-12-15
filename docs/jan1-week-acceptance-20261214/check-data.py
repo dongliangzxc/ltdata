@@ -19,6 +19,13 @@ with sqlite3.connect(runtime/'analytics.db') as db:
     assert published==[[r['month'],r['week_of_month'],r['sales_qty']] for r in rows]
 sheet=list(load_workbook(OUT/'raw-2027W01.xlsx').active.values)
 assert len(sheet)==2 and sheet[1][sheet[0].index('周次')]=='2027W01'
+for filename in ['raw-2027W01.xlsx','dispatch-2027W01.xlsx']:
+    book=load_workbook(OUT/filename)
+    candidates=[list(s.values) for s in book if s.max_row>1]
+    assert len(candidates)==1 and len(candidates[0])==2
+    headers,row=candidates[0]
+    assert (row[headers.index('月份')],row[headers.index('周次')],row[headers.index('销量')],row[headers.index('销售额')])==(202612,'2027W01',3,30)
+
 dispatch=load_workbook(OUT/'dispatch-2027W01.xlsx');assert any('2027W01' in row for sheet in dispatch for row in sheet.values)
 assert (OUT/'downloaded-manual.md').read_bytes()==(ROOT/'docs/使用手册.md').read_bytes()
 report=json.loads((OUT/'browser-results.json').read_text());assert all(c['status']=='passed' for c in report['checks']);assert not report.get('failure');assert not report['pageErrors'];assert not report['serverErrors']

@@ -9,6 +9,10 @@ for name,n in [('isolated-browser-results.json',9),('isolated-links-results.json
 for label in ['api','worker']:
  r=read('mysql-'+label+'-result.json');assert r['real_mysql_queue_clean_match_publish']=='passed' and r['migration']=='passed' and r['annual_downgrade_guard']=='passed'
 assert read('isolated-data-verification.json')['manual_equal']
-for label,n in [('api',10),('worker',4)]:
+for label,n in [('api',12),('worker',4)]:
  b,c=read(label+'-baseline-manifest.json'),read(label+'-candidate-manifest.json');assert set(b)==set(c);assert sum(b[k]!=c[k] for k in b)==n
 print('Git sources, exact source manifests, full failure comparison, frontend tests, 11 real browser flows and API/worker MySQL rehearsal verified')
+
+r=read('sales-amount-browser-results.json');assert len(r['checks'])==9 and all(x['status']=='passed' for x in r['checks']);assert not r['pageErrors'] and not r['serverErrors']
+r=read('mysql-sales-amount-result.json');assert r['status']=='passed' and all(x['passed'] for x in r['checks'])
+assert all(x['passed'] for x in read('sales-amount-data-results.json'))

@@ -9,6 +9,7 @@
 - `run-full-tests.py <精确backend目录> <JUnit路径>`：新临时SQLite及文件目录，执行完整后端；精确目录的父目录需能访问同一版本sample_data/docs/scripts/frontend。
 - `QA_RELEASE_DIR=<输出目录> python compare-tests.py`：检查所有失败标识及完整规范化原因，无新增失败和原因变化才通过。
 - 用例、真实隔离服务与浏览器详见 `docs/clean-export-specs-acceptance-20261215/`。支持QA_BACKEND、QA_OUTPUT_DIR、QA_PORT、QA_DIST、QA_PYTHON；fixture已纳入Git，不依赖正式业务快照。
+- `production-browser.cjs`支持QA_EXISTING_EXPORT_ID复用已生成任务，通过导出历史再次实际下载；行数按已处理工作表核对，排除/忽略/过滤另列。`verify-production-data.py <导出ID>`在正式容器只读核对任务474全量39列，与数据库独立比较。
 - `production-browser.cjs`使用内存短期token，正式只允许为任务474创建一次导出，其余业务写入拦截。实际下载校验五列、匹配结果原格式、上线手册及公网静态资源；不保存正式HAR/trace或token。
 
 ## 部署与回退

@@ -1,7 +1,7 @@
 // Read-only production verification; credentials/tokens stay in memory, no trace/HAR.
 const {chromium}=require(process.env.QA_PLAYWRIGHT||'/Users/linli04/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),assert=require('node:assert/strict');
-const root=path.resolve(__dirname,'../..'),out=process.env.QA_RELEASE_DIR,base='https://data.runtotech.com';
+const root=process.env.QA_SOURCE_ROOT||path.resolve(__dirname,'../..'),out=process.env.QA_RELEASE_DIR,base='https://data.runtotech.com';
 const state=JSON.parse(fs.readFileSync(path.join(out,'data-before-prepare.json'))),report={preflight:process.env.QA_PREFLIGHT==='1',checks:[],pageErrors:[],serverErrors:[],blockedWrites:[]};let browser,page,job,row;const contexts=[];
 function account(admin){return JSON.parse(cp.execFileSync('ssh',['-o','BatchMode=yes','root@39.107.251.184','docker exec -i ltdata-backend-1 python -'],{input:`import json
 from datetime import datetime,timedelta
@@ -22,7 +22,7 @@ async function api(url,p=page){return p.evaluate(async url=>{const r=await fetch
 const modal=()=>page.getByRole('dialog').filter({has:page.getByText('品类属性 / 品类字段要求',{exact:true})});
 const field=name=>name==='品类'?modal().locator('.ant-form-item').filter({has:page.locator('label').filter({hasText:/^品类$/})}).locator('input'):modal().getByLabel(name,{exact:true});
 async function layout(series){const expected=['品类','状态','品牌',...(series?['产品系列']:[]),'型号码','型号名称'];const labels=await modal().locator('.ant-form-item-label label').allTextContents();if(report.preflight){assert(expected.every(x=>labels.includes(x)));return}assert.deepEqual(labels.filter(x=>x.trim()).slice(0,expected.length),expected);const b=await Promise.all(expected.map(n=>field(n).boundingBox()));assert(Math.abs(b[0].y-b[1].y)<2);assert(b[2].y>b[0].y);if(series)assert(b[3].y>b[2].y&&b[4].y>b[3].y);else assert(b[3].y>b[2].y)}
-async function option(control,label){await control.locator('xpath=ancestor::div[contains(@class,"ant-select-selector")]').click();await page.locator('.ant-select-dropdown:visible').getByText(label,{exact:true}).click()}
+async function option(control,label){const selector=control.locator('xpath=ancestor::div[contains(@class,"ant-select-selector")]');await selector.click();if(await control.isEditable()){await control.fill(label);await page.locator('.ant-select-dropdown:visible').getByText(label,{exact:true}).waitFor();await control.press('Enter')}else{await page.locator('.ant-select-dropdown:visible').getByText(label,{exact:true}).click()}assert.equal(await selector.locator('.ant-select-selection-item').getAttribute('title'),label)}
 async function cancel(){await modal().getByRole('button',{name:/^取\s*消$/}).click();await modal().waitFor({state:'hidden'})}
 async function shot(name){await page.screenshot({path:path.join(out,name+'.png'),animations:'disabled'})}
 async function check(name,fn){try{report.checks.push({name,status:'passed',evidence:await fn()});console.log('PASS',name)}catch(e){report.checks.push({name,status:'failed',error:e.stack});if(page)await shot('production-failure').catch(()=>{});throw e}finally{fs.writeFileSync(path.join(out,'production-browser-results.json'),JSON.stringify(report,null,2))}}

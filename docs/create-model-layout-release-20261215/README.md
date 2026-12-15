@@ -21,3 +21,10 @@
 本地脚本使用QA_RELEASE_DIR指向该绝对目录；后端`run-full-tests.py <test-baseline或test-candidate> <JUnit路径>`，比较运行`compare-tests.py`；前端`run-frontend.py <发布工作树/frontend> <证据文件前缀>`。隔离验收设置QA_SOURCE_ROOT为发布工作树、QA_BACKEND_ROOT为test-candidate、QA_OUTPUT_DIR为独立证据目录、QA_PORT为空闲端口，执行相邻开发验收目录rerun.py。
 
 当前SQLite代替正式MySQL，关闭LLM/翻译、后台清洗和统计预热，临时账号使用PBKDF2。正式通过只读UI/API补充验证实际MySQL的显示和权限；MySQL写入并发、压力、其他浏览器、正式成功新建/确认和全库逐行比较未覆盖。回退不回滚数据库或业务数据，服务器Git会保留已部署提交供追溯。
+
+
+## 正式验收脚本定位与版本
+
+品类使用下拉自带搜索框输入完整名称后按回车选择，并核对选中标题，避免虚拟列表中未滚入可视区的条目被自动化鼠标定位超时；不使用强制点击或模拟业务接口。正式8组均以此真实输入方式完成。首次超时的JSON、截图和日志保留。
+
+`production-browser.cjs`通过QA_SOURCE_ROOT指定与当前线上静态包相同的源码checkout，用于全文手册核对；部署固定版本与main未上线的其它功能可不同，不能直接把main整本手册当成线上版本。本次实际业务版本616c7c1，主分支合并8d6fbef保存了并发提交，部署未切换API/worker或数据库。完整正式结果及原生选择脚本见最终证据目录。

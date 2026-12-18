@@ -575,3 +575,172 @@ with clean_execution_lock(engine) as connection:
         upload = session.get(UploadFileRecord, response.json()['data']['file_id'])
         assert (Path(settings.UPLOAD_DIR) / upload.filename).is_file()
     engine.dispose()
+
+
+def _source(db, key='reuse', *, week=0, country='CN', source=None):
+    if source is None:
+        source = UploadFileRecord(filename='source.xlsx', status='done', platform='JD', row_count=1)
+        db.add(source)
+        db.flush()
+    raw = RawDataRecord(file_id=source.id, country_code=country, item_id=key, month=202609,
+                        platform='jd', week_of_month=week, item_name='原始标题', price=55, sales_qty=2, sales_amount=110)
+    db.add(raw)
+    db.flush()
+    return raw
+
+
+def _rows(*keys):
+    return ''.join(f'{key},重传标题,9,900,100,202609,jd,https://example.com/{key}\n' for key in keys)
+
+
+def test_reuse_only_keeps_original_upload_counts_and_review(client):
+    with client.Session() as db:
+        job, tpl, _ = _seed_task(db)
+        raw = _source(db)
+        old = DispatchBatch(file_id=raw.file_id, status='done', dispatched_rows=0, unmatched_rows=1, total_rows=1)
+        latest = DispatchBatch(file_id=raw.file_id, status='done', dispatched_rows=0, unmatched_rows=1, total_rows=1)
+        db.add_all([old, latest])
+        db.commit()
+        prior = _outputs(db, job)
+        fid, rid, bid = raw.file_id, raw.id, latest.id
+    res = _submit(client, job, tpl, _rows('reuse', 'reuse', 'old-1'))
+    assert res.status_code == 200, res.text
+    data = res.json()['data']
+    assert [data[k] for k in ('total_rows', 'inserted_rows', 'reused_rows', 'duplicate_rows', 'appended_items', 'file_id')] == [3, 0, 1, 2, 1, None]
+    assert _submit(client, job, tpl, _rows('reuse')).status_code == 409
+    with client.Session() as db:
+        assert db.query(UploadFileRecord).count() == db.query(RawDataRecord).count() == 2
+        batch = db.get(DispatchBatch, bid)
+        assert (batch.unmatched_rows, batch.dispatched_rows) == (0, 1)
+        assert db.query(DispatchBatch).order_by(DispatchBatch.id).first().unmatched_rows == 1
+        assert db.query(DispatchItem).one().batch_id == bid
+        assert db.query(CleanJobItemRecord).filter_by(raw_data_id=rid).one().dispatch_batch_id == bid
+        assert db.get(CleanJobRecord, job).source_scope['dispatch_batch_ids'] == [bid]
+        assert fid in db.get(CleanJobRecord, job).file_ids
+        assert queue.execute_next_run(db)
+        cleaned = db.query(CleanedDataRecord).filter_by(raw_data_id=rid).one()
+        assert (cleaned.item_name, cleaned.price, cleaned.sales_qty) == ('原始标题', 55, 2)
+        assert db.query(MatchResult).count() == 2
+        for key, previous in prior.items():
+            assert _outputs(db, job)[key][:len(previous)] == previous
+    assert _submit(client, job, tpl, _rows('reuse')).status_code == 400
+    assert not list(Path(settings.UPLOAD_DIR).glob('补充-*'))
+
+
+def test_mixed_sources_existing_category_and_other_category(client):
+    with client.Session() as db:
+        job, tpl, _ = _seed_task(db)
+        source = UploadFileRecord(filename='group.xlsx', status='done', batch_key='group', platform='jd')
+        db.add(source)
+        db.flush()
+        a, b, c = [_source(db, k, source=source) for k in ('A', 'B', 'C')]
+        batch = DispatchBatch(file_id=source.id, batch_key='group', status='done', dispatched_rows=2, unmatched_rows=1, total_rows=3)
+        db.add(batch)
+        db.flush()
+        db.add_all([DispatchItem(batch_id=batch.id, raw_data_id=a.id, category_code='laptop'),
+                    DispatchItem(batch_id=batch.id, raw_data_id=b.id, category_code='phone')])
+        db.commit()
+        bid = batch.id
+    res = _submit(client, job, tpl, _rows('A', 'B', 'C', 'new', 'B', 'old-1'))
+    assert res.status_code == 200, res.text
+    data = res.json()['data']
+    assert [data[k] for k in ('total_rows', 'inserted_rows', 'reused_rows', 'duplicate_rows', 'appended_items')] == [6, 1, 3, 2, 4]
+    with client.Session() as db:
+        assert db.query(RawDataRecord).count() == 5
+        assert db.query(DispatchItem).filter_by(category_code='phone').count() == 1
+        assert db.query(DispatchItem).filter_by(category_code='laptop').count() == 4
+        batch = db.get(DispatchBatch, bid)
+        assert (batch.dispatched_rows, batch.unmatched_rows) == (4, 0)
+        assert db.query(CleanTaskRun).one().input_count == 4
+        assert queue.execute_next_run(db)
+        assert db.query(MatchResult).count() == 5
+
+
+def test_reuse_with_no_prior_dispatch_week_country_and_transfer(client):
+    with client.Session() as db:
+        job, tpl, _ = _seed_task(db)
+        _source(db, week=2)
+        _source(db, country='US')
+        raw = _source(db)
+        transferred = _source(db, 'transferred')
+        db.add(MatchResult(clean_job_id=job, raw_data_id=transferred.id, match_status='confirmed'))
+        db.commit()
+        rid = raw.id
+    res = _submit(client, job, tpl, _rows('reuse', 'transferred'))
+    assert res.status_code == 200, res.text
+    assert res.json()['data']['reused_rows'] == 1
+    with client.Session() as db:
+        assert db.query(DispatchItem).one().raw_data_id == rid
+        assert db.query(DispatchBatch).one().total_rows == 1
+        assert queue.execute_next_run(db)
+        assert db.query(MatchResult).count() == 3
+
+
+@pytest.mark.parametrize('reason,code', [('occupied', 409), ('permission', 403), ('archived', 409), ('queue', 500)])
+def test_reuse_atomic_rejection(client, monkeypatch, reason, code):
+    with client.Session() as db:
+        job, tpl, _ = _seed_task(db)
+        raw = _source(db)
+        if reason == 'occupied':
+            db.add(CleanJobRecord(id=88, status='reviewing', category_code='laptop'))
+            db.add(CleanJobItemRecord(clean_job_id=88, raw_data_id=raw.id, category_code='laptop'))
+        elif reason == 'permission':
+            monkeypatch.setattr(DummyUser, 'is_admin', 0)
+        elif reason == 'archived':
+            db.get(CleanJobRecord, job).status = 'archived'
+        else:
+            monkeypatch.setattr(clean, 'enqueue_clean_job', lambda *a, **kw: 1/0)
+        db.commit()
+    res = _submit(client, job, tpl, _rows('reuse', 'new'))
+    assert res.status_code == code, res.text
+    with client.Session() as db:
+        assert db.query(RawDataRecord).count() == db.query(UploadFileRecord).count() == 2
+        assert db.query(CleanJobItemRecord).filter_by(clean_job_id=job).count() == 1
+        assert db.query(DispatchBatch).count() == db.query(DispatchItem).count() == db.query(CleanTaskRun).count() == 0
+        assert db.query(MatchResult).one().match_status == 'confirmed'
+
+
+def test_first_dispatch_covers_group_and_conflicting_running_batch(client):
+    with client.Session() as db:
+        job, tpl, _ = _seed_task(db)
+        for key in ('first', 'second', 'third'):
+            source = UploadFileRecord(filename=key+'.xlsx', status='done', batch_key='group', platform='jd')
+            db.add(source)
+            db.flush()
+            _source(db, key, source=source)
+        db.commit()
+    response = _submit(client, job, tpl, _rows('first', 'second'))
+    assert response.status_code == 200, response.text
+    with client.Session() as db:
+        assert queue.execute_next_run(db)
+        batch = db.query(DispatchBatch).one()
+        assert (batch.batch_key, batch.total_rows, batch.dispatched_rows, batch.unmatched_rows) == ('group', 3, 2, 1)
+        db.add(DispatchBatch(file_id=batch.file_id, status='running', batch_key='group'))
+        db.commit()
+    response = _submit(client, job, tpl, _rows('third', 'brand-new'))
+    assert response.status_code == 409 and '正在分发' in response.text
+    with client.Session() as db:
+        assert db.query(DispatchItem).count() == 2
+        assert db.query(RawDataRecord).count() == 4
+        assert db.query(MatchResult).count() == 3
+
+
+def test_reuse_weekly_sources_across_chunks(client, monkeypatch):
+    with client.Session() as db:
+        job, tpl, _ = _seed_task(db)
+        db.get(CleanJobRecord, job).week_of_month = 2
+        _source(db, week=1)
+        _source(db, week=0)
+        raw = _source(db, week=2)
+        db.commit()
+        rid = raw.id
+    parser = clean.iter_mapped_chunks
+    monkeypatch.setattr(clean, 'iter_mapped_chunks', lambda *args: parser(*args, chunk_size=1))
+    response = _submit(client, job, tpl, _rows('reuse', 'new', 'reuse'))
+    assert response.status_code == 200, response.text
+    data = response.json()['data']
+    assert (data['inserted_rows'], data['reused_rows'], data['duplicate_rows']) == (1, 1, 1)
+    with client.Session() as db:
+        assert queue.execute_next_run(db)
+        assert db.query(CleanedDataRecord).filter_by(item_id='reuse').one().raw_data_id == rid
+        assert db.query(RawDataRecord).filter_by(item_id='new').one().week_of_month == 2

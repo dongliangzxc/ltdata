@@ -1037,8 +1037,8 @@ export default function CleanPage() {
             <Alert
               type="info"
               showIcon
-              message="只补充新增数据"
-              description={`任务范围：${supplementJob.category_code || '-'} / ${formatPlatform(supplementJob.platform)} / ${supplementJob.month ?? '-'}${supplementJob.week_of_month ? ` ${formatWeek(supplementJob.week_of_month)}` : ' 月度'}。文件上传、校验和入库后提交后台队列，只清洗/匹配新增行（使用当前历史库、映射库和规则），保留已有处理结果。`}
+              message="只处理本任务尚未收录的商品"
+              description={`任务范围：${supplementJob.category_code || '-'} / ${formatPlatform(supplementJob.platform)} / ${supplementJob.month ?? '-'}${supplementJob.week_of_month ? ` ${formatWeek(supplementJob.week_of_month)}` : ' 月度'}。按国家、平台、月份、周次和商品ID核对。原始库已有时沿用库中标题、销量和价格；未分发至本品类时需要数据管理权限。任务已有和文件内重复的行会跳过，仅新增到任务的行进入后台清洗和匹配。`}
             />
             <Space align="start">
               <Button
@@ -1074,9 +1074,10 @@ export default function CleanPage() {
               <>
                 <Alert {...supplementFeedback(supplementResult)} showIcon />
                 <Row gutter={16}>
-                  <Col span={8}><Statistic title="文件总行数" value={supplementResult.total_rows} /></Col>
-                  <Col span={8}><Statistic title="新增入库" value={supplementResult.inserted_rows} valueStyle={{ color: '#3f8600' }} /></Col>
-                  <Col span={8}><Statistic title="重复跳过" value={supplementResult.duplicate_rows} /></Col>
+                  <Col span={6}><Statistic title="文件总行数" value={supplementResult.total_rows} /></Col>
+                  <Col span={6}><Statistic title="新增入库" value={supplementResult.inserted_rows} valueStyle={{ color: '#3f8600' }} /></Col>
+                  <Col span={6}><Statistic title="复用原始记录" value={supplementResult.reused_rows ?? 0} /></Col>
+                  <Col span={6}><Statistic title="重复跳过" value={supplementResult.duplicate_rows} /></Col>
                 </Row>
                 <Row gutter={16}>
                   <Col span={8}><Statistic title="追加到任务" value={supplementResult.appended_items} /></Col>

@@ -642,6 +642,7 @@ export interface SupplementCleanTaskResult {
   file_id: number | null
   total_rows: number
   inserted_rows: number
+  reused_rows?: number
   duplicate_rows: number
   appended_items: number
   matched_count: number

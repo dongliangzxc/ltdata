@@ -1,7 +1,9 @@
 import type { SupplementCleanTaskResult } from '../../services/api'
 
 export function supplementFeedback(result: SupplementCleanTaskResult) {
-  const counts = `新增 ${result.inserted_rows} 条，重复跳过 ${result.duplicate_rows} 条`
+  const counts = result.reused_rows
+    ? `追加到任务 ${result.appended_items} 条（新增入库 ${result.inserted_rows} 条，复用原始记录 ${result.reused_rows} 条），重复跳过 ${result.duplicate_rows} 条`
+    : `新增 ${result.inserted_rows} 条，重复跳过 ${result.duplicate_rows} 条`
   if (result.match_status === 'queued') {
     return {
       type: 'info' as const,

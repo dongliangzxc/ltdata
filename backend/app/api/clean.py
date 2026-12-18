@@ -14,6 +14,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import String, and_, case, func, literal, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 from pydantic import BaseModel
 from app.core.auth_deps import get_current_user
@@ -78,6 +79,7 @@ from app.services.exclusion_store import upsert_exclusion_for_raw
 from app.services.data_cleaner import run_clean, _load_brand_alias_map, manual_brand_std
 from app.services.excel_parser import iter_mapped_chunks
 from app.services.filename_metadata import parse_filename_metadata
+from app.services.supplement_sources import attach_sources, split_sources
 from app.services.url_mapping_periods import write_confirmed_mapping
 from app.services.matcher import run_match
 from app.services.attribute_matcher import run_attribute_matching
@@ -1111,7 +1113,7 @@ def download_supplement_template(current_user: User = Depends(get_current_user))
         ["使用方法", "", "", "鼠标悬停首张表的英文表头可查看中文注释；删除或替换两行示例数据，保留第一行表头，每行填写一个商品。"],
         ["任务范围", "", "", "无需填写品类、平台、月份；系统统一使用点击「补充数据」所在任务的范围。"],
         ["国家与币种", "", "", "当前弹窗不选择国家；优先沿用任务唯一国家，否则尝试从文件名识别，仍无法识别时按中国处理。"],
-        ["重复处理", "", "", "同一国家、平台、月份、商品ID的重复行会跳过，不覆盖已有数据；只清洗匹配新增行。"],
+        ["重复处理", "", "", "按国家、平台、月份、周次和商品ID识别。任务已有或文件内重复的行跳过；仅原始库已有时复用原始记录，不覆盖库中标题、销量和价格。未分发至此品类时需数据管理权限。"],
         ["提交后", "", "", "文件接收后进入后台队列，可在任务列表查看进度；处理失败请重试，无需重复上传。"],
     ]:
         notes.append(values)
@@ -1187,13 +1189,14 @@ def supplement_clean_task(
     """给已有清洗任务补充本月新增数据：只处理新增行，保留原任务结果。"""
     from app.api.upload import (
         _cleanup_old_tmp,
-        _existing_upload_keys,
         _raw_insert_row,
         _read_columns,
     )
 
-    job = _get_visible_clean_job_or_404(db, current_user, job_id)
-    ensure_clean_job_idle(db, job_id)
+    _get_visible_clean_job_or_404(db, current_user, job_id)
+    job = ensure_clean_job_idle(db, job_id)
+    if job.status not in {"reviewing", "done", "published"}:
+        raise HTTPException(409, "当前任务状态不允许补充数据")
     category_code = job.category_code or job.dispatch_category_code
     if not category_code:
         raise HTTPException(status_code=400, detail="任务缺少品类，无法补充数据")
@@ -1279,7 +1282,8 @@ def supplement_clean_task(
         db.flush()
 
         seen_keys: set = set()
-        total_rows = inserted_rows = skipped_rows = 0
+        total_rows = inserted_rows = 0
+        sources = []
         for records, _chunk_platform, _chunk_months in iter_mapped_chunks(str(temp_path), mapping, ignore_columns):
             for record in records:
                 if record.get("month") is not None and record["month"] != month:
@@ -1297,11 +1301,11 @@ def supplement_clean_task(
                         continue
                     seen_keys.add(key)
                 candidates.append(record)
-            existing_keys = _existing_upload_keys(db, candidates, country, filter_country=True)
-            to_insert = [
-                record for record in candidates
-                if (country, str(record.get("item_id")), record.get("month"), record.get("platform"), record.get("week_of_month", 0)) not in existing_keys
-            ]
+            to_insert, reusable = split_sources(
+                db, candidates, country=country, platform=platform, month=month,
+                week=job_week(job) or 0, category=category_code, job_id=job.id,
+            )
+            sources.extend(reusable)
             for start in range(0, len(to_insert), 5000):
                 db.execute(
                     RawDataRecord.__table__.insert(),
@@ -1309,41 +1313,52 @@ def supplement_clean_task(
                 )
             total_rows += len(records)
             inserted_rows += len(to_insert)
-            skipped_rows += len(records) - len(to_insert)
 
-        if inserted_rows == 0:
-            raise HTTPException(status_code=400, detail="文件中的数据均已存在，没有可补充的新数据")
+        if not inserted_rows and not sources:
+            raise HTTPException(400, "文件中的商品均已在当前任务中，请按商品ID查看各复核队列" if total_rows else "文件没有可补充的数据行")
 
-        file_record.row_count = total_rows
-        file_record.status = "done"
-        db.flush()
+        # The task lock serializes snapshots. Reused rows can span several source
+        # batches, so a single dispatch_batch_id cannot define the worker range.
+        previous = db.query(func.max(CleanJobItemRecord.id)).filter_by(clean_job_id=job.id).scalar() or 0
+        batch_ids = attach_sources(db, sources, job_id=job.id, category=category_code,
+                                   platform=platform, user=current_user)
+        file_ids = {fid for _, fid in sources}
+        if inserted_rows:
+            file_record.row_count = total_rows
+            file_record.status = "done"
+            db.flush()
+            batch = DispatchBatch(
+                file_id=file_record.id, batch_key=batch_key, status="done",
+                total_rows=inserted_rows, dispatched_rows=inserted_rows,
+                unmatched_rows=0, finished_at=datetime.utcnow(),
+            )
+            db.add(batch)
+            db.flush()
+            db.execute(DispatchItem.__table__.insert().from_select(
+                ["batch_id", "raw_data_id", "category_code"],
+                select(literal(batch.id), RawDataRecord.id, literal(category_code))
+                .where(RawDataRecord.file_id == file_record.id).order_by(RawDataRecord.id),
+            ))
+            db.execute(CleanJobItemRecord.__table__.insert().from_select(
+                ["clean_job_id", "raw_data_id", "category_code", "platform", "dispatch_batch_id"],
+                select(literal(job.id), RawDataRecord.id, literal(category_code), literal(platform), literal(batch.id))
+                .where(RawDataRecord.file_id == file_record.id).order_by(RawDataRecord.id),
+            ))
+            batch_ids.add(batch.id)
+            file_ids.add(file_record.id)
+        else:
+            # Reuse-only requests must not create an empty raw upload.
+            db.delete(file_record)
+            file_record = None
+            db.flush()
 
-        # Every source belongs to the just-created upload. Insert membership in
-        # SQL rather than materialising IDs and issuing per-row ORM inserts.
-        batch = DispatchBatch(
-            file_id=file_record.id, batch_key=batch_key, status="done",
-            total_rows=inserted_rows, dispatched_rows=inserted_rows,
-            unmatched_rows=0, finished_at=datetime.utcnow(),
-        )
-        db.add(batch)
-        db.flush()
-        db.execute(DispatchItem.__table__.insert().from_select(
-            ["batch_id", "raw_data_id", "category_code"],
-            select(literal(batch.id), RawDataRecord.id, literal(category_code))
-            .where(RawDataRecord.file_id == file_record.id).order_by(RawDataRecord.id),
-        ))
-        db.execute(CleanJobItemRecord.__table__.insert().from_select(
-            ["clean_job_id", "raw_data_id", "category_code", "platform", "dispatch_batch_id"],
-            select(literal(job.id), RawDataRecord.id, literal(category_code), literal(platform), literal(batch.id))
-            .where(RawDataRecord.file_id == file_record.id).order_by(RawDataRecord.id),
-        ))
         start_id, end_id, append_count = db.query(
             func.min(CleanJobItemRecord.id), func.max(CleanJobItemRecord.id), func.count(CleanJobItemRecord.id),
-        ).filter_by(clean_job_id=job.id, dispatch_batch_id=batch.id).one()
-        if append_count != inserted_rows:
+        ).filter(CleanJobItemRecord.clean_job_id == job.id, CleanJobItemRecord.id > previous).one()
+        if append_count != inserted_rows + len(sources):
             raise ValueError("补充数据快照数量与新增来源不一致，未提交任务")
 
-        job.file_ids = sorted({*(job.file_ids or []), file_record.id})
+        job.file_ids = sorted({*(job.file_ids or []), *file_ids})
         scope = job.source_scope if isinstance(job.source_scope, dict) else {}
         job.source_scope = {
             **scope,
@@ -1351,7 +1366,7 @@ def supplement_clean_task(
             "period_type": "week" if job_week(job) else "month",
             "months": sorted({*_int_scope_list(scope.get("months")), month}),
             "platforms": sorted({*(scope.get("platforms") or []), platform}),
-            "dispatch_batch_ids": sorted({*_int_scope_list(scope.get("dispatch_batch_ids")), batch.id}),
+            "dispatch_batch_ids": sorted({*_int_scope_list(scope.get("dispatch_batch_ids")), *batch_ids}),
             "file_ids": job.file_ids,
         }
 
@@ -1367,8 +1382,16 @@ def supplement_clean_task(
         job.updated_at = datetime.utcnow()
         # Publish the original file before committing its durable references.
         # Rename/commit failures roll back upload, membership and queue together.
-        shutil.move(str(temp_path), str(final_path))
+        if file_record:
+            shutil.move(str(temp_path), str(final_path))
+        else:
+            temp_path.unlink(missing_ok=True)
         db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        temp_path.unlink(missing_ok=True)
+        final_path.unlink(missing_ok=True)
+        raise HTTPException(409, "原始记录或任务归属冲突，请刷新任务后重试") from exc
     except HTTPException:
         db.rollback()
         temp_path.unlink(missing_ok=True)
@@ -1396,7 +1419,8 @@ def supplement_clean_task(
             "file_id": file_record.id if file_record else None,
             "total_rows": total_rows,
             "inserted_rows": inserted_rows,
-            "duplicate_rows": skipped_rows,
+            "reused_rows": len(sources),
+            "duplicate_rows": total_rows - append_count,
             "appended_items": append_count,
             "match_status": "queued" if settings.CLEAN_BACKGROUND_ENABLED else "done",
             "status": job.status,

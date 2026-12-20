@@ -704,7 +704,11 @@ def _build_review_queue_query(
     return q
 
 
-@router.get("/{clean_job_id}/pending", response_model=PaginatedResponse)
+class ReviewQueuePage(PaginatedResponse):
+    total_sales_qty: int
+
+
+@router.get("/{clean_job_id}/pending", response_model=ReviewQueuePage)
 def list_pending(
     clean_job_id: int,
     keyword: Optional[str] = Query(None),
@@ -743,14 +747,22 @@ def list_pending(
         di_join_cond = (DispatchItem.raw_data_id == None)  # noqa: E711 — 无派发批次时不关联
 
     q = (
-        db.query(MatchResult, RawDataRecord, ModelRecord, Category, func.count(MatchResultAttr.id).label("attr_count"))
+        db.query(
+            MatchResult, RawDataRecord, ModelRecord,
+            # Multiple dispatch categories must not split a single checkbox into several rows.
+            func.coalesce(
+                func.min(case((Category.code == clean_job.dispatch_category_code, Category.name))),
+                func.min(Category.name),
+            ).label("category_name"),
+            func.count(MatchResultAttr.id.distinct()).label("attr_count"),
+        )
         .join(RawDataRecord, MatchResult.raw_data_id == RawDataRecord.id)
         .outerjoin(ModelRecord, MatchResult.model_id == ModelRecord.id)
         .outerjoin(DispatchItem, di_join_cond)
         .outerjoin(Category, DispatchItem.category_code == Category.code)
         .outerjoin(MatchResultAttr, MatchResultAttr.match_result_id == MatchResult.id)
         .filter(MatchResult.clean_job_id == clean_job_id)
-        .group_by(MatchResult.id, RawDataRecord.id, ModelRecord.id, Category.id)
+        .group_by(MatchResult.id, RawDataRecord.id, ModelRecord.id)
     )
     if status == "matched":
         q = q.filter(MatchResult.match_status.in_(["matched", "url_matched"]))
@@ -781,31 +793,29 @@ def list_pending(
     if top_brands and top_brands > 0:
         q = _apply_top_brands_filter(db, q, clean_job_id, top_brands)
 
-    if sort_by in {"sales_amount_desc", "sales_amount_asc"}:
-        # Original product amount; missing amounts always last, IDs stabilize pages.
-        amount = RawDataRecord.sales_amount
-        q = q.order_by(amount.is_(None).asc(),
-                       amount.desc() if sort_by == "sales_amount_desc" else amount.asc(),
-                       MatchResult.id.asc())
-    elif sort_by == "sales_qty_desc":
-        # MySQL 旧版不支持 NULLS LAST 语法，用 ISNULL() 模拟（NULL 排末尾）
-        q = q.order_by(func.isnull(RawDataRecord.sales_qty).asc(), RawDataRecord.sales_qty.desc())
-    elif sort_by == "sales_qty_asc":
-        q = q.order_by(func.isnull(RawDataRecord.sales_qty).asc(), RawDataRecord.sales_qty.asc())
-    elif sort_by == "updated_at_desc":
-        q = q.order_by(func.isnull(MatchResult.updated_at).asc(), MatchResult.updated_at.desc())
-    elif sort_by == "updated_at_asc":
-        q = q.order_by(func.isnull(MatchResult.updated_at).asc(), MatchResult.updated_at.asc())
-    elif sort_by == "price_desc":
-        q = q.order_by(func.isnull(RawDataRecord.price).asc(), RawDataRecord.price.desc())
-    elif sort_by == "price_asc":
-        q = q.order_by(func.isnull(RawDataRecord.price).asc(), RawDataRecord.price.asc())
-    elif sort_by == "item_name_asc":
-        q = q.order_by(RawDataRecord.item_name.asc())
-    elif sort_by == "item_name_desc":
-        q = q.order_by(RawDataRecord.item_name.desc())
+    # Aggregate the same grouped records before ordering or paging. Equal quantities
+    # on different matches must each count, even with multiple joined attributes.
+    queue = q.with_entities(MatchResult.id, RawDataRecord.sales_qty).subquery()
+    total, total_sales_qty = db.query(
+        func.count(), func.coalesce(func.sum(queue.c.sales_qty), 0),
+    ).select_from(queue).one()
 
-    total = q.count()
+    # Stable ties keep checked IDs on the same page when sales quantities repeat.
+    sort_columns = {
+        "sales_amount": RawDataRecord.sales_amount,
+        "sales_qty": RawDataRecord.sales_qty,
+        "price": RawDataRecord.price,
+        "updated_at": MatchResult.updated_at,
+        "item_name": RawDataRecord.item_name,
+    }
+    field, _, direction = sort_by.rpartition("_")
+    column = sort_columns.get(field)
+    if column is not None and direction in {"asc", "desc"}:
+        if field != "item_name":
+            q = q.order_by(column.is_(None).asc())
+        q = q.order_by(column.desc() if direction == "desc" else column.asc())
+    q = q.order_by(MatchResult.id.asc())
+
     rows = q.offset((page - 1) * page_size).limit(page_size).all()
 
     # 批量查询候选
@@ -835,7 +845,7 @@ def list_pending(
 
     rates = build_rate_map(db)
     items = []
-    for mr, rd, model, cat, attr_count in rows:
+    for mr, rd, model, category, attr_count in rows:
 
         items.append(MatchResultOut(
             id=mr.id,
@@ -860,13 +870,15 @@ def list_pending(
             attr_count=attr_count,
             candidates=candidates_by_mr.get(mr.id, []),
             sales_qty=rd.sales_qty,
-            category_name=cat.name if cat else None,
+            category_name=category,
             country_code=rd.country_code,
             **currency_amounts(rd, rates, mr.adjusted_price),
             price_raw=rd.price_raw,
         ))
 
-    return PaginatedResponse(total=total, page=page, page_size=page_size, items=items)
+    return ReviewQueuePage(
+        total=total, total_sales_qty=total_sales_qty, page=page, page_size=page_size, items=items,
+    )
 
 
 @router.get("/items/{match_id}/same-title-preview")

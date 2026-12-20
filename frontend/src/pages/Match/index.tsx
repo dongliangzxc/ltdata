@@ -41,6 +41,7 @@ import { formatModelLabel } from '../../utils/modelLabel'
 import { cleanJobIdFromParam, isModelReviewCategory, modelReviewStatusFromParam, modelReviewUrl, modelSelectionFeedback, reviewTodoCount } from '../../utils/modelReview'
 import { buildModelSelectOptions, createModelOptionsLoader } from './utils/modelOptions'
 import { createRecentModelSelection } from './utils/recentModel'
+import { selectedSales } from './utils/reviewSales'
 import { nextReviewPosition } from './utils/reviewPosition'
 
 const { Text } = Typography
@@ -688,7 +689,7 @@ export default function MatchPage() {
     })
   }
 
-  const { data: pendingData, loading: pendingLoading, refresh: refreshPending, refreshAsync: refreshPendingAsync } = useRequest(
+  const { data: pendingData, loading: pendingLoading, error: pendingError, refresh: refreshPending, refreshAsync: refreshPendingAsync } = useRequest(
     () => listPendingMatches(selectedJobId!, {
       keyword: keyword || undefined,
       search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
@@ -722,7 +723,7 @@ export default function MatchPage() {
     setFilteredDetail(null)
   }
 
-  const { data: filteredData, loading: filteredLoading, refresh: refreshFiltered, refreshAsync: refreshFilteredAsync } = useRequest(
+  const { data: filteredData, loading: filteredLoading, error: filteredError, refresh: refreshFiltered, refreshAsync: refreshFilteredAsync } = useRequest(
     () => listFilteredItems({
       clean_job_id: selectedJobId!,
       reason_keyword: activeTab === 'filtered' ? reasonKeyword || undefined : undefined,
@@ -737,6 +738,35 @@ export default function MatchPage() {
       refreshDeps: [selectedJobId, keyword, searchBy, page, activeTab, sortBy, reasonKeyword],
     }
   )
+
+  // A saved row may have left the current queue. Keep checks on the other pages.
+  useEffect(() => {
+    if (!reviewNavigation?.result || reviewNavigation.result !== pendingData || batchAllPages ||
+        pendingData.reviewQueryKey !== reviewQueryKey) return
+    const remaining = new Set(pendingData.items.map((item: PendingItem) => item.id))
+    const removed = reviewNavigation.before.filter(id => !remaining.has(id))
+    if (removed.length) setSelectedBatchIds(ids => new Set([...ids].filter(id => !removed.includes(id))))
+  }, [reviewNavigation, pendingData, batchAllPages, reviewQueryKey])
+
+  const inArchive = activeTab === 'filtered'
+  const reviewPage = pendingData?.reviewQueryKey === reviewQueryKey ? pendingData : undefined
+  const archivePage = filteredData?.filteredQueryKey === filteredQueryKey ? filteredData : undefined
+  const queuePage = inArchive ? archivePage : reviewPage
+  const checkedIds = inArchive ? selectedFilteredIds : selectedBatchIds
+  const allResults = !inArchive && batchAllPages
+  const salesScope = inArchive ? filteredSelectionScope : JSON.stringify([summaryScope, activeTab, whiteLabelOnly, sortBy])
+  const previousSales = useRef({ scope: salesScope, quantities: new Map<number, number>() })
+  const checkedSales = useMemo(() => selectedSales(
+    checkedIds, queuePage?.items ?? [],
+    previousSales.current.scope === salesScope ? previousSales.current.quantities : new Map(),
+  ), [checkedIds, queuePage, salesScope])
+  useEffect(() => {
+    previousSales.current = { scope: salesScope, quantities: checkedSales.quantities }
+  }, [salesScope, checkedSales])
+  const salesCount = allResults ? queuePage?.total : checkedIds.size
+  // A failed same-query refresh retains the row position but invalidates its sum.
+  const salesLoading = inArchive ? filteredLoading || filteredError : pendingLoading || pendingError
+  const salesTotal = !allResults && checkedIds.size ? checkedSales.total : queuePage?.total_sales_qty
 
   useEffect(() => {
     const texts = (pendingData?.items ?? [])
@@ -932,11 +962,11 @@ export default function MatchPage() {
   // 跨页全选模式下翻新页：新页可选项默认全部勾中（§3.3 "翻页保留"）
   useEffect(() => {
     if (!batchAllPages) return
-    if (activeTab !== 'text_only' && activeTab !== 'pending' && activeTab !== 'ignored') return
-    const items: PendingItem[] = pendingData?.items ?? []
+    if (activeTab === 'filtered' || pendingData?.reviewQueryKey !== reviewQueryKey) return
+    const items: PendingItem[] = pendingData.items
     // 忽略不要求候选型号，跨页选择需要覆盖当前页所有记录（包括未识别品牌）。
     setSelectedBatchIds(new Set(items.map(item => item.id)))
-  }, [batchAllPages, activeTab, pendingData])
+  }, [batchAllPages, activeTab, pendingData, reviewQueryKey])
 
   useEffect(() => {
     if (!summary || rerunningRules || activeTab === 'filtered') return
@@ -960,7 +990,10 @@ export default function MatchPage() {
     }
     if (counts[activeTab] === 0) {
       const nextTab = (Object.entries(counts).find(([, count]) => count > 0)?.[0] ?? 'text_only') as ReviewTabKey
-      if (nextTab !== activeTab) setActiveTab(nextTab)
+      if (nextTab !== activeTab) {
+        resetBatchSelection()
+        setActiveTab(nextTab)
+      }
     }
   }, [summary, activeTab, filteredData?.total, rerunningRules, reviewQueueKey])
 
@@ -1208,6 +1241,8 @@ export default function MatchPage() {
 
   const refreshCurrentJobState = () => {
     if (!selectedJobId) return
+    resetBatchSelection()
+    setSelectedFilteredIds(new Set())
     setSelectedReviewId(null)
     setSelectedFilteredId(null)
     setReviewDetail(null)
@@ -2315,8 +2350,8 @@ export default function MatchPage() {
             </Col>
             <Col span={3}>
               <Statistic
-                title="全部销量"
-                value={summaryView?.total_sales_qty ?? 0}
+                title={salesCount ? `已选销量（${salesCount}条）` : '筛选总销量'}
+                value={salesLoading || !queuePage ? '—' : salesTotal ?? '—'}
                 valueStyle={{ color: '#fa8c16' }}
               />
             </Col>
@@ -2495,7 +2530,7 @@ export default function MatchPage() {
             }))}
           />
           {activeTab === 'filtered' && (() => {
-            const pageIds = filteredData?.filteredQueryKey === filteredQueryKey ? filteredData.items.map(item => item.id) : []
+            const pageIds = archivePage?.items.map(item => item.id) ?? []
             const selectedOnPage = pageIds.filter(id => selectedFilteredIds.has(id))
             return (
               <Space wrap style={{ padding: '8px 12px', background: '#fafafa', marginBottom: 12 }}>
@@ -2542,16 +2577,17 @@ export default function MatchPage() {
           })()}
           {selectedJobId && <AiConfirmAction visible={['pending', 'text_only', 'disputed'].includes(activeTab)}
             key={selectedJobId} jobId={selectedJobId} ids={[...selectedBatchIds]} crossPage={batchAllPages}
-            selectPage={() => { setBatchAllPages(false); setSelectedBatchIds(new Set((pendingData?.items ?? []).map((item: PendingItem) => item.id))) }}
+            selectPage={() => { setBatchAllPages(false); setSelectedBatchIds(new Set((reviewPage?.items ?? []).map((item: PendingItem) => item.id))) }}
             onDone={job => { void handleModelReviewChanged(job) }}
           />}
           {(activeTab === 'text_only' || activeTab === 'pending' || activeTab === 'ignored' || activeTab === 'unidentified_brand') && (() => {
-            const items: PendingItem[] = pendingData?.items ?? []
+            const items: PendingItem[] = reviewPage?.items ?? []
             const pageIds = items.map((item: PendingItem) => item.id)
             const selectedOnPage = pageIds.filter((id: number) => selectedBatchIds.has(id))
             const allChecked = pageIds.length > 0 && selectedOnPage.length === pageIds.length
             const someChecked = selectedOnPage.length > 0 && !allChecked
             const toggleAll = (checked: boolean) => {
+              setBatchAllPages(false)
               const next = new Set(selectedBatchIds)
               if (checked) pageIds.forEach((id: number) => next.add(id))
               else pageIds.forEach((id: number) => next.delete(id))
@@ -2641,18 +2677,18 @@ export default function MatchPage() {
               </div>
             )
           })()}
-          {(activeTab === 'text_only' || activeTab === 'pending' || activeTab === 'ignored' || activeTab === 'unidentified_brand') && pendingData && (() => {
-            const items: PendingItem[] = pendingData.items ?? []
+          {(activeTab === 'text_only' || activeTab === 'pending' || activeTab === 'ignored' || activeTab === 'unidentified_brand') && reviewPage && (() => {
+            const items: PendingItem[] = reviewPage.items ?? []
             const pageIds = items.map((item: PendingItem) => item.id)
             const allPageChecked = pageIds.length > 0 && pageIds.every((id: number) => selectedBatchIds.has(id))
-            const hasMorePages = pendingData.total > items.length
+            const hasMorePages = reviewPage.total > items.length
             if (!allPageChecked || !hasMorePages) return null
             return (
               <div style={{ padding: '6px 12px', background: '#fffbe6', border: '1px solid #ffe58f', marginBottom: 12, fontSize: 13 }}>
                 {batchAllPages ? (
-                  <>已选中全部 <b>{pendingData.total}</b> 条搜索结果（含跨页） <Button type="link" size="small" onClick={() => setBatchAllPages(false)}>取消跨页选择</Button></>
+                  <>已选中全部 <b>{reviewPage.total}</b> 条搜索结果（含跨页） <Button type="link" size="small" onClick={() => setBatchAllPages(false)}>取消跨页选择</Button></>
                 ) : (
-                  <>已选中当前页 {pageIds.length} 条 · <Button type="link" size="small" onClick={() => setBatchAllPages(true)}>选择全部搜索结果的 {pendingData.total} 条</Button></>
+                  <>已选中当前页 {pageIds.length} 条 · <Button type="link" size="small" onClick={() => setBatchAllPages(true)}>选择全部搜索结果的 {reviewPage.total} 条</Button></>
                 )}
               </div>
             )
@@ -2698,7 +2734,7 @@ export default function MatchPage() {
                 {activeTab === 'filtered' ? (
                   <List
                     loading={filteredLoading}
-                    dataSource={filteredData?.filteredQueryKey === filteredQueryKey ? filteredData.items : []}
+                    dataSource={archivePage?.items ?? []}
                     locale={{ emptyText: '当前暂无干扰项过滤记录' }}
                     pagination={{
                       current: page,
@@ -2758,7 +2794,7 @@ export default function MatchPage() {
                 ) : (
                   <List
                     loading={pendingLoading}
-                    dataSource={pendingData?.items ?? []}
+                    dataSource={reviewPage?.items ?? []}
                     locale={{ emptyText: '当前队列暂无数据' }}
                     pagination={{
                       current: page,
@@ -2794,6 +2830,7 @@ export default function MatchPage() {
                                 checked={checked}
                                 onClick={e => e.stopPropagation()}
                                 onChange={e => {
+                                  setBatchAllPages(false)
                                   const next = new Set(selectedBatchIds)
                                   if (e.target.checked) next.add(item.id)
                                   else next.delete(item.id)
@@ -3130,7 +3167,11 @@ export default function MatchPage() {
                       detail={reviewDetail}
                       selectedModelId={selectedModels[reviewDetail.id]}
                       reason={reviewReason.trim() || undefined}
-                      onDone={() => refreshReviewWorkbench(reviewDetail.id)}
+                      onDone={() => {
+                        // Same-title actions can also move checked rows on other pages.
+                        if (reviewLocationRef.current === reviewLocationKey) resetBatchSelection()
+                        void refreshReviewWorkbench(reviewDetail.id)
+                      }}
                     />
 
                     <AttributeInsightCard detail={reviewDetail} />

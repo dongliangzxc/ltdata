@@ -1770,7 +1770,7 @@ export type FilteredItemOut = {
 }
 
 export const listFilteredItems = (params: Record<string, unknown>) =>
-  api.get<PaginatedResponse<FilteredItemOut>>('/rules/filtered-items', { params })
+  api.get<PaginatedResponse<FilteredItemOut> & { total_sales_qty: number }>('/rules/filtered-items', { params })
 
 export const recoverFilteredItem = (id: number) =>
   api.post<{ recovered: number }>(`/rules/filtered-items/${id}/recover`)

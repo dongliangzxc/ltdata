@@ -18,7 +18,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from typing import Annotated
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.auth_deps import get_current_user
@@ -894,7 +894,9 @@ def list_filtered_items(
     if reason:
         q = q.filter(FilteredItem.matched_reason.contains(reason, autoescape=True))
 
-    total = q.count()
+    total, total_sales_qty = q.with_entities(
+        func.count(FilteredItem.id), func.coalesce(func.sum(RawDataRecord.sales_qty), 0),
+    ).one()
     # Sort the entire search result before paging; preserve legacy default order.
     # Archive time is the filtering time, not a match-processing timestamp.
     sort_columns = {
@@ -939,7 +941,8 @@ def list_filtered_items(
         }
         for fi, rd in rows
     ]
-    return {"total": total, "page": page, "page_size": page_size, "items": items}
+    return {"total": total, "total_sales_qty": int(total_sales_qty),
+            "page": page, "page_size": page_size, "items": items}
 
 
 def _recover_one(fi: FilteredItem, db: Session) -> None:

@@ -221,9 +221,10 @@ assert.equal(source.indexOf("import { buildMatchResultsColumns } from '../MatchR
 assert.equal(source.indexOf('buildMatchResultsColumns({'), -1, 'Match page should not build reviewed columns after hiding the table')
 assert.equal(source.indexOf('const reviewedColumns = ['), -1, 'Match page should not keep a local reviewedColumns array')
 
-// 品牌筛选后展示筛选范围的全部销量
-assert.notEqual(source.indexOf('title="全部销量"'), -1, 'summary panel should show total sales quantity')
-assert.notEqual(source.indexOf('summaryView?.total_sales_qty'), -1, 'total sales quantity should come from filtered summary')
+// 商品销量随当前队列和勾选变化，其他统计仍按任务筛选汇总。
+assert.match(source, /已选销量.*筛选总销量/)
+assert.match(source, /checkedSales\.total : queuePage\?\.total_sales_qty/)
+assert.match(source, /value=\{salesLoading .*salesTotal \?\? '—'\}/)
 assert.match(source, /const preciseMatchedCount = summaryView\?\.precise_matched/, 'precise matched count should follow filtered summary')
 
 // 新建型号时展示当前商品图片，避免关闭弹窗查看

@@ -1,0 +1,26 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const ts = require('typescript')
+const code = fs.readFileSync(path.join(__dirname, 'reviewExport.ts'), 'utf8')
+const helpers = {}
+new Function('exports', ts.transpileModule(code, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText)(helpers)
+const rows = Array.from({length:20}, (_,key)=>({key,status:'model_pending',item_count:1}))
+const page = { items:rows, total:101, counts:{model_pending:5101, confirmed:6} }
+const select = (action, selected, status='model_pending') => helpers.selectForExport(page,status,action,selected)
+const scope = select('all', rows)
+assert.deepEqual(scope, {all_matching:true, expected_count:5101, expected_groups:101})
+assert.deepEqual(select('all', rows.slice(0,1)), scope)
+assert.equal(select('single', rows), undefined)
+assert.equal(select('all', []), undefined)
+for (const status of ['all', 'confirmed', 'attrs_pending', 'pending']) assert.equal(select('all', rows,status),undefined)
+assert.equal(helpers.selectForExport({...page,total:20},'model_pending','all',rows), undefined)
+assert.equal(helpers.sameExportScope(page,scope), true)
+assert.equal(helpers.sameExportScope({...page,total:102},scope), false)
+assert.equal(helpers.sameExportScope({...page,counts:{model_pending:5099}},scope), false)
+const guide = JSON.stringify(require('../Manual/content.json').sections.find(s=>s.id==='model-review'))
+for (const text of ['跨页全选','仅选本页','不设商品条数或型号组数上限','一个核对批次']) assert.ok(guide.includes(text))
+assert.doesNotMatch(guide,/每批最多5000条|不支持跨页全量/)
+console.log('model review export scope, counts and manual passed')

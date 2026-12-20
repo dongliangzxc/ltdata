@@ -1,14 +1,13 @@
 """Task-scoped model review, export verification and shared specification editing."""
-import io
 import uuid
 from datetime import datetime, timedelta
 from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import Response
-from openpyxl import Workbook
-from pydantic import BaseModel, Field
+from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
@@ -21,13 +20,14 @@ from app.models.database import get_db
 from app.models.schemas import (
     MatchResult, ModelRecord, ModelReviewBatch, ModelSpec, MetadataSpec, RawDataRecord, User,
 )
+from app.services.model_review_export import build_review_book, export_ids, verified_parts
 from app.services.spec_suggestions import spec_suggestions
 from app.services.clean_task_queue import guard_queued_match_mutation
 from app.services.clean_task_snapshot import touch_clean_job
 from app.services.exclusion_store import remove_exclusion_for_raw
 from app.services.model_review import (
     STAGED_STATUSES, MODEL_PENDING, ATTRS_PENDING, supports_model_review,
-    model_spec_states, row_version, spec_version, valid_spec_value,
+    model_spec_states, spec_version, valid_spec_value,
 )
 
 router = APIRouter(prefix="/api/match/{clean_job_id}/model-review", tags=["model-review"],
@@ -36,9 +36,30 @@ ALL_STATES = ("pending", "text_only", "disputed", MODEL_PENDING, ATTRS_PENDING, 
 LIMIT = 5000
 
 
-class GroupSelection(BaseModel):
+class ExportGroup(BaseModel):
     key: int
     status: Literal["pending", "text_only", "disputed", "model_pending", "attrs_pending", "confirmed", "ai_confirmed"]
+    count: int | None = Field(default=None, ge=1)
+
+
+class ExportIn(BaseModel):
+    groups: list[ExportGroup] = Field(default_factory=list)
+    keyword: str = Field(default="", max_length=500)
+    all_matching: bool = False
+    expected_count: int | None = Field(default=None, ge=1)
+    expected_groups: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def check_scope(self):
+        if self.all_matching:
+            if self.groups or self.expected_count is None or self.expected_groups is None:
+                raise ValueError("全选导出需提供当前筛选的商品数和组数，不能同时指定型号组")
+        elif not self.groups or len({g.key for g in self.groups}) != len(self.groups):
+            raise ValueError("请选择不重复的型号组")
+        return self
+
+
+class GroupSelection(ExportGroup):
     count: int | None = Field(default=None, ge=1, le=LIMIT)
 
 
@@ -217,56 +238,34 @@ def assign(clean_job_id: int, payload: AssignIn, db: Session = Depends(get_db),
     return {"updated": len(rows), "confirmed": len(confirmed), "model_pending": len(rows) - len(confirmed)}
 
 
-def excel_text(value):
-    # Do not allow untrusted product titles/URLs to turn into Excel formulas.
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
-        return "'" + value
-    return value
-
-
 @router.post("/export")
-def export_review(clean_job_id: int, payload: SelectionIn, db: Session = Depends(get_db),
+def export_review(clean_job_id: int, payload: ExportIn, db: Session = Depends(get_db),
                   current_user: User = Depends(get_current_user)):
     job = visible_job(db, current_user, clean_job_id)
-    rows = targets(db, clean_job_id, payload.groups, {MODEL_PENDING}, payload.keyword)
-    model_ids = {mr.model_id for mr, _ in rows}
-    models = {m.id: m for m in db.query(ModelRecord).filter(ModelRecord.id.in_(model_ids), ModelRecord.status == 'active',
-              ModelRecord.category_code == (job.category_code or job.dispatch_category_code)).with_for_update()}
-    if len(models) != len(model_ids):
-        raise HTTPException(409, "部分型号已停用或不属于当前品类，请重新选择型号")
-    batch = ModelReviewBatch(id=uuid.uuid4().hex, clean_job_id=clean_job_id,
-                             operator=current_user.username, snapshot={"rows": [row_version(mr, raw) for mr, raw in rows],
-                             "models": {str(m.id): spec_version(db, m) for m in models.values()}})
-    db.add(batch)
-    book = Workbook(write_only=True)
-    sheet = book.create_sheet("机型核对明细")
-    sheet.append(["记录ID", "商品ID", "商品名称", "商品链接", "平台", "月份", "月内周", "入库品牌", "产品系列", "型号", "型号名称", "销量", "价格"])
-    for mr, raw in rows:
-        m = models[mr.model_id]
-        sheet.append([excel_text(v) for v in [mr.id, raw.item_id, raw.item_name, raw.item_url, raw.platform,
-                     raw.month, raw.week_of_month, m.brand_code, m.series, m.model_code, m.model_name, raw.sales_qty, raw.price_raw or raw.price]])
-    summary = book.create_sheet("机型汇总")
-    summary.append(["型号ID", "入库品牌", "产品系列", "型号", "关联商品条数", "销量", "缺失必填属性"])
-    states = model_spec_states(db, list(models.values()))
-    for m in models.values():
-        raws = [raw for mr, raw in rows if mr.model_id == m.id]
-        summary.append([excel_text(v) for v in [m.id, m.brand_code, m.series, m.model_code, len(raws),
-                        sum(raw.sales_qty or 0 for raw in raws), "、".join(states[m.id]["missing_required_specs"])]])
-    out = io.BytesIO()
-    book.save(out)
-    db.commit()
-    return Response(out.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote('机型核对表.xlsx')}",
-                             "X-Review-Batch": batch.id, "Access-Control-Expose-Headers": "X-Review-Batch, Content-Disposition"})
+    ids = export_ids(keyword_filter(base_query(db, clean_job_id), payload.keyword), payload)
+    output, snapshot = build_review_book(db, job, ids)
+    batch_id = uuid.uuid4().hex
+    try:
+        db.add(ModelReviewBatch(id=batch_id, clean_job_id=clean_job_id,
+                                operator=current_user.username, snapshot=snapshot))
+        db.commit()
+    except Exception:
+        output.close()
+        raise
+    return StreamingResponse(
+        iter(lambda: output.read(1024 * 1024), b""), background=BackgroundTask(output.close),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote('机型核对表.xlsx')}",
+                 "X-Review-Batch": batch_id, "Access-Control-Expose-Headers": "X-Review-Batch, Content-Disposition"})
 
 
 @router.get("/batches")
 def batches(clean_job_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     visible_job(db, current_user, clean_job_id)
-    return [{"id": b.id, "count": len(b.snapshot["rows"]), "created_at": b.created_at.isoformat() + "Z"}
+    return [{"id": b.id, "count": b.snapshot.get("count") or len(b.snapshot["rows"]), "created_at": b.created_at.isoformat() + "Z"}
             for b in db.query(ModelReviewBatch).filter_by(clean_job_id=clean_job_id, operator=current_user.username)
             .filter(ModelReviewBatch.created_at >= datetime.utcnow() - timedelta(days=7))
-            .order_by(ModelReviewBatch.created_at.desc()).limit(50) if not b.snapshot.get("approved")]
+            .order_by(ModelReviewBatch.created_at.desc()).limit(50).yield_per(1) if not b.snapshot.get("approved")]
 
 
 @router.post("/approve")
@@ -279,34 +278,30 @@ def approve(clean_job_id: int, payload: ApproveIn, db: Session = Depends(get_db)
         raise HTTPException(409, "核对批次不存在或已过期，请重新导出")
     if batch.snapshot.get("approved"):
         raise HTTPException(409, "该批次已核对通过，请刷新")
-    snapshots = batch.snapshot["rows"]
-    rows = db.query(MatchResult, RawDataRecord).join(RawDataRecord, RawDataRecord.id == MatchResult.raw_data_id).filter(MatchResult.clean_job_id == clean_job_id,
-                                       MatchResult.id.in_([s[0] for s in snapshots])).with_for_update().all()
-    actual = {mr.id: (mr, raw) for mr, raw in rows}
-    models = {m.id: m for m in db.query(ModelRecord).filter(ModelRecord.id.in_([s[1] for s in snapshots]), ModelRecord.status == 'active',
-              ModelRecord.category_code == (job.category_code or job.dispatch_category_code)).with_for_update()}
-    if any(s[0] not in actual or actual[s[0]][0].is_disabled or row_version(*actual[s[0]]) != s for s in snapshots) \
-            or any(int(mid) not in models or spec_version(db, models[int(mid)]) != version
-                   for mid, version in batch.snapshot["models"].items()):
-        raise HTTPException(409, "导出后记录或型号已变化，请重新导出核对")
-    states = model_spec_states(db, list(models.values()))
-    confirmed = []
-    for mr, raw in rows:
-        _snapshot_prev_state(mr)
-        model = models[mr.model_id]
-        mr.match_status = "confirmed" if states[model.id]["attributes_complete"] else ATTRS_PENDING
-        mr.reviewed_at = datetime.utcnow()
-        if mr.match_status == "confirmed":
-            mr.matched_by = mr.match_source = "manual"
-            _upsert_url_mapping_for_raw(db, raw, model)
-            remove_exclusion_for_raw(db, raw, model.category_code)
-            confirmed.append(mr.id)
-    if confirmed:
-        _run_post_confirm_hooks(db, confirmed)
+    updated = confirmed_count = 0
+    # All pages share this transaction. A conflict on any page rolls back the entire approval.
+    for rows, models in verified_parts(db, job, batch.snapshot):
+        states = model_spec_states(db, list(models.values()))
+        confirmed = []
+        for mr, raw in rows:
+            _snapshot_prev_state(mr)
+            model = models[mr.model_id]
+            mr.match_status = "confirmed" if states[model.id]["attributes_complete"] else ATTRS_PENDING
+            mr.reviewed_at = datetime.utcnow()
+            if mr.match_status == "confirmed":
+                mr.matched_by = mr.match_source = "manual"
+                _upsert_url_mapping_for_raw(db, raw, model)
+                remove_exclusion_for_raw(db, raw, model.category_code)
+                confirmed.append(mr.id)
+        if confirmed:
+            _run_post_confirm_hooks(db, confirmed)
+        db.flush()
+        updated += len(rows)
+        confirmed_count += len(confirmed)
     batch.snapshot = {**batch.snapshot, "approved": True}
     touch_clean_job(db, clean_job_id)
     db.commit()
-    return {"updated": len(rows), "confirmed": len(confirmed), "attrs_pending": len(rows) - len(confirmed)}
+    return {"updated": updated, "confirmed": confirmed_count, "attrs_pending": updated - confirmed_count}
 
 
 @router.put("/specs")

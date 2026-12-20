@@ -37,6 +37,9 @@ api.interceptors.response.use(
       window.location.href = '/login'
       return Promise.reject(err)
     }
+    if (err.config?.url?.endsWith('/model-review/export') && err.response?.data instanceof Blob) {
+      try { err.response.data = JSON.parse(await err.response.data.text()) } catch { /* Non-JSON proxy error */ }
+    }
     const msg = err.response?.data?.detail || err.response?.data?.message || err.message || '请求失败'
     message.error(msg)
     return Promise.reject(err)
@@ -1334,8 +1337,10 @@ export const getSpecSuggestions = (job: number, model_id: number, spec_name: str
   api.get<{ items: string[] }>(`${modelReviewPath(job)}/spec-suggestions`, { params: { model_id, spec_name, keyword } })
 export const assignModelReview = (job: number, groups: ModelReviewSelection[], model_id: number, keyword = '', auto_confirm_complete = false) =>
   api.post<{ updated: number; confirmed: number; model_pending: number }>(`${modelReviewPath(job)}/assign`, { groups, model_id, keyword, auto_confirm_complete })
-export const exportModelReview = (job: number, groups: ModelReviewSelection[], keyword = '') =>
-  api.post(`${modelReviewPath(job)}/export`, { groups, keyword }, { responseType: 'blob' })
+type ReviewExportScope = { groups: ModelReviewSelection[] }
+  | { all_matching: true; expected_count: number; expected_groups: number }
+export const exportModelReview = (job: number, scope: ReviewExportScope, keyword = '') =>
+  api.post<Blob>(`${modelReviewPath(job)}/export`, { ...scope, keyword }, { responseType: 'blob', timeout: 0 })
 export const listModelReviewBatches = (job: number) =>
   api.get<{ id: string; count: number; created_at: string }[]>(`${modelReviewPath(job)}/batches`)
 export const approveModelReview = (job: number, batch_id: string) =>

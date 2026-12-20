@@ -81,14 +81,31 @@ def selection_status(db, model, clean_job_id, *, auto_confirm_complete=True):
     return "confirmed" if model_spec_states(db, [model])[model.id]["attributes_complete"] else MODEL_PENDING
 
 
+def spec_versions(db, models):
+    """Compute the existing version format for one bounded page of models."""
+    if not models:
+        return {}
+    specs = {}
+    for mid, name, value in db.query(ModelSpec.model_id, ModelSpec.spec_name, ModelSpec.spec_value).filter(
+            ModelSpec.model_id.in_([m.id for m in models])):
+        specs.setdefault(mid, []).append((name, value or ""))
+    definitions = {}
+    for s in db.query(MetadataSpec).filter(
+            MetadataSpec.category_code.in_({m.category_code for m in models})).order_by(MetadataSpec.id):
+        definitions.setdefault(s.category_code, []).append(
+            (s.id, s.spec_name, s.spec_type, s.spec_values, s.required, s.decimal_places, s.single_select))
+    versions = {}
+    for model in models:
+        payload = [model.id, model.brand_code, model.category_code, model.series, model.model_code,
+                   model.status, str(model.updated_at), sorted(specs.get(model.id, [])),
+                   definitions.get(model.category_code, [])]
+        versions[model.id] = hashlib.sha256(json.dumps(payload, ensure_ascii=False, default=str).encode()).hexdigest()
+    return versions
+
+
 def spec_version(db, model):
     """Detect concurrent edits to identity, field requirements and shared specs."""
-    payload = [model.id, model.brand_code, model.category_code, model.series, model.model_code,
-               model.status, str(model.updated_at),
-               sorted((s.spec_name, s.spec_value or "") for s in db.query(ModelSpec).filter_by(model_id=model.id)),
-               [(s.id, s.spec_name, s.spec_type, s.spec_values, s.required, s.decimal_places, s.single_select)
-                for s in db.query(MetadataSpec).filter_by(category_code=model.category_code).order_by(MetadataSpec.id)]]
-    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, default=str).encode()).hexdigest()
+    return spec_versions(db, [model])[model.id]
 
 
 def row_version(mr, raw):

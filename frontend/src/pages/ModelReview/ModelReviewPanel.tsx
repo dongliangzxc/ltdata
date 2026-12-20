@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Drawer, Empty, Form, Input, Modal, Select, Space, Switch, Table, Tabs, Tag, Typography, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useRequest } from 'ahooks'
+import { sameExportScope, selectForExport } from './reviewExport'
 import SpecValueInput from './SpecValueInput'
 import CreateModelModal from '../../components/CreateModelModal'
 import {
@@ -46,7 +47,8 @@ export default function ModelReviewPanel({ job, initialStatus = 'all', onChanged
   const [status, setStatus] = useState<string>(initialStatus)
   const [keyword, setKeyword] = useState('')
   const [page, setPage] = useState(1)
-  const [selected, setSelected] = useState<ModelReviewGroup[]>([])
+  const [pageSelection, setSelected] = useState<ModelReviewGroup[]>([])
+  const [allMatching, setAllMatching] = useState<ReturnType<typeof selectForExport>>()
   const [busy, setBusy] = useState(false)
   const [autoConfirmComplete, setAutoConfirmComplete] = useState(false)
   const [batch, setBatch] = useState<string>()
@@ -61,11 +63,21 @@ export default function ModelReviewPanel({ job, initialStatus = 'all', onChanged
   const [detail, setDetail] = useState<ModelReviewItemDetail>()
   const [detailLoading, setDetailLoading] = useState(false)
   const [specForm] = Form.useForm<Record<string, string>>()
-  const { data, loading, refreshAsync } = useRequest(() => listModelReviewGroups(job, { status, keyword, page }).then(r => r.data), {
+  const { data, loading, error, refreshAsync } = useRequest(() => listModelReviewGroups(job, { status, keyword, page }).then(r => r.data), {
     ready, refreshDeps: [job, status, keyword, page],
   })
   const { data: batches, refreshAsync: refreshBatches } = useRequest(() => listModelReviewBatches(job).then(r => r.data), { ready, refreshDeps: [job] })
   const category = data?.category_code
+  const selected = allMatching ? data?.items ?? [] : pageSelection
+  const exportCount = allMatching?.expected_count ?? selected.reduce((sum, row) => sum + row.item_count, 0)
+  useEffect(() => { setAllMatching(undefined) }, [job, status, keyword])
+  useEffect(() => {
+    if (allMatching && data && !loading && !sameExportScope(data, allMatching)) {
+      setAllMatching(undefined)
+      setSelected([])
+      message.warning('筛选结果已变化，请重新勾选')
+    }
+  }, [allMatching, data, loading])
   useEffect(() => { setSelected([]); setEditing(undefined); setDetail(undefined); detailSeq.current += 1 }, [job, status, keyword, page])
   useEffect(() => { setBatch(undefined); setEditing(undefined); setDetail(undefined); setAutoConfirmComplete(false); detailSeq.current += 1 }, [job])
   useEffect(() => { setStatus(initialStatus); setPage(1) }, [initialStatus])
@@ -77,7 +89,7 @@ export default function ModelReviewPanel({ job, initialStatus = 'all', onChanged
     try { await action() } catch { /* API interceptor displays the error; preserve inputs for retry. */ }
     finally { setBusy(false); onBusyChange?.(false) }
   }
-  async function refresh() { setSelected([]); await Promise.all([refreshAsync(), refreshBatches()]) }
+  async function refresh() { setAllMatching(undefined); setSelected([]); await Promise.all([refreshAsync(), refreshBatches()]) }
   async function searchModels(value = '') {
     const seq = ++searchSeq.current
     try {
@@ -125,12 +137,12 @@ export default function ModelReviewPanel({ job, initialStatus = 'all', onChanged
   }
   async function exportSelected() {
     await perform(async () => {
-      const response = await exportModelReview(job, selected.map(selectionOf), keyword)
+      const response = await exportModelReview(job, allMatching ?? { groups: selected.map(selectionOf) }, keyword)
       const url = URL.createObjectURL(response.data)
       const link = document.createElement('a'); link.href = url; link.download = '机型核对表.xlsx'; link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       setBatch(response.headers['x-review-batch']); await refreshBatches()
-      message.success('已导出核对表；核对完成后，选择该批次并确认通过。')
+      message.success(`已导出 ${exportCount} 条商品，核对完成后请选择该批次确认通过。`)
     })
   }
   function approveBatch() {
@@ -175,17 +187,32 @@ export default function ModelReviewPanel({ job, initialStatus = 'all', onChanged
       ]} />
       <Space wrap style={{ marginBottom: 16 }}>
         <Input.Search placeholder="搜索商品 / 品牌 / 系列 / 型号" allowClear onSearch={value => { setKeyword(value.trim()); setPage(1) }} style={{ width: 280 }} />
-        <Button disabled={!selected.length || busy} onClick={() => openAssign(selected)}>批量设置型号（{selected.length}组）</Button>
-        <Button disabled={!selected.length || busy || selected.some(g => g.status !== 'model_pending')} loading={busy} onClick={() => void exportSelected()}>导出选中机型核对表</Button>
+        <Button disabled={!selected.length || busy || loading || !!error} onClick={() => openAssign(selected)}>批量设置型号（{allMatching ? '本页' : ''}{selected.length}组）</Button>
+        <Button disabled={!selected.length || busy || loading || !!error || selected.some(g => g.status !== 'model_pending')} loading={busy} onClick={() => void exportSelected()}>导出选中机型核对表</Button>
+        {status === 'model_pending' && !loading && !error && (allMatching
+          ? <Space wrap>
+            <Text type="success" role="status">已跨页全选 {allMatching.expected_groups} 组，共 {exportCount} 条商品</Text>
+            <Button type="link" size="small" disabled={busy} onClick={() => { setSelected(selected); setAllMatching(undefined) }}>仅选本页</Button>
+          </Space>
+          : <Text type="secondary">{selected.length ? `已选本页 ${selected.length} 组，共 ${exportCount} 条商品` : '勾选表头可一次导出所有页的筛选结果'}</Text>)}
       </Space>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
         <Select allowClear value={batch} onChange={setBatch} placeholder="选择已核对的导出批次" style={{ minWidth: 240, maxWidth: '100%' }}
           options={(batches ?? []).map(item => ({ value: item.id, label: `${new Date(item.created_at).toLocaleString('zh-CN')} · ${item.count} 条` }))} />
         <Button disabled={!batch || busy} onClick={approveBatch}>机型核对通过</Button>
-        <Text type="secondary">每批最多 5000 条商品；导出批次保留 7 天。</Text>
+        <Text type="secondary">导出批次保留 7 天。</Text>
       </div>
       <Table rowKey={rowKey} size="small" loading={loading} columns={columns} dataSource={data?.items} scroll={{ x: 900 }}
-        rowSelection={{ selectedRowKeys: selected.map(rowKey), onChange: (_, rows) => setSelected(rows), preserveSelectedRowKeys: false }}
+        rowSelection={{
+          selectedRowKeys: selected.map(rowKey),
+          getCheckboxProps: () => ({ disabled: loading || busy || !!error }),
+          onChange: (_, rows, info) => {
+            const scope = data && selectForExport(data, status, info.type, rows)
+            setAllMatching(scope)
+            setSelected(scope ? [] : rows)
+          },
+          preserveSelectedRowKeys: false,
+        }}
         expandable={{ expandedRowRender: group => <RelatedItems job={job} group={selectionOf(group)} keyword={keyword} /> }}
         pagination={{ current: page, pageSize: 20, total: data?.total, onChange: setPage, showSizeChanger: false, showTotal: total => `共 ${total} 个型号/状态组` }} />
     </Card>

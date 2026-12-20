@@ -233,3 +233,73 @@ def test_update_model_can_clear_model_code(client):
     row = next(item for item in rows if item["id"] == created["id"])
     assert row["model_code"] is None
     assert row["model_name"] == "待补型号"
+
+
+@pytest.fixture
+def clean_model_job(db_session):
+    from app.models.schemas import CategoryExtraField, CleanJobRecord, MetadataSpec
+
+    job = CleanJobRecord(category_code="soundbar", dispatch_category_code="other")
+    db_session.add_all([
+        job, Category(code="other", name="其他品类"),
+        CategoryExtraField(category_code="soundbar", field_key="series", field_label="产品系列", required=1),
+        MetadataSpec(category_code="soundbar", spec_name="功率", spec_type="文本型", required=1),
+    ])
+    db_session.commit()
+    return job.id
+
+
+def test_clean_model_brand_only_and_catalog_rules(client, db_session, clean_model_job):
+    from app.models.schemas import BrandCategory, ModelRecord, ModelSpec
+
+    url = f"/api/models?clean_job_id={clean_model_job}"
+    payload = {"brand_code": "SONY", "category_code": "soundbar"}
+    for body in [{"brand_code": "SONY"}, dict(payload, series="  ", model_code=" ")]:
+        response = client.post(url, json=body)
+        assert response.status_code == 200, response.text
+        model = response.json()
+        assert model["category_code"] == "soundbar" and model["brand_name"] == "索尼"
+        assert model["model_code"] is model["series"] is model["model_name"] is None
+        assert not model["attributes_complete"] and model["missing_required_specs"] == ["功率"]
+    assert client.post("/api/models", json=payload).status_code == 422
+    assert client.put(f"/api/models/{model['id']}?clean_job_id={clean_model_job}", json=payload).status_code == 422
+    assert db_session.query(ModelRecord).count() == 2
+    assert db_session.query(ModelSpec).count() == 0
+    assert db_session.query(BrandCategory).filter_by(category_code="soundbar", brand_code="SONY").count() == 1
+
+
+def test_clean_model_optional_values_and_duplicate(client, db_session, clean_model_job):
+    from app.models.schemas import CleanJobRecord, ModelRecord
+
+    job = db_session.get(CleanJobRecord, clean_model_job)
+    job.category_code, job.dispatch_category_code = None, "soundbar"
+    db_session.commit()
+    url = f"/api/models?clean_job_id={clean_model_job}"
+    payload = dict(brand_code="JBL", category_code="soundbar", model_code="X", model_name="X1",
+                   specs=[dict(spec_name="功率", spec_value="20W")])
+    for series in [None, " A "]:
+        body = dict(payload, series=series)
+        response = client.post(url, json=body)
+        assert response.status_code == 200, response.text
+        model = response.json()
+        assert model["series"] == ("A" if series else None) and model["attributes_complete"]
+        assert model["specs"][0]["spec_value"] == "20W" and model["model_name"] == "X1"
+        assert client.post(url, json=body).status_code == 409
+    assert db_session.query(ModelRecord).count() == 2
+
+
+def test_clean_model_invalid_context_and_brand_no_writes(client, db_session, clean_model_job):
+    from app.models.schemas import BrandCategory, CleanJobRecord, ModelRecord
+
+    base = "/api/models?clean_job_id="
+    url = base + str(clean_model_job)
+    for brand, status in [({}, 422), ({"brand_code": "  "}, 400), ({"brand_code": "UNKNOWN"}, 400)]:
+        assert client.post(url, json=brand).status_code == status
+    payload = {"brand_code": "SONY"}
+    assert client.post(base + "99999", json=payload).status_code == 404
+    assert client.post(url, json=dict(payload, category_code="other")).status_code == 422
+    job = db_session.get(CleanJobRecord, clean_model_job)
+    job.category_code = job.dispatch_category_code = None
+    db_session.commit()
+    assert client.post(url, json=payload).status_code == 422
+    assert db_session.query(ModelRecord).count() == db_session.query(BrandCategory).count() == 0

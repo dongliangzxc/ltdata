@@ -21,10 +21,10 @@ const context = {
   open: true, saving: false, fillSpecsNow: false, setFillSpecsNow: v => { context.fillSpecsNow = v },
   form: { resetFields() {}, setFieldsValue() {}, validateFields: async () => ({ brand_code: 'B', model_code: ' QA ', spec_values: { required: ' 4K ', optional: ' ' } }) },
   loadBrands() {}, brandSearchSeqRef: { current: 0 },
-  deferSpecs: false, metadataReady: true, metadataSeqRef: { current: 1 },
+  cleanJobId: 17, deferSpecs: false, metadataReady: true, metadataSeqRef: { current: 1 },
   metadataSpecs: [{ spec_name: 'required' }, { spec_name: 'optional' }], defaultCategoryCode: 'camera',
   trimOrNull: v => (v ?? '').trim() || null, selectedBrand: { brand_code: 'B', brand_name: '品牌' },
-  setSaving() {}, createModel: async p => { calls.push(p); return { data: p } }, onCreated() {},
+  setSaving() {}, createModel: async (p, job) => { assert.equal(job, 17); calls.push(p); return { data: p } }, onCreated() {},
 }
 vm.createContext(context)
 const compile = js => ts.transpileModule(js, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText
@@ -38,7 +38,7 @@ assert.equal(context.fillSpecsNow, false, 'closed render must not reset current 
 context.open = true; context.reset()
 assert.equal(context.fillSpecsNow, true, 'cancel/creation followed by reopen restores default')
 assert.equal(attr('disabled'), 'saving')
-assert.match(source, /const deferSpecs = allowDeferredSpecs && !fillSpecsNow/, 'product management cannot defer')
+assert.match(source, /const deferSpecs = isCleanTask && !fillSpecsNow/, 'product management cannot defer')
 ;(async () => {
   await context.submit()
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0].specs)), [{ spec_name: 'required', spec_value: '4K' }])

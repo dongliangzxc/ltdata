@@ -17,6 +17,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy import func
 from app.core.auth_deps import get_current_user
 from app.core.permissions import visible_category_codes
+from app.api.match_api import _get_visible_match_clean_job_or_404
 from app.models.database import get_db
 from app.services.model_review import model_spec_states
 from app.models.schemas import (
@@ -1028,12 +1029,21 @@ def create_model(
     payload: ModelIn,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    clean_job_id: int | None = None,
 ):
-    _ensure_model_category_visible(db, current_user, payload.category_code)
-    category_code = _canonical_category_code(db, payload.category_code)
+    category = payload.category_code
+    if clean_job_id is not None:
+        job = _get_visible_match_clean_job_or_404(db, current_user, clean_job_id)
+        category = job.category_code or job.dispatch_category_code
+        if not category or not category.strip():
+            raise HTTPException(422, "任务缺少品类，请先补全任务品类")
+        if payload.category_code is not None and payload.category_code.strip().lower() != category.strip().lower():
+            raise HTTPException(422, "新建型号必须属于当前任务品类")
+    _ensure_model_category_visible(db, current_user, category)
+    category_code = _canonical_category_code(db, category)
 
-    required_extra = _required_extra_field_keys(db, category_code)
-    if "series" in required_extra and not _normalize_optional_text(payload.series):
+    if (clean_job_id is None and "series" in _required_extra_field_keys(db, category_code)
+            and not _normalize_optional_text(payload.series)):
         raise HTTPException(status_code=422, detail="该品类必填字段「产品系列」不能为空")
 
     brand_code = _normalize_code(payload.brand_code)

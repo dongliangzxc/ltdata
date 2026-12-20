@@ -261,9 +261,10 @@ async function run() {
   })
   await check('B6 已匹配商品选用存量品牌、补属性并确认',async()=>{
     await single()
-    await pick('品牌','存量眼镜')
     await button().click()
-    await modal().getByText('请填写产品类型',{exact:true}).waitFor()
+    await modal().getByText('请先选择或新建品牌',{exact:true}).waitFor()
+    assert.deepEqual(await modal().locator('label.ant-form-item-required').allTextContents(), ['品牌'])
+    await pick('品牌','存量眼镜')
     await field('产品类型').fill('眼镜')
     const model = await save('QA-SINGLE','HISTORY','vrar')
     assert.equal(model.attributes_complete,true)

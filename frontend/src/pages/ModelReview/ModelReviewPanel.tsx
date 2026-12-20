@@ -200,7 +200,7 @@ export default function ModelReviewPanel({ job, initialStatus = 'all', onChanged
       </Space>
     </Modal>
     <CreateModelModal open={createOpen} onCancel={() => { setCreateOpen(false); setChooseOpen(true) }} defaultCategoryCode={category}
-      allowDeferredSpecs onCreated={model => { setModels(prev => [model, ...prev]); setModelId(model.id); setCreateOpen(false); setChooseOpen(true); message.success('型号已创建并选中，点击保存以关联商品') }} />
+      cleanJobId={job} onCreated={model => { setModels(prev => [model, ...prev]); setModelId(model.id); setCreateOpen(false); setChooseOpen(true); message.success('型号已创建并选中，点击保存以关联商品') }} />
     <Drawer width={720} open={Boolean(editing)} title={editing?.model ? formatModelLabel(editing.model) : '型号属性'}
       onClose={() => { if (!busy) { detailSeq.current += 1; setEditing(undefined); setDetail(undefined) } }}
       extra={editing?.status === 'attrs_pending' && <Space><Button loading={busy} disabled={!detail} onClick={() => void saveSpecs(false)}>暂存属性</Button><Button type="primary" loading={busy} disabled={!detail} onClick={() => void saveSpecs(true)}>保存并确认本组</Button></Space>}>

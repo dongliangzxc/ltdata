@@ -14,13 +14,20 @@ const extras = [
 const container = ({ children }) => React.createElement('div', null, children)
 const Form = Object.assign(container, {
   useForm: () => [{}], useWatch: () => undefined,
-  Item: ({ label, children }) => React.createElement('section', { 'data-label': label }, children),
+  Item: ({ label, rules, children }) => React.createElement('section', {
+    'data-label': label, 'data-required': rules?.some(rule => rule.required) || undefined,
+  }, children),
 })
 const moduleMock = { exports: {} }
 const sandbox = {
   module: moduleMock, exports: moduleMock.exports,
   require(name) {
-    if (name === 'react') return { ...React, useState: initial => [initial, () => {}], useMemo: fn => fn(), useEffect() {}, useRef: value => ({ current: value }) }
+    if (name === 'react') return { ...React, useState: initial => [initial?.fields ? {
+      ...initial, category: 'tablet', fields: [
+        { id: 1, spec_name: '屏幕尺寸', required: true },
+        { id: 2, spec_name: '屏幕类型', required: false },
+      ],
+    } : initial, () => {}], useMemo: fn => fn(), useEffect() {}, useRef: value => ({ current: value }) }
     if (name === 'react/jsx-runtime') return require(name)
     if (name === 'antd') return { Form, Typography: { Text: container }, Radio: { Group: container }, ...Object.fromEntries(['Alert', 'Button', 'Col', 'Divider', 'Input', 'InputNumber', 'Modal', 'Row', 'Select', 'Spin'].map(k => [k, container])) }
     if (name === '@ant-design/icons') return { PlusOutlined: container }
@@ -42,3 +49,14 @@ for (const category of ['tablet', 'vrar', 'new_category', null]) {
   assert(html.includes('新建品牌'), 'inline create-brand entry must remain reachable')
 }
 console.log('CreateModelModal rendered order and configured/unconfigured/new category visibility passed')
+
+for (const cleanJobId of [undefined, 123]) {
+  const html = renderToStaticMarkup(React.createElement(Modal, {
+    open: true, onCancel() {}, defaultCategoryCode: 'tablet', cleanJobId,
+  }))
+  const required = [...html.matchAll(/data-label="([^"]+)" data-required="true"/g)].map(m => m[1])
+  assert.deepEqual(required, cleanJobId ? ['品牌'] : ['品牌', '产品系列', '屏幕尺寸'])
+  for (const name of ['产品系列', '屏幕尺寸', '屏幕类型']) assert(html.includes('data-label="' + name + '"'))
+  assert.equal(html.includes('品类属性（选填）'), Boolean(cleanJobId))
+  assert.equal(html.includes('>必填<'), !cleanJobId)
+}

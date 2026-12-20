@@ -3374,7 +3374,7 @@ export default function MatchPage() {
       </Modal>
 
       <CreateModelModal
-        allowDeferredSpecs={isModelReviewCategory(createModelContext === 'batch' ? batchModelCategory : reviewDetail?.category_code)}
+        cleanJobId={selectedJobId}
         open={createModelOpen}
         onCancel={closeCreateModelModal}
         onCreated={handleCreatedModel}

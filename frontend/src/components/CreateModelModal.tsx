@@ -26,7 +26,7 @@ const { Text } = Typography
 
 type CreateModelFormValues = {
   brand_code: string
-  model_code: string
+  model_code?: string
   category_code?: string | null
   model_name?: string | null
   status?: string
@@ -57,7 +57,7 @@ type CreateModelModalProps = {
   productName?: string | null
   productBrand?: string | null
   productUrl?: string | null
-  allowDeferredSpecs?: boolean
+  cleanJobId?: number | null
 }
 
 const trimOrNull = (value?: string | null) => {
@@ -77,7 +77,7 @@ export default function CreateModelModal({
   productName,
   productBrand,
   productUrl,
-  allowDeferredSpecs = false,
+  cleanJobId,
 }: CreateModelModalProps) {
   const [form] = Form.useForm<CreateModelFormValues>()
   const [brands, setBrands] = useState<BrandItem[]>([])
@@ -88,7 +88,8 @@ export default function CreateModelModal({
   const [brandKeyword, setBrandKeyword] = useState('')
   const [saving, setSaving] = useState(false)
   const [fillSpecsNow, setFillSpecsNow] = useState(true)
-  const deferSpecs = allowDeferredSpecs && !fillSpecsNow
+  const isCleanTask = cleanJobId != null
+  const deferSpecs = isCleanTask && !fillSpecsNow
   const [brandModalOpen, setBrandModalOpen] = useState(false)
   const [metadataState, setMetadataState] = useState<{
     category: string | null; fields: MatchMetadataSpec[]; loading: boolean; error: boolean
@@ -149,14 +150,13 @@ export default function CreateModelModal({
     return () => { metadataSeqRef.current += 1 }
   }, [open, selectedCategoryCode, metadataRetry, form])
 
-  const requiredSpecs = useMemo(
-    () => metadataSpecs.filter(spec => spec.required),
-    [metadataSpecs]
-  )
-  const optionalSpecs = useMemo(
-    () => metadataSpecs.filter(spec => !spec.required),
-    [metadataSpecs]
-  )
+  // 清洗只放宽新建表单，后续属性完整性仍由原品类定义决定。
+  const specGroups = isCleanTask
+    ? [{ required: false, fields: metadataSpecs }]
+    : [
+        { required: true, fields: metadataSpecs.filter(spec => spec.required) },
+        { required: false, fields: metadataSpecs.filter(spec => !spec.required) },
+      ]
 
   const loadBrands = useCallback(async (keyword?: string) => {
     if (!open || !selectedCategoryCode) return
@@ -243,7 +243,7 @@ export default function CreateModelModal({
         status: values.status || 'active',
         specs,
       }
-      const res = await createModel(payload)
+      const res = await createModel(payload, cleanJobId)
       onCreated?.(res.data)
       form.resetFields()
     } catch {
@@ -366,9 +366,9 @@ export default function CreateModelModal({
                       label={field.field_label}
                       name={['extra_values', field.field_key]}
                       preserve={false}
-                      rules={field.required ? [{ required: true, message: `请填写${field.field_label}` }] : []}
+                      rules={!isCleanTask && field.required ? [{ required: true, message: `请填写${field.field_label}` }] : []}
                     >
-                      <Input placeholder={`请填写${field.field_label}`} />
+                      <Input placeholder={isCleanTask ? '选填' : `请填写${field.field_label}`} />
                     </Form.Item>
                   </Col>
                 ))}
@@ -390,8 +390,8 @@ export default function CreateModelModal({
             </Col>
           </Row>
 
-          <Divider orientation="left" plain style={{ fontSize: 13, color: '#666' }}>品类属性 / 品类字段要求</Divider>
-          {allowDeferredSpecs && <div style={{ marginBottom: 12 }}>
+          <Divider orientation="left" plain style={{ fontSize: 13, color: '#666' }}>{isCleanTask ? '品类属性（选填）' : '品类属性 / 品类字段要求'}</Divider>
+          {isCleanTask && <div style={{ marginBottom: 12 }}>
             <Radio.Group
               aria-label="新建型号填写方式"
               optionType="button"
@@ -416,45 +416,31 @@ export default function CreateModelModal({
           ) : metadataSpecs.length === 0 ? (
             <Text type="secondary">当前品类没有配置规格字段，可填写基础信息后创建。</Text>
           ) : (
-            <>
-              <Text type="secondary" style={{ fontSize: 12 }}>必填</Text>
-              {requiredSpecs.length === 0 ? (
-                <div style={{ marginTop: 4, marginBottom: 12 }}>
-                  <Text type="secondary">当前品类无必填规格属性。</Text>
-                </div>
-              ) : (
-                <Row gutter={12} style={{ marginTop: 4 }}>
-                  {requiredSpecs.map(spec => (
-                    <Col span={12} key={`${selectedCategoryCode}:${spec.id}`}>
-                      <Form.Item
-                        label={spec.spec_name}
-                        name={['spec_values', spec.spec_name]}
-                        preserve={false}
-                        rules={[{ required: true, whitespace: true, message: `请填写${spec.spec_name}` }]}
-                      >
-                        <Input placeholder={`请填写${spec.spec_name}`} />
-                      </Form.Item>
-                    </Col>
-                  ))}
-                </Row>
-              )}
-              <Text type="secondary" style={{ fontSize: 12 }}>选填</Text>
-              {optionalSpecs.length === 0 ? (
-                <div style={{ marginTop: 4, marginBottom: 12 }}>
-                  <Text type="secondary">当前品类无选填规格属性。</Text>
-                </div>
-              ) : (
-                <Row gutter={12} style={{ marginTop: 4 }}>
-                  {optionalSpecs.map(spec => (
-                    <Col span={12} key={`${selectedCategoryCode}:${spec.id}`}>
-                      <Form.Item label={spec.spec_name} name={['spec_values', spec.spec_name]} preserve={false}>
-                        <Input placeholder="不填写也可创建" />
-                      </Form.Item>
-                    </Col>
-                  ))}
-                </Row>
-              )}
-            </>
+            specGroups.map(({ required, fields }) => (
+              <div key={required ? 'required' : 'optional'}>
+                {!isCleanTask && <Text type="secondary" style={{ fontSize: 12 }}>{required ? '必填' : '选填'}</Text>}
+                {fields.length === 0 ? (
+                  <div style={{ marginTop: 4, marginBottom: 12 }}>
+                    <Text type="secondary">当前品类无{required ? '必填' : '选填'}规格属性。</Text>
+                  </div>
+                ) : (
+                  <Row gutter={12} style={{ marginTop: 4 }}>
+                    {fields.map(spec => (
+                      <Col span={12} key={`${selectedCategoryCode}:${spec.id}`}>
+                        <Form.Item
+                          label={spec.spec_name}
+                          name={['spec_values', spec.spec_name]}
+                          preserve={false}
+                          rules={required ? [{ required: true, whitespace: true, message: `请填写${spec.spec_name}` }] : []}
+                        >
+                          <Input placeholder={required ? `请填写${spec.spec_name}` : '不填写也可创建'} />
+                        </Form.Item>
+                      </Col>
+                    ))}
+                  </Row>
+                )}
+              </div>
+            ))
           )}
 
           </>}

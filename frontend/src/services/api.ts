@@ -1256,7 +1256,8 @@ export const previewModels = (formData: FormData) =>
 export const listModels = (params: Record<string, unknown>) =>
   api.get<PaginatedResponse<ModelItem>>('/models', { params })
 export const getModelDetail = (id: number) => api.get<ModelItem>(`/models/${id}`)
-export const createModel = (data: CreateModelPayload) => api.post<ModelItem>('/models', data)
+export const createModel = (data: CreateModelPayload, cleanJobId?: number | null) =>
+  api.post<ModelItem>('/models', data, { params: { clean_job_id: cleanJobId } })
 export const updateModel = (id: number, data: CreateModelPayload) => api.put<ModelItem>(`/models/${id}`, data)
 export const batchUpdateModelsCategory = (data: { model_ids: number[]; category_code: string }) =>
   api.post<{ updated: number; errors: { model_id: number; reason: string }[] }>('/models/batch-category', data)

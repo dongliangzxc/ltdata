@@ -193,12 +193,10 @@ assert.notEqual(interventionRuleModalSource.indexOf("conditions.reference_price"
 assert.notEqual(interventionRuleModalSource.indexOf("referencePriceToFormValues(rule.conditions)"), -1, "intervention edit should hydrate reference price fields from the selected rule");
 
 // Task 7: 一键批量确认 —— 关键渲染 / 门控逻辑
-const batchTabGateMarker = "activeTab === 'text_only' || activeTab === 'pending'";
-const batchTabGateOccurrences = source.split(batchTabGateMarker).length - 1;
-assert.ok(
-  batchTabGateOccurrences >= 3,
-  `批量确认按钮应至少在 3 处（复选框列 / 批量操作条 / 跨页提示条）被 text_only|pending Tab 门控，实际 ${batchTabGateOccurrences} 处`,
-);
+assert.match(source, /const showBatchSelection = .*activeTab === 'text_only' \|\| activeTab === 'pending'/);
+assert.match(source, /const showCheckbox = showBatchSelection \|\| activeTab === 'disputed'/);
+assert.match(source, /\{showBatchSelection && \(\(\) => \{[\s\S]*?全选当前页/);
+assert.match(source, /\{showBatchSelection && reviewPage && [\s\S]*?选择全部搜索结果的/);
 
 assert.notEqual(source.indexOf('isCandidateValidForBatch'), -1, '应存在 isCandidateValidForBatch 校验以禁用不可批量确认复选框');
 assert.notEqual(source.indexOf('未识别品牌'), -1, '不可批量确认时应携带未识别品牌相关提示文案');

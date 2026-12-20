@@ -273,6 +273,10 @@ export default function MatchPage() {
   const [disabledLoading, setDisabledLoading] = useState(false)
   const [avgPriceThreshold, setAvgPriceThreshold] = useState(200)
   const [activeTab, setActiveTab] = useState<ReviewTabKey>('text_only')
+  const selectionOnly = activeTab === 'matched' || activeTab === 'confirmed' || activeTab === 'excluded'
+  const showBatchSelection = selectionOnly || activeTab === 'text_only' || activeTab === 'pending' ||
+    activeTab === 'ignored' || activeTab === 'unidentified_brand'
+  const showCheckbox = showBatchSelection || activeTab === 'disputed'
   const searchMode = activeTab === 'filtered' ? 'archive' : 'review'
   const rangeParams = {
     price_min: priceMin ?? undefined, price_max: priceMax ?? undefined,
@@ -298,6 +302,14 @@ export default function MatchPage() {
     setSelectedBatchIds(new Set())
     setBatchConfirmIds([])
     setBatchAllPages(false)
+  }
+  const toggleBatchIds = (ids: number[], checked: boolean) => {
+    setBatchAllPages(false)
+    setSelectedBatchIds(current => {
+      const next = new Set(current)
+      ids.forEach(id => checked ? next.add(id) : next.delete(id))
+      return next
+    })
   }
 
   useEffect(() => {
@@ -2477,33 +2489,27 @@ export default function MatchPage() {
             selectPage={() => { setBatchAllPages(false); setSelectedBatchIds(new Set((reviewPage?.items ?? []).map((item: PendingItem) => item.id))) }}
             onDone={job => { void handleModelReviewChanged(job) }}
           />}
-          {(activeTab === 'text_only' || activeTab === 'pending' || activeTab === 'ignored' || activeTab === 'unidentified_brand') && (() => {
+          {showBatchSelection && (() => {
             const items: PendingItem[] = reviewPage?.items ?? []
             const pageIds = items.map((item: PendingItem) => item.id)
             const selectedOnPage = pageIds.filter((id: number) => selectedBatchIds.has(id))
             const allChecked = pageIds.length > 0 && selectedOnPage.length === pageIds.length
             const someChecked = selectedOnPage.length > 0 && !allChecked
-            const toggleAll = (checked: boolean) => {
-              setBatchAllPages(false)
-              const next = new Set(selectedBatchIds)
-              if (checked) pageIds.forEach((id: number) => next.add(id))
-              else pageIds.forEach((id: number) => next.delete(id))
-              setSelectedBatchIds(next)
-            }
             return (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', background: '#fafafa', border: '1px solid #f0f0f0', marginBottom: 12 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '8px 12px', background: '#fafafa', border: '1px solid #f0f0f0', marginBottom: 12 }}>
                 <Checkbox
                   checked={allChecked}
                   indeterminate={someChecked}
-                  disabled={pageIds.length === 0}
-                  onChange={e => toggleAll(e.target.checked)}
+                  disabled={pageIds.length === 0 || pendingLoading || !!pendingError}
+                  onChange={e => toggleBatchIds(pageIds, e.target.checked)}
                 >
                   全选当前页（{pageIds.length}）
                 </Checkbox>
                 <span style={{ color: '#8c8c8c', fontSize: 12 }}>
                   {batchAllPages
-                    ? `已选择全部搜索结果 ${pendingData?.total ?? 0} 条`
+                    ? `已选择全部搜索结果 ${reviewPage?.total ?? '—'} 条`
                     : `已选当前页 ${selectedOnPage.length} / ${pageIds.length} 条`}
+                  {selectionOnly && !batchAllPages && ` · 共选 ${selectedBatchIds.size} 条`}
                 </span>
                 {activeTab === 'pending' && (
                   <Space size={6}>
@@ -2525,7 +2531,12 @@ export default function MatchPage() {
                   </Space>
                 )}
                 <div style={{ flex: 1 }} />
-                {activeTab === 'ignored' ? (
+                {selectionOnly ? (
+                  <Space>
+                    <Text type="secondary">勾选仅统计销量</Text>
+                    <Button size="small" disabled={!batchAllPages && !selectedBatchIds.size} onClick={resetBatchSelection}>清空勾选</Button>
+                  </Space>
+                ) : activeTab === 'ignored' ? (
                   <Button
                     type="primary"
                     loading={batchRestoring}
@@ -2574,7 +2585,7 @@ export default function MatchPage() {
               </div>
             )
           })()}
-          {(activeTab === 'text_only' || activeTab === 'pending' || activeTab === 'ignored' || activeTab === 'unidentified_brand') && reviewPage && (() => {
+          {showBatchSelection && reviewPage && !pendingLoading && !pendingError && (() => {
             const items: PendingItem[] = reviewPage.items ?? []
             const pageIds = items.map((item: PendingItem) => item.id)
             const allPageChecked = pageIds.length > 0 && pageIds.every((id: number) => selectedBatchIds.has(id))
@@ -2702,12 +2713,11 @@ export default function MatchPage() {
                       showSizeChanger: false,
                     }}
                     renderItem={(item: PendingItem) => {
-                      const showCheckbox = activeTab === 'text_only' || activeTab === 'pending' || activeTab === 'disputed' || activeTab === 'ignored' || activeTab === 'unidentified_brand'
                       const candValidation = isCandidateValidForBatch(item)
                       const checked = selectedBatchIds.has(item.id)
                       const checkboxTip = activeTab === 'unidentified_brand'
                         ? '可勾选后批量归为白牌'
-                        : activeTab === 'ignored' || candValidation.ok
+                        : selectionOnly || activeTab === 'ignored' || candValidation.ok
                           ? ''
                           : `${candValidation.reason}；仍可勾选后批量忽略`
                       return (
@@ -2723,16 +2733,12 @@ export default function MatchPage() {
                           {showCheckbox && (
                             <Tooltip title={checkboxTip}>
                               <Checkbox
+                                aria-label={`勾选商品 ${item.item_name || item.id}`}
                                 style={{ marginRight: 8, marginTop: 4, alignSelf: 'flex-start' }}
+                                disabled={pendingLoading || !!pendingError}
                                 checked={checked}
                                 onClick={e => e.stopPropagation()}
-                                onChange={e => {
-                                  setBatchAllPages(false)
-                                  const next = new Set(selectedBatchIds)
-                                  if (e.target.checked) next.add(item.id)
-                                  else next.delete(item.id)
-                                  setSelectedBatchIds(next)
-                                }}
+                                onChange={e => toggleBatchIds([item.id], e.target.checked)}
                               />
                             </Tooltip>
                           )}

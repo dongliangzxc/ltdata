@@ -26,6 +26,8 @@ const task = async (job,tab) => {
 async function openNew() {
   await page.getByRole('button',{name:/新建型号/}).last().click()
   await modal().waitFor()
+  // Wait for the enter animation to be registered before measuring the reopened dialog.
+  await tick()
   await modal().evaluate(el => Promise.all(el.getAnimations().map(a=>a.finished)))
   await tick()
 }
@@ -39,6 +41,9 @@ async function drag(side,dx) {
   await tick()
 }
 async function measure() {
+  await tick()
+  // Single-column entry points do not all call openNew. Wait for the actual CSS transform.
+  await modal().evaluate(el => Promise.all(el.getAnimations().map(a=>a.finished)))
   await tick()
   return modal().evaluate(el=>{
     const box = selector=>el.querySelector(selector)?.getBoundingClientRect()

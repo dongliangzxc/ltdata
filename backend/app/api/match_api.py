@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import Response
 from openpyxl import Workbook
 from sqlalchemy.orm import Session
-from app.services.review_search import contains_any, search_terms
+from app.services.review_search import apply_ranges, contains_any, field_keywords
 from app.services.brand_display import first_brand_text
 from app.core.auth_deps import get_current_user
 from app.core.permissions import visible_category_codes
@@ -398,14 +398,7 @@ def get_match_progress(clean_job_id: int):
 _REVIEW_SEARCH_FIELDS = {"item_name", "item_id", "brand_raw", "brand_code", "shop_name", "model_code", "series"}
 
 
-def _review_search_by(search_by: str) -> str:
-    return search_by if search_by in _REVIEW_SEARCH_FIELDS else "item_name"
-
-
-def _apply_review_keyword_filter(q, search_by: str, keyword: Optional[str], *, group_brand: bool = False):
-    search_by = _review_search_by(search_by)
-    if not any(search_terms(keyword)):
-        return q
+def _apply_review_keyword_filter(q, fields: dict[str, str], *, group_brand: bool = False):
     columns = {
         "item_name": [RawDataRecord.item_name],
         "item_id": [RawDataRecord.item_id],
@@ -415,11 +408,13 @@ def _apply_review_keyword_filter(q, search_by: str, keyword: Optional[str], *, g
         "series": [ModelRecord.series],
         "brand_code": [ModelRecord.brand_code, BrandRecord.brand_name],
     }
-    if search_by == "brand_code":
+    if "brand_code" in fields:
         q = q.outerjoin(BrandRecord, BrandRecord.brand_code == ModelRecord.brand_code)
         if group_brand:
             q = q.group_by(BrandRecord.id)
-    return q.filter(contains_any(columns[search_by], keyword))
+    for field, value in fields.items():
+        q = q.filter(contains_any(columns[field], value))
+    return q
 
 
 @router.get("/{clean_job_id}/summary", response_model=MatchSummary)
@@ -427,6 +422,7 @@ def get_match_summary(
     clean_job_id: int,
     keyword: Optional[str] = Query(None),
     search_by: str = Query("item_name"),
+    search_filters: Optional[str] = None,
     category_name: Optional[str] = Query(None),
     price_min: Optional[float] = Query(None, ge=0),
     price_max: Optional[float] = Query(None, ge=0),
@@ -451,20 +447,19 @@ def get_match_summary(
     else:
         di_join_cond = (DispatchItem.raw_data_id == None)  # noqa: E711
 
-    search_by = _review_search_by(search_by)
-    keyword = keyword if any(search_terms(keyword)) else None
+    fields = field_keywords(_REVIEW_SEARCH_FIELDS, search_by, keyword, search_filters)
 
     # The default summary has no row-level filters.  Keep that query on the
     # match_results job/status index and only add joins when a supplied filter
     # actually needs the related table.
     needs_raw = (
-        (keyword is not None and search_by in {"item_name", "item_id", "brand_raw", "shop_name"})
+        bool(fields.keys() & {"item_name", "item_id", "brand_raw", "shop_name"})
         or price_min is not None
         or price_max is not None
         or sales_min is not None
         or sales_max is not None
     )
-    needs_model = keyword is not None and search_by in {"brand_code", "model_code", "series"}
+    needs_model = bool(fields.keys() & {"brand_code", "model_code", "series"})
     needs_dispatch = bool(category_name)
 
     q = db.query(MatchResult.id).filter(MatchResult.clean_job_id == clean_job_id)
@@ -477,17 +472,10 @@ def get_match_summary(
             Category, DispatchItem.category_code == Category.code
         )
 
-    q = _apply_review_keyword_filter(q, search_by, keyword)
+    q = _apply_review_keyword_filter(q, fields)
     if category_name:
         q = q.filter(Category.code == category_name)
-    if price_min is not None:
-        q = q.filter(RawDataRecord.price >= price_min)
-    if price_max is not None:
-        q = q.filter(RawDataRecord.price <= price_max)
-    if sales_min is not None:
-        q = q.filter(RawDataRecord.sales_qty >= sales_min)
-    if sales_max is not None:
-        q = q.filter(RawDataRecord.sales_qty <= sales_max)
+    q = apply_ranges(q, dict(price_min=price_min, price_max=price_max, sales_min=sales_min, sales_max=sales_max))
     if top_brands and top_brands > 0:
         q = _apply_top_brands_filter(db, q, clean_job_id, top_brands)
 
@@ -637,6 +625,15 @@ def _apply_top_brands_filter(
     return q.filter(MatchResult.raw_data_id.in_(subq))
 
 
+def _apply_queue_constraints(q, filters):
+    if filters.get("white_label"):
+        q = q.filter(exists().where(
+            MatchResultCandidate.match_result_id == MatchResult.id,
+            MatchResultCandidate.match_source == "white_label",
+        ))
+    return apply_ranges(q, filters)
+
+
 def _build_review_queue_query(
     db: Session,
     clean_job_id: int,
@@ -646,12 +643,15 @@ def _build_review_queue_query(
     category_name: Optional[str],
     sort_by: str,
     top_brands: Optional[int] = None,
+    filters: Optional[dict] = None,
+    current_user: Optional[User] = None,
 ):
     """构造复核队列基础查询（与 list_pending 使用相同过滤）。返回未 count/paginate 的 Query。"""
     if tab not in _BATCH_ALLOWED_STATUSES:
         raise HTTPException(status_code=400, detail="tab 只能为 text_only 或 pending")
 
-    clean_job = db.query(CleanJobRecord).filter(CleanJobRecord.id == clean_job_id).first()
+    clean_job = (_get_visible_match_clean_job_or_404(db, current_user, clean_job_id)
+                 if current_user is not None else db.get(CleanJobRecord, clean_job_id))
     dispatch_batch_id = clean_job.dispatch_batch_id if clean_job else None
     if dispatch_batch_id is not None:
         di_join_cond = (
@@ -670,7 +670,10 @@ def _build_review_queue_query(
         .filter(MatchResult.clean_job_id == clean_job_id, MatchResult.match_status == tab)
     )
 
-    q = _apply_review_keyword_filter(q, search_by, keyword)
+    filters = filters or {}
+    fields = field_keywords(_REVIEW_SEARCH_FIELDS, search_by, keyword, filters.get("search_filters"))
+    q = _apply_review_keyword_filter(q, fields)
+    q = _apply_queue_constraints(q, filters)
     if category_name:
         q = q.filter(Category.code == category_name)
     if top_brands and top_brands > 0:
@@ -681,27 +684,25 @@ def _build_review_queue_query(
     # before count/pagination/batch filter processing.
     q = q.distinct()
 
-    if sort_by in {"sales_amount_desc", "sales_amount_asc"}:
-        # Original product amount; missing amounts always last, IDs stabilize pages.
-        amount = RawDataRecord.sales_amount
-        q = q.order_by(amount.is_(None).asc(),
-                       amount.desc() if sort_by == "sales_amount_desc" else amount.asc(),
-                       MatchResult.id.asc())
-    elif sort_by == "sales_qty_desc":
-        q = q.order_by(func.isnull(RawDataRecord.sales_qty).asc(), RawDataRecord.sales_qty.desc())
-    elif sort_by == "sales_qty_asc":
-        q = q.order_by(func.isnull(RawDataRecord.sales_qty).asc(), RawDataRecord.sales_qty.asc())
-    elif sort_by == "updated_at_desc":
-        q = q.order_by(func.isnull(MatchResult.updated_at).asc(), MatchResult.updated_at.desc())
-    elif sort_by == "updated_at_asc":
-        q = q.order_by(func.isnull(MatchResult.updated_at).asc(), MatchResult.updated_at.asc())
-    elif sort_by == "price_desc":
-        q = q.order_by(func.isnull(RawDataRecord.price).asc(), RawDataRecord.price.desc())
-    elif sort_by == "price_asc":
-        q = q.order_by(func.isnull(RawDataRecord.price).asc(), RawDataRecord.price.asc())
-    else:
-        q = q.order_by(MatchResult.id.asc())
-    return q
+    return _order_review_rows(q, sort_by)
+
+
+def _order_review_rows(q, sort_by):
+    # Stable ties keep checked IDs on the same page when sales quantities repeat.
+    sort_columns = {
+        "sales_amount": RawDataRecord.sales_amount,
+        "sales_qty": RawDataRecord.sales_qty,
+        "price": RawDataRecord.price,
+        "updated_at": MatchResult.updated_at,
+        "item_name": RawDataRecord.item_name,
+    }
+    field, _, direction = sort_by.rpartition("_")
+    column = sort_columns.get(field)
+    if column is not None and direction in {"asc", "desc"}:
+        if field != "item_name":
+            q = q.order_by(column.is_(None).asc())
+        q = q.order_by(column.desc() if direction == "desc" else column.asc())
+    return q.order_by(MatchResult.id.asc())
 
 
 class ReviewQueuePage(PaginatedResponse):
@@ -713,6 +714,7 @@ def list_pending(
     clean_job_id: int,
     keyword: Optional[str] = Query(None),
     search_by: str = Query("item_name"),
+    search_filters: Optional[str] = None,
     status: str = Query("pending"),
     brand_identified: Optional[int] = Query(None),
     white_label: Optional[int] = Query(None, description="只看白牌归类候选（1=是）"),
@@ -772,24 +774,14 @@ def list_pending(
     else:
         q = q.filter(MatchResult.match_status == status)
 
-    q = _apply_review_keyword_filter(q, search_by, keyword, group_brand=True)
+    fields = field_keywords(_REVIEW_SEARCH_FIELDS, search_by, keyword, search_filters)
+    q = _apply_review_keyword_filter(q, fields, group_brand=True)
     if brand_identified is not None:
         q = q.filter(MatchResult.brand_identified == brand_identified)
-    if white_label:
-        q = q.filter(exists().where(
-            MatchResultCandidate.match_result_id == MatchResult.id,
-            MatchResultCandidate.match_source == "white_label",
-        ))
+    q = _apply_queue_constraints(q, dict(white_label=white_label, price_min=price_min, price_max=price_max,
+                                         sales_min=sales_min, sales_max=sales_max))
     if category_name:
         q = q.filter(Category.code == category_name)
-    if price_min is not None:
-        q = q.filter(RawDataRecord.price >= price_min)
-    if price_max is not None:
-        q = q.filter(RawDataRecord.price <= price_max)
-    if sales_min is not None:
-        q = q.filter(RawDataRecord.sales_qty >= sales_min)
-    if sales_max is not None:
-        q = q.filter(RawDataRecord.sales_qty <= sales_max)
     if top_brands and top_brands > 0:
         q = _apply_top_brands_filter(db, q, clean_job_id, top_brands)
 
@@ -800,21 +792,7 @@ def list_pending(
         func.count(), func.coalesce(func.sum(queue.c.sales_qty), 0),
     ).select_from(queue).one()
 
-    # Stable ties keep checked IDs on the same page when sales quantities repeat.
-    sort_columns = {
-        "sales_amount": RawDataRecord.sales_amount,
-        "sales_qty": RawDataRecord.sales_qty,
-        "price": RawDataRecord.price,
-        "updated_at": MatchResult.updated_at,
-        "item_name": RawDataRecord.item_name,
-    }
-    field, _, direction = sort_by.rpartition("_")
-    column = sort_columns.get(field)
-    if column is not None and direction in {"asc", "desc"}:
-        if field != "item_name":
-            q = q.order_by(column.is_(None).asc())
-        q = q.order_by(column.desc() if direction == "desc" else column.asc())
-    q = q.order_by(MatchResult.id.asc())
+    q = _order_review_rows(q, sort_by)
 
     rows = q.offset((page - 1) * page_size).limit(page_size).all()
 
@@ -1543,7 +1521,8 @@ def _run_batch_confirm(
 
 
 @router.post("/{clean_job_id}/batch-confirm")
-def batch_confirm(clean_job_id: int, payload: dict, db: Session = Depends(get_db)):
+def batch_confirm(clean_job_id: int, payload: dict, db: Session = Depends(get_db),
+                  current_user: User = Depends(get_current_user)):
     """一键批量确认。支持 ids 模式与 filter 模式。"""
     mode = (payload or {}).get("mode")
     model_id = (payload or {}).get("model_id")
@@ -1593,6 +1572,7 @@ def batch_confirm(clean_job_id: int, payload: dict, db: Session = Depends(get_db
             category_name=(f.get("category_name") or None),
             sort_by=f.get("sort_by") or "default",
             top_brands=(f.get("top_brands") or None),
+            filters=f, current_user=current_user,
         )
         matched_total = q.count()
         truncated = matched_total > _BATCH_FILTER_LIMIT
@@ -1678,6 +1658,7 @@ def white_label_classify(
             category_name=f.get("category_name") or None,
             sort_by=f.get("sort_by") or "default",
             top_brands=f.get("top_brands") or None,
+            filters=f, current_user=current_user,
         )
         if (payload.get("filter") or {}).get("tab") == "unidentified_brand":
             q = q.filter(MatchResult.brand_identified == 0)
@@ -1714,14 +1695,24 @@ def batch_confirm_preview(
     tab: str = Query(...),
     keyword: Optional[str] = Query(None),
     search_by: str = Query("item_name"),
+    search_filters: Optional[str] = None,
     category_name: Optional[str] = Query(None),
     sort_by: str = Query("default"),
     top_brands: Optional[int] = Query(None, ge=1, le=500),
+    price_min: Optional[float] = Query(None, ge=0),
+    price_max: Optional[float] = Query(None, ge=0),
+    sales_min: Optional[int] = Query(None, ge=0),
+    sales_max: Optional[int] = Query(None, ge=0),
+    white_label: Optional[int] = Query(None, ge=0, le=1),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     q = _build_review_queue_query(
         db, clean_job_id, tab=tab, keyword=keyword, search_by=search_by,
         category_name=category_name, sort_by=sort_by, top_brands=top_brands,
+        current_user=current_user,
+        filters=dict(search_filters=search_filters, white_label=white_label,
+                     price_min=price_min, price_max=price_max, sales_min=sales_min, sales_max=sales_max),
     )
     rows = q.all()  # preview 不做上限（只统计），若 review 反馈慢再加
 
@@ -1784,9 +1775,10 @@ def _batch_status_filter_query(
             MatchResult.match_status.in_(list(statuses)),
         )
     )
-    q = _apply_review_keyword_filter(
-        q, filter_payload.get("search_by") or "item_name", filter_payload.get("keyword")
-    )
+    fields = field_keywords(_REVIEW_SEARCH_FIELDS, filter_payload.get("search_by") or "item_name",
+                            filter_payload.get("keyword"), filter_payload.get("search_filters"))
+    q = _apply_review_keyword_filter(q, fields)
+    q = _apply_queue_constraints(q, filter_payload)
     if filter_payload.get("category_name"):
         category_name = filter_payload["category_name"]
         if dispatch_batch_id is None:
@@ -1804,39 +1796,13 @@ def _batch_status_filter_query(
             top_brands = None
         if top_brands and top_brands > 0:
             q = _apply_top_brands_filter(db, q, clean_job_id, top_brands)
-    if filter_payload.get("price_min") is not None:
-        q = q.filter(RawDataRecord.price >= filter_payload["price_min"])
-    if filter_payload.get("price_max") is not None:
-        q = q.filter(RawDataRecord.price <= filter_payload["price_max"])
-    if filter_payload.get("sales_min") is not None:
-        q = q.filter(RawDataRecord.sales_qty >= filter_payload["sales_min"])
-    if filter_payload.get("sales_max") is not None:
-        q = q.filter(RawDataRecord.sales_qty <= filter_payload["sales_max"])
     sort_by = filter_payload.get("sort_by") or "default"
-    if sort_by in {"sales_amount_desc", "sales_amount_asc"}:
-        # Deduplicate the filtered IDs before ordering. MySQL rejects DISTINCT
-        # MatchResult-only selects ordered by an unselected raw-data amount.
-        filtered_ids = q.with_entities(MatchResult.id).distinct()
-        amount = RawDataRecord.sales_amount
-        return (
-            db.query(MatchResult)
+    # MySQL cannot order DISTINCT MatchResult rows by unselected raw data columns.
+    filtered_ids = q.with_entities(MatchResult.id).distinct()
+    rows = (db.query(MatchResult)
             .join(RawDataRecord, MatchResult.raw_data_id == RawDataRecord.id)
-            .filter(MatchResult.id.in_(filtered_ids))
-            .order_by(amount.is_(None).asc(),
-                      amount.desc() if sort_by == "sales_amount_desc" else amount.asc(),
-                      MatchResult.id.asc())
-        )
-    elif sort_by == "sales_qty_desc":
-        q = q.order_by(func.isnull(RawDataRecord.sales_qty).asc(), RawDataRecord.sales_qty.desc())
-    elif sort_by == "sales_qty_asc":
-        q = q.order_by(func.isnull(RawDataRecord.sales_qty).asc(), RawDataRecord.sales_qty.asc())
-    elif sort_by == "price_desc":
-        q = q.order_by(func.isnull(RawDataRecord.price).asc(), RawDataRecord.price.desc())
-    elif sort_by == "price_asc":
-        q = q.order_by(func.isnull(RawDataRecord.price).asc(), RawDataRecord.price.asc())
-    else:
-        q = q.order_by(MatchResult.id.asc())
-    return q.distinct()
+            .filter(MatchResult.id.in_(filtered_ids)))
+    return _order_review_rows(rows, sort_by)
 
 
 def _batch_ignore_filter_query(db: Session, clean_job_id: int, filter_payload: dict):

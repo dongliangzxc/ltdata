@@ -1,0 +1,4 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY backend/app/api/clean.py backend/app/api/match_api.py backend/app/api/rules_api.py /app/app/api/
+COPY backend/app/services/review_search.py /app/app/services/

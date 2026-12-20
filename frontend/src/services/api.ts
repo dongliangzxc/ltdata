@@ -765,6 +765,7 @@ export const listCleanJobBrandRows = (
   params?: {
     keyword?: string
     search_by?: BrandCleanSearchBy
+    search_filters?: string
     group?: BrandCleanGroup
     sort_by?: string
     page?: number
@@ -1364,12 +1365,7 @@ export const confirmMatch = (
   data: { model_id?: number; excluded?: boolean; ignored?: boolean; disputed?: boolean; reason?: string }
 ) => api.put(`/match/confirm/${match_id}`, data)
 
-export type BatchIgnoreFilter = Pick<BatchConfirmFilter, 'tab' | 'keyword' | 'search_by' | 'category_name' | 'sort_by' | 'top_brands'> & {
-  price_min?: number | null
-  price_max?: number | null
-  sales_min?: number | null
-  sales_max?: number | null
-}
+export type BatchIgnoreFilter = BatchConfirmFilter
 
 export type BatchIgnorePayload =
   | { mode: 'ids'; ids: number[] }
@@ -1422,10 +1418,16 @@ export const batchRestoreMatches = (clean_job_id: number, payload: BatchRestoreP
 
 export type BatchConfirmFilter = {
   tab: 'text_only' | 'pending'
+  search_filters?: string
+  white_label?: number
+  price_min?: number | null
+  price_max?: number | null
+  sales_min?: number | null
+  sales_max?: number | null
   keyword?: string | null
   search_by?: 'item_name' | 'item_id' | 'brand_raw' | 'brand_code' | 'shop_name' | 'model_code' | 'series'
   category_name?: string | null
-  sort_by?: 'default' | 'sales_qty_desc' | 'sales_qty_asc' | 'sales_amount_desc' | 'sales_amount_asc' | 'price_desc' | 'price_asc' | 'updated_at_desc' | 'updated_at_asc'
+  sort_by?: 'default' | 'item_name_asc' | 'item_name_desc' | 'sales_qty_desc' | 'sales_qty_asc' | 'sales_amount_desc' | 'sales_amount_asc' | 'price_desc' | 'price_asc' | 'updated_at_desc' | 'updated_at_asc'
   top_brands?: number | null
 }
 

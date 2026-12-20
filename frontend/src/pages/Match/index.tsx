@@ -1,3 +1,5 @@
+import { ProductSearch, ProductSearchTags } from '../../components/ProductSearch'
+import { archiveSearchFields, pickFields, productParams, searchFields, sharedFields, type ProductFilters } from '../../utils/productSearch'
 import { formatCurrencyAmount, rateDescription } from '../../utils/currency'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import { productPriceText } from '../../utils/productPrice'
@@ -198,30 +200,6 @@ type MatchProgress = {
 
 type ReviewTabKey = 'text_only' | 'pending' | 'unidentified_brand' | 'disputed' | 'matched' | 'confirmed' | 'invalid_model' | 'excluded' | 'ignored' | 'filtered' | 'model_pending' | 'attrs_pending' | 'ai_confirmed'
 
-type SearchBy = 'matched_reason' | 'item_id' | 'item_name' | 'brand_raw' | 'brand_code' | 'shop_name' | 'model_code' | 'series'
-
-const searchByLabelMap: Record<SearchBy, string> = {
-  matched_reason: '过滤原因',
-  item_id: '商品ID',
-  item_name: '商品名称',
-  brand_raw: '原品牌',
-  brand_code: '入库品牌',
-  shop_name: '店铺',
-  model_code: '型号',
-  series: '产品系列',
-}
-
-const searchByPlaceholderMap: Record<SearchBy, string> = {
-  matched_reason: '搜索过滤原因',
-  item_id: '搜索商品ID',
-  item_name: '搜索宝贝名称',
-  brand_raw: '搜索原品牌',
-  brand_code: '搜索入库品牌',
-  shop_name: '搜索店铺',
-  model_code: '搜索型号',
-  series: '搜索产品系列',
-}
-
 function readStoredUser(): UserProfile | null {
   if (typeof localStorage === 'undefined') return null
   const raw = localStorage.getItem('auth_user')
@@ -262,9 +240,7 @@ export default function MatchPage() {
   const [exportProgressVisible, setExportProgressVisible] = useState(false)
   const exportPollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [summary, setSummary] = useState<MatchSummary | null>(null)
-  const [keyword, setKeyword] = useState('')
-  const [inputValue, setInputValue] = useState('')
-  const [searchBy, setSearchBy] = useState<SearchBy>('item_name')
+  const [searchValues, setSearchValues] = useState<ProductFilters>({})
   const [categoryName, setCategoryName] = useState<string | undefined>()
   const [sortBy, setSortBy] = useState<string>('default')
   const [priceMin, setPriceMin] = useState<number | null>(null)
@@ -286,8 +262,6 @@ export default function MatchPage() {
   const [confirmingIds, setConfirmingIds] = useState<Set<number>>(new Set())
   const [recoveringFilteredIds, setRecoveringFilteredIds] = useState<Set<number>>(new Set())
   const [selectedFilteredIds, setSelectedFilteredIds] = useState<Set<number>>(new Set())
-  const [reasonInput, setReasonInput] = useState('')
-  const [reasonKeyword, setReasonKeyword] = useState('')
   const [filteredActionBusy, setFilteredActionBusy] = useState(false)
   const filteredActionBusyRef = useRef(false)
   const [selectedModels, setSelectedModels] = useState<Record<number, number>>({})
@@ -299,7 +273,17 @@ export default function MatchPage() {
   const [disabledLoading, setDisabledLoading] = useState(false)
   const [avgPriceThreshold, setAvgPriceThreshold] = useState(200)
   const [activeTab, setActiveTab] = useState<ReviewTabKey>('text_only')
-  const filteredSelectionScope = JSON.stringify([selectedJobId, activeTab, keyword, searchBy, sortBy, reasonKeyword])
+  const searchMode = activeTab === 'filtered' ? 'archive' : 'review'
+  const rangeParams = {
+    price_min: priceMin ?? undefined, price_max: priceMax ?? undefined,
+    sales_min: salesMin ?? undefined, sales_max: salesMax ?? undefined,
+  }
+  const archiveParams = {
+    ...productParams(searchValues, archiveSearchFields),
+    reason_keyword: activeTab === 'filtered' ? searchValues.reason_keyword : undefined,
+    ...rangeParams,
+  }
+  const filteredSelectionScope = JSON.stringify([selectedJobId, activeTab, archiveParams, sortBy])
   const filteredSelectionScopeRef = useRef(filteredSelectionScope)
   filteredSelectionScopeRef.current = filteredSelectionScope
   useEffect(() => { setSelectedFilteredIds(new Set()) }, [filteredSelectionScope])
@@ -320,13 +304,14 @@ export default function MatchPage() {
     setSummary(null)
     setPage(1)
     setPublishJobs([])
-    if (searchBy === 'matched_reason') {
-      setSearchBy('item_name')
-      setKeyword('')
-      setInputValue('')
-    }
-    setReasonInput('')
-    setReasonKeyword('')
+    setSearchValues({})
+    setCategoryName(undefined)
+    setPriceMin(null)
+    setPriceMax(null)
+    setSalesMin(null)
+    setSalesMax(null)
+    setWhiteLabelOnly(false)
+    setTopBrandsOnly(false)
     setSelectedReviewId(null)
     setSelectedFilteredId(null)
     setReviewDetail(null)
@@ -337,7 +322,7 @@ export default function MatchPage() {
     if (pollTimerRef.current) { clearInterval(pollTimerRef.current); pollTimerRef.current = null }
   }, [selectedJobId])
   const [selectedReviewId, setSelectedReviewId] = useState<number | null>(null)
-  const reviewQueryKey = JSON.stringify([selectedJobId, keyword, searchBy, page, activeTab, categoryName, sortBy, priceMin, priceMax, salesMin, salesMax, topBrandsOnly, whiteLabelOnly])
+  const reviewQueryKey = JSON.stringify([selectedJobId, searchValues, categoryName, page, activeTab, sortBy, rangeParams, topBrandsOnly, whiteLabelOnly])
   const reviewLocationKey = `${reviewQueryKey}:${selectedReviewId}`
   const reviewLocationRef = useRef(reviewLocationKey)
   reviewLocationRef.current = reviewLocationKey
@@ -349,7 +334,7 @@ export default function MatchPage() {
     result?: { items: PendingItem[]; total: number }; edge?: 'first' | 'last'
   } | null>(null)
   const [selectedFilteredId, setSelectedFilteredId] = useState<number | null>(null)
-  const filteredQueryKey = JSON.stringify({ jobId: selectedJobId, keyword, searchBy, page, activeTab, sortBy, reasonKeyword })
+  const filteredQueryKey = JSON.stringify({ filteredSelectionScope, page })
   const filteredLocationKey = `${filteredQueryKey}:${selectedFilteredId}`
   const filteredLocationRef = useRef({ key: filteredLocationKey })
   if (filteredLocationRef.current.key !== filteredLocationKey) filteredLocationRef.current = { key: filteredLocationKey }
@@ -451,20 +436,22 @@ export default function MatchPage() {
   }
 
   // 复核队列的筛选条件（与列表一致），用于把统计条数也按搜索/筛选后展示
+  const productSearchParams = productParams(searchValues, searchFields.review)
   const hasSummaryFilter = !!(
-    (searchBy !== 'matched_reason' && keyword) || categoryName ||
+    Object.keys(productSearchParams).length || categoryName ||
     priceMin != null || priceMax != null || salesMin != null || salesMax != null ||
     (topBrandsOnly && isPowerBankJob)
   )
   const summaryFilterParams = {
-    keyword: searchBy === 'matched_reason' ? undefined : keyword || undefined,
-    search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
+    ...productSearchParams,
+    ...rangeParams,
     category_name: categoryName || undefined,
-    price_min: priceMin ?? undefined,
-    price_max: priceMax ?? undefined,
-    sales_min: salesMin ?? undefined,
-    sales_max: salesMax ?? undefined,
     top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : undefined,
+  }
+  const queueFilters = {
+    ...summaryFilterParams,
+    sort_by: sortBy as BatchConfirmFilter['sort_by'],
+    ...(activeTab === 'pending' && whiteLabelOnly ? { white_label: 1 } : {}),
   }
   const summaryScope = JSON.stringify([selectedJobId, summaryFilterParams])
   const { data: viewSummary } = useRequest(
@@ -691,51 +678,42 @@ export default function MatchPage() {
 
   const { data: pendingData, loading: pendingLoading, error: pendingError, refresh: refreshPending, refreshAsync: refreshPendingAsync } = useRequest(
     () => listPendingMatches(selectedJobId!, {
-      keyword: keyword || undefined,
-      search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
+      ...queueFilters,
       page,
       page_size: 20,
       status: activeTab === 'unidentified_brand' ? 'pending' : activeTab,
       ...(activeTab === 'unidentified_brand' ? { brand_identified: 0 } : {}),
-      category_name: categoryName || undefined,
-      sort_by: sortBy !== 'default' ? sortBy : undefined,
-      price_min: priceMin ?? undefined,
-      price_max: priceMax ?? undefined,
-      sales_min: salesMin ?? undefined,
-      sales_max: salesMax ?? undefined,
-      top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : undefined,
-      ...(activeTab === 'pending' && whiteLabelOnly ? { white_label: 1 } : {}),
     }).then(r => ({ ...r.data, reviewQueryKey })),
     {
       ready: selectedJobId != null && summary != null && summary.total > 0 && activeTab !== 'filtered',
-      refreshDeps: [selectedJobId, keyword, searchBy, page, activeTab, categoryName, sortBy, priceMin, priceMax, salesMin, salesMax, topBrandsOnly, whiteLabelOnly],
+      refreshDeps: [reviewQueryKey, isPowerBankJob],
     }
   )
 
-  const applyReasonFilter = (value: string) => {
-    const next = value.trim()
-    setReasonInput(next)
-    setReasonKeyword(next)
+  const applySearch = (next: ProductFilters) => {
     setFilteredNavigation(null)
+    setSearchValues(next)
     setPage(1)
+    resetBatchSelection()
     setSelectedFilteredIds(new Set())
     setSelectedFilteredId(null)
     setFilteredDetail(null)
+    setSelectedReviewId(null)
+    setReviewDetail(null)
+    setReviewNavigation(null)
   }
 
   const { data: filteredData, loading: filteredLoading, error: filteredError, refresh: refreshFiltered, refreshAsync: refreshFilteredAsync } = useRequest(
     () => listFilteredItems({
       clean_job_id: selectedJobId!,
-      reason_keyword: activeTab === 'filtered' ? reasonKeyword || undefined : undefined,
-      keyword: keyword || undefined,
-      search_by: searchBy === 'brand_code' ? 'item_name' : searchBy,
+      ...archiveParams,
       sort_by: sortBy,
       page,
       page_size: 20,
     }).then(r => ({ ...r.data, filteredQueryKey })),
     {
       ready: selectedJobId != null,
-      refreshDeps: [selectedJobId, keyword, searchBy, page, activeTab, sortBy, reasonKeyword],
+      refreshDeps: [filteredQueryKey],
     }
   )
 
@@ -986,16 +964,17 @@ export default function MatchPage() {
       invalid_model: summary.invalid_model ?? 0,
       excluded: summary.excluded ?? 0,
       ignored: summary.ignored ?? 0,
-      filtered: filteredData?.total ?? 0,
+      filtered: archivePage?.total ?? 0,
     }
     if (counts[activeTab] === 0) {
       const nextTab = (Object.entries(counts).find(([, count]) => count > 0)?.[0] ?? 'text_only') as ReviewTabKey
       if (nextTab !== activeTab) {
         resetBatchSelection()
+        if (nextTab === 'filtered') setSearchValues(values => pickFields(values, sharedFields))
         setActiveTab(nextTab)
       }
     }
-  }, [summary, activeTab, filteredData?.total, rerunningRules, reviewQueueKey])
+  }, [summary, activeTab, archivePage?.total, rerunningRules, reviewQueueKey])
 
   // 组件卸载时清理轮询计时器，防止离开页面后仍持续请求
   useEffect(() => {
@@ -1328,11 +1307,7 @@ export default function MatchPage() {
     const useFilterMode = batchAllPages
     const filter: BatchConfirmFilter = {
       tab: activeTab as 'text_only' | 'pending',
-      keyword: keyword || null,
-      search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
-      category_name: categoryName ?? null,
-      sort_by: sortBy as BatchConfirmFilter['sort_by'],
-      top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : null,
+      ...queueFilters,
     }
     let distributionLines: string[] = []
     let processCount = 0
@@ -1343,6 +1318,7 @@ export default function MatchPage() {
       let preview
       try {
         const resp = await previewBatchConfirmMatch(selectedJobId, filter)
+        if (reviewLocationRef.current !== reviewLocationKey) return
         preview = resp.data
       } catch (err: any) {
         message.error(err?.response?.data?.detail || '预览候选分布失败')
@@ -1452,11 +1428,7 @@ export default function MatchPage() {
       if (useFilterMode) {
         payload.filter = {
           tab: activeTab === 'unidentified_brand' ? 'unidentified_brand' : activeTab,
-          keyword: keyword || null,
-          search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
-          category_name: categoryName ?? null,
-          sort_by: sortBy,
-          top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : null,
+          ...queueFilters,
         }
       } else {
         payload.ids = Array.from(selectedBatchIds)
@@ -1477,15 +1449,7 @@ export default function MatchPage() {
     const useFilterMode = batchAllPages
     const filter: BatchIgnoreFilter = {
       tab: activeTab as BatchIgnoreFilter['tab'],
-      keyword: keyword || null,
-      search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
-      category_name: categoryName ?? null,
-      sort_by: sortBy as BatchIgnoreFilter['sort_by'],
-      top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : null,
-      price_min: priceMin,
-      price_max: priceMax,
-      sales_min: salesMin,
-      sales_max: salesMax,
+      ...queueFilters,
     }
     const count = useFilterMode ? (pendingData?.total ?? 0) : selectedBatchIds.size
     if (count === 0) {
@@ -1531,15 +1495,7 @@ export default function MatchPage() {
     const useFilterMode = batchAllPages
     const filter: BatchIgnoreFilter = {
       tab: activeTab as BatchIgnoreFilter['tab'],
-      keyword: keyword || null,
-      search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
-      category_name: categoryName ?? null,
-      sort_by: sortBy as BatchIgnoreFilter['sort_by'],
-      top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : null,
-      price_min: priceMin,
-      price_max: priceMax,
-      sales_min: salesMin,
-      sales_max: salesMax,
+      ...queueFilters,
     }
     const count = useFilterMode ? (pendingData?.total ?? 0) : selectedBatchIds.size
     if (count === 0) {
@@ -1585,15 +1541,7 @@ export default function MatchPage() {
     const useFilterMode = batchAllPages
     const filter: BatchRestoreFilter = {
       tab: 'ignored',
-      keyword: keyword || null,
-      search_by: searchBy === 'matched_reason' ? 'item_name' : searchBy,
-      category_name: categoryName ?? null,
-      sort_by: sortBy as BatchRestoreFilter['sort_by'],
-      top_brands: topBrandsOnly && isPowerBankJob ? TOP_BRANDS_LIMIT : null,
-      price_min: priceMin,
-      price_max: priceMax,
-      sales_min: salesMin,
-      sales_max: salesMax,
+      ...queueFilters,
     }
     const count = useFilterMode ? (pendingData?.total ?? 0) : selectedBatchIds.size
     if (count === 0) {
@@ -2013,7 +1961,7 @@ export default function MatchPage() {
   ]
 
   const pendingTabCount = activeTab === 'pending' && whiteLabelOnly
-    ? (pendingData?.total ?? 0)
+    ? (reviewPage?.total ?? 0)
     : (summaryView?.pending ?? 0)
 
   const queueTabs: Array<{ key: ReviewTabKey; label: string; count: number; color: string }> = [
@@ -2028,7 +1976,7 @@ export default function MatchPage() {
     { key: 'model_pending', label: '机型待核对', count: summaryView?.model_pending ?? 0, color: '#d48806' },
     { key: 'attrs_pending', label: '待补属性', count: summaryView?.attrs_pending ?? 0, color: '#1677ff' },
     { key: 'excluded', label: '已排除', count: summaryView?.excluded ?? 0, color: '#8c8c8c' },
-    { key: 'filtered', label: '干扰项过滤', count: filteredData?.total ?? 0, color: '#fa8c16' },
+    { key: 'filtered', label: '干扰项过滤', count: archivePage?.total ?? 0, color: '#fa8c16' },
     { key: 'ignored', label: '已忽略', count: summaryView?.ignored ?? 0, color: '#595959' },
   ]
 
@@ -2361,16 +2309,16 @@ export default function MatchPage() {
 
       {!isModelView && summary && (summary.total > 0 || (filteredData?.total ?? 0) > 0 || activeTab === 'filtered') && (
         <Card
+          styles={{ header: { paddingBlock: 12 } }}
           title={
-            <Space>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+            <Space wrap style={{ whiteSpace: 'normal' }}>
               <span>任务复核工作台</span>
               <span style={{ fontSize: 12, color: '#8c8c8c' }}>
-                待处理 {(summaryView?.text_only ?? 0) + (summaryView?.pending ?? 0) + (summaryView?.disputed ?? 0) + (summaryView?.model_pending ?? 0) + (summaryView?.attrs_pending ?? 0)} 条 · 已匹配/确认 {readyCount} 条 · 已排除 {summaryView?.excluded ?? 0} 条 · 已忽略 {summaryView?.ignored ?? 0} 条 · 干扰过滤 {filteredData?.total ?? 0} 条
+                待处理 {(summaryView?.text_only ?? 0) + (summaryView?.pending ?? 0) + (summaryView?.disputed ?? 0) + (summaryView?.model_pending ?? 0) + (summaryView?.attrs_pending ?? 0)} 条 · 已匹配/确认 {readyCount} 条 · 已排除 {summaryView?.excluded ?? 0} 条 · 已忽略 {summaryView?.ignored ?? 0} 条 · 干扰过滤 {archivePage?.total ?? 0} 条
               </span>
             </Space>
-          }
-          extra={
-            <Space>
+            <Space wrap style={{ marginLeft: 'auto', justifyContent: 'flex-end', fontWeight: 400 }}>
               <Button
                 size="small"
                 onClick={() => setInterventionModalOpen(true)}
@@ -2386,7 +2334,7 @@ export default function MatchPage() {
               >
                 应用规则并重新处理当前任务
               </Button>
-              {isPowerBankJob && (
+              {!inArchive && isPowerBankJob && (
                 <Space size={4}>
                   <Switch
                     size="small"
@@ -2396,13 +2344,14 @@ export default function MatchPage() {
                   <Text style={{ fontSize: 12, color: '#8c8c8c' }}>仅看销量前40品牌</Text>
                 </Space>
               )}
-              <Select
+              {!inArchive && <Select
+                value={categoryName}
                 placeholder="品类筛选"
                 allowClear
                 style={{ width: 140 }}
                 options={visibleCategoryOptions}
                 onChange={v => { setCategoryName(v); setPage(1); resetBatchSelection() }}
-              />
+              />}
               <Select
                 value={sortBy}
                 style={{ width: 150 }}
@@ -2421,40 +2370,7 @@ export default function MatchPage() {
                   { value: 'updated_at_asc', label: activeTab === 'filtered' ? '过滤时间从远到近' : '处理时间从远到近' },
                 ]}
               />
-              <Select
-                aria-label="搜索字段"
-                value={searchBy}
-                onChange={next => {
-                  setSearchBy(next)
-                  setKeyword('')
-                  setInputValue('')
-                  setPage(1)
-                  resetBatchSelection()
-                }}
-                style={{ width: 130 }}
-                options={(activeTab === 'filtered'
-                  ? (['item_name', 'item_id', 'brand_raw', 'matched_reason'] as SearchBy[])
-                  : (['item_name', 'item_id', 'brand_raw', 'brand_code', 'shop_name', 'model_code', 'series'] as SearchBy[])
-                ).map(value => ({ value, label: searchByLabelMap[value] }))}
-              />
-              <Input.Search
-                placeholder={searchByPlaceholderMap[searchBy]}
-                title="多个条件用空格、换行、逗号、分号或顿号分隔，匹配任一条件"
-                allowClear
-                style={{ width: 180 }}
-                value={inputValue}
-                onChange={e => setInputValue(e.target.value)}
-                onPaste={e => {
-                  const text = e.clipboardData.getData('text')
-                  if (!/[\r\n\t]/.test(text)) return
-                  e.preventDefault()
-                  const input = e.target as HTMLInputElement
-                  const start = input.selectionStart ?? inputValue.length
-                  const end = input.selectionEnd ?? start
-                  setInputValue(inputValue.slice(0, start) + text.replace(/\s+/g, ' ') + inputValue.slice(end))
-                }}
-                onSearch={v => { setInputValue(v); setKeyword(v); setPage(1); resetBatchSelection() }}
-              />
+              <ProductSearch key={reviewQueueKey} mode={searchMode} values={searchValues} onChange={applySearch} />
               <Popover
                 trigger="click"
                 placement="bottomRight"
@@ -2483,15 +2399,16 @@ export default function MatchPage() {
                 </Badge>
               </Popover>
             </Space>
+            </div>
           }
         >
+          <ProductSearchTags mode={searchMode} values={searchValues} onChange={applySearch} />
           <Tabs
             activeKey={activeTab}
             onChange={key => {
               const nextTab = key as ReviewTabKey
               setActiveTab(nextTab)
-              setReasonInput('')
-              setReasonKeyword('')
+              setSearchValues(pickFields(searchValues, nextTab === 'filtered' ? sharedFields : searchFields.review))
               setPage(1)
               setCategoryName(undefined)
               setSortBy('default')
@@ -2505,11 +2422,6 @@ export default function MatchPage() {
               setFilteredDetail(null)
               setReviewReason('')
               resetBatchSelection()
-              if ((nextTab === 'filtered' && ['brand_code', 'shop_name', 'model_code', 'series'].includes(searchBy)) || (nextTab !== 'filtered' && searchBy === 'matched_reason')) {
-                setSearchBy('item_name')
-                setKeyword('')
-                setInputValue('')
-              }
             }}
             items={queueTabs.map(tab => ({
               key: tab.key,
@@ -2534,21 +2446,6 @@ export default function MatchPage() {
             const selectedOnPage = pageIds.filter(id => selectedFilteredIds.has(id))
             return (
               <Space wrap style={{ padding: '8px 12px', background: '#fafafa', marginBottom: 12 }}>
-                <Text>过滤原因</Text>
-                <Input.Search
-                  aria-label="过滤原因关键词"
-                  placeholder="输入过滤原因关键词"
-                  value={reasonInput}
-                  maxLength={500}
-                  allowClear
-                  enterButton="筛选"
-                  style={{ width: 320 }}
-                  onChange={e => {
-                    setReasonInput(e.target.value)
-                    if (!e.target.value) applyReasonFilter('')
-                  }}
-                  onSearch={applyReasonFilter}
-                />
                 <Checkbox
                   checked={pageIds.length > 0 && selectedOnPage.length === pageIds.length}
                   indeterminate={selectedOnPage.length > 0 && selectedOnPage.length < pageIds.length}

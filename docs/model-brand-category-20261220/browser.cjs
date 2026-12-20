@@ -157,6 +157,8 @@ async function run() {
     await control.hover()
     await control.locator('.ant-select-clear').click()
     assert(await brand().isDisabled())
+    // The disabled selector can render before React clears its old selection and options.
+    await modal().getByText('音频专用').first().waitFor({state:'detached',timeout:5000})
     assert.equal(await modal().getByText('音频专用').count(),0)
     await cancel()
   })

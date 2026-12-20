@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.core.auth_deps import get_current_user
 from app.core.permissions import visible_category_codes, user_has_permission, PERMISSION_PROCESSING_WORKBENCH
 from app.models.database import get_db
-from app.services.review_search import contains_any
+from app.services.review_search import apply_ranges, contains_any, field_keywords
 from app.services.currency_service import build_rate_map, currency_amounts
 from app.models.schemas import (
     NoiseWord, FilteredItem, BrandAlias, MatchRule, CleanJobRecord,
@@ -863,6 +863,11 @@ def list_filtered_items(
     clean_job_id: Optional[int] = Query(None),
     keyword: Optional[str] = Query(None),
     reason_keyword: Optional[str] = Query(None, max_length=500),
+    search_filters: Optional[str] = None,
+    price_min: Optional[float] = Query(None, ge=0),
+    price_max: Optional[float] = Query(None, ge=0),
+    sales_min: Optional[int] = Query(None, ge=0),
+    sales_max: Optional[int] = Query(None, ge=0),
     search_by: str = Query("item_name"),
     sort_by: str = Query("default"),
     page: int = Query(1, ge=1),
@@ -885,9 +890,10 @@ def list_filtered_items(
         "item_id": RawDataRecord.item_id,
         "matched_reason": FilteredItem.matched_reason,
     }
-    condition = contains_any([search_columns.get(search_by, RawDataRecord.item_name)], keyword)
-    if condition is not None:
-        q = q.filter(condition)
+    fields = field_keywords(set(search_columns), search_by, keyword, search_filters)
+    for field, value in fields.items():
+        q = q.filter(contains_any([search_columns[field]], value))
+    q = apply_ranges(q, dict(price_min=price_min, price_max=price_max, sales_min=sales_min, sales_max=sales_max))
 
     # Search the historical reason snapshot literally; %, _ and / are text.
     reason = (reason_keyword or "").strip()

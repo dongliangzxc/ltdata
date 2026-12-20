@@ -1,7 +1,9 @@
+import { ProductSearch, ProductSearchTags } from '../../components/ProductSearch'
+import { productParams, searchFields, type ProductFilters } from '../../utils/productSearch'
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Alert, Button, Card, Divider, Input, Popconfirm, Radio, Select, Space, Table, Tag, Typography, message,
+  Alert, Button, Card, Divider, Popconfirm, Radio, Select, Space, Table, Tag, Typography, message,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { ArrowLeftOutlined, DownloadOutlined, PlusOutlined, StopOutlined } from '@ant-design/icons'
@@ -12,7 +14,7 @@ import {
   excludeCleanJobBrandRows, getDownloadUrl, getExportJob, listBrands,
   listCleanJobBrandRows, triggerExport, updateCleanJobBrandRows,
 } from '../../services/api'
-import type { BrandCleanGroup, BrandCleanRow, BrandCleanSearchBy, BrandItem } from '../../services/api'
+import type { BrandCleanGroup, BrandCleanRow, BrandItem } from '../../services/api'
 
 const { Text, Title } = Typography
 
@@ -28,22 +30,6 @@ const GROUP_OPTIONS: { label: string; value: BrandCleanGroup }[] = [
   { label: '争议复核', value: 'disputed' },
   { label: '全部数据行', value: 'all' },
 ]
-
-const SEARCH_OPTIONS: { label: string; value: BrandCleanSearchBy }[] = [
-  { label: '宝贝名称', value: 'item_name' },
-  { label: '原品牌', value: 'brand_raw' },
-  { label: '入库品牌', value: 'brand_code' },
-  { label: '店铺', value: 'shop_name' },
-  { label: '型号', value: 'model_code' },
-]
-
-const SEARCH_PLACEHOLDER: Record<BrandCleanSearchBy, string> = {
-  item_name: '搜索宝贝名称',
-  brand_raw: '搜索原品牌',
-  brand_code: '搜索入库品牌',
-  shop_name: '搜索店铺',
-  model_code: '搜索型号',
-}
 
 const SORT_OPTIONS = [
   { value: 'default', label: '默认排序' },
@@ -62,9 +48,12 @@ export default function BrandCleanPage() {
 
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
-  const [keyword, setKeyword] = useState('')
-  const [keywordInput, setKeywordInput] = useState('')
-  const [searchBy, setSearchBy] = useState<BrandCleanSearchBy>('item_name')
+  const [searchValues, setSearchValues] = useState<ProductFilters>({})
+  const applySearch = (next: ProductFilters) => {
+    setSearchValues(next)
+    setPage(1)
+  }
+  useEffect(() => { applySearch({}) }, [jobId])
   const [sortBy, setSortBy] = useState('default')
   const [group, setGroup] = useState<BrandCleanGroup>('actionable')
   const [pendingValues, setPendingValues] = useState<Record<number, string | null>>({})
@@ -144,25 +133,26 @@ export default function BrandCleanPage() {
     ))
   }
 
-  const { data, loading, refresh } = useRequest(
+  const queryKey = JSON.stringify([jobId, page, pageSize, searchValues, group, sortBy])
+  const { data: response, loading, refresh } = useRequest(
     () => listCleanJobBrandRows(jobId, {
       page,
       page_size: pageSize,
-      keyword: keyword || undefined,
-      search_by: searchBy,
+      ...productParams(searchValues, searchFields.brand),
       group,
       sort_by: sortBy,
-    }).then(r => r.data),
-    { ready: Number.isFinite(jobId) && jobId > 0, refreshDeps: [jobId, page, pageSize, keyword, searchBy, group, sortBy] },
+    }).then(r => ({ ...r.data, queryKey })),
+    { ready: Number.isFinite(jobId) && jobId > 0, refreshDeps: [queryKey] },
   )
 
+  const data = response?.queryKey === queryKey ? response : undefined
   const rows = useMemo(() => data?.items ?? [], [data])
 
   useEffect(() => {
     setPendingValues({})
     setSelectedIds([])
     setBatchBrand(undefined)
-  }, [page, pageSize, keyword, searchBy, group, sortBy, jobId])
+  }, [queryKey])
 
   const originalValue = (row: BrandCleanRow): string | null => {
     if (row.brand_std_manual) return row.brand_std ?? null
@@ -434,20 +424,7 @@ export default function BrandCleanPage() {
             buttonStyle="solid"
             options={GROUP_OPTIONS}
           />
-          <Select
-            value={searchBy}
-            style={{ width: 110 }}
-            options={SEARCH_OPTIONS}
-            onChange={v => { setSearchBy(v); setKeyword(''); setKeywordInput(''); setPage(1) }}
-          />
-          <Input.Search
-            allowClear
-            placeholder={SEARCH_PLACEHOLDER[searchBy]}
-            style={{ width: 200 }}
-            value={keywordInput}
-            onChange={e => setKeywordInput(e.target.value)}
-            onSearch={value => { setKeyword(value.trim()); setPage(1) }}
-          />
+          <ProductSearch key={jobId} mode="brand" values={searchValues} onChange={applySearch} />
           <Select
             value={sortBy}
             style={{ width: 150 }}
@@ -481,6 +458,7 @@ export default function BrandCleanPage() {
           </Button>
           <Button icon={<DownloadOutlined />} loading={exporting} onClick={handleExport}>导出全部数据</Button>
         </Space>
+        <ProductSearchTags mode="brand" values={searchValues} onChange={applySearch} />
         <Table
           dataSource={rows}
           columns={columns}

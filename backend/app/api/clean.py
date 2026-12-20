@@ -26,6 +26,7 @@ from app.services.clean_task_queue import (
     BUSY_CLEAN_STATUSES, clean_heavy_slot, enqueue_clean_job, ensure_clean_job_idle,
 )
 from app.services.clean_accounting import clean_accounting
+from app.services.review_search import field_keywords
 from app.services.model_review import STAGED_STATUSES
 from app.services.clean_detail_reasons import match_detail_reason, filter_detail_reason, duplicate_detail_reason
 from app.services.clean_task_completion import missing_match_raw_ids
@@ -2002,6 +2003,7 @@ class BrandCleanUpdateIn(BaseModel):
 def list_clean_job_brand_rows(
     job_id: int,
     keyword: Optional[str] = Query(None),
+    search_filters: Optional[str] = None,
     search_by: str = Query("item_name", description="搜索字段：item_name/brand_raw/brand_code/shop_name/model_code"),
     group: str = Query(
         "actionable",
@@ -2058,10 +2060,8 @@ def list_clean_job_brand_rows(
         q = q.filter(group_exists)
 
     allowed_search_fields = {"item_name", "brand_raw", "brand_code", "shop_name", "model_code"}
-    if search_by not in allowed_search_fields:
-        search_by = "item_name"
-    kw = (keyword or "").strip()
-    if kw:
+    fields = field_keywords(allowed_search_fields, search_by, keyword, search_filters, split_terms=False)
+    for search_by, kw in fields.items():
         pattern = f"%{kw}%"
         if search_by == "brand_raw":
             q = q.filter(RawDataRecord.brand_raw.ilike(pattern))

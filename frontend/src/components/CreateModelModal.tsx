@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert, Button, Col, Divider, Form, Input, InputNumber,
   Modal, Row, Select, Typography, Radio, Spin,
@@ -82,6 +82,9 @@ export default function CreateModelModal({
   const [brands, setBrands] = useState<BrandItem[]>([])
   const [brandsLoading, setBrandsLoading] = useState(false)
   const brandSearchSeqRef = useRef(0)
+  const brandScopeRef = useRef(0)
+  const [newBrands, setNewBrands] = useState<BrandItem[]>([])
+  const [brandKeyword, setBrandKeyword] = useState('')
   const [saving, setSaving] = useState(false)
   const [fillSpecsNow, setFillSpecsNow] = useState(true)
   const deferSpecs = allowDeferredSpecs && !fillSpecsNow
@@ -103,12 +106,23 @@ export default function CreateModelModal({
     return map
   }, [extraFieldsData])
 
-  const selectedBrandCode = Form.useWatch('brand_code', form)
-  const selectedBrand = useMemo(
-    () => brands.find(brand => brand.brand_code === selectedBrandCode),
-    [brands, selectedBrandCode]
-  )
-  const selectedCategoryCode = Form.useWatch('category_code', form) ?? defaultCategoryCode ?? null
+  const categoryCode = Form.useWatch('category_code', form)
+  const selectedCategoryCode = defaultCategoryCode || categoryCode || null
+  // 新品牌在型号保存后才会关联品类，保存前仅在本次弹窗的当前品类中可选。
+  const brandOptions = useMemo(() => {
+    const keyword = brandKeyword.trim().toLowerCase()
+    const local = newBrands.filter(brand =>
+      !brands.some(item => item.brand_code === brand.brand_code) &&
+      [brand.brand_name, brand.brand_code].some(value => value?.toLowerCase().includes(keyword))
+    )
+    return [...local, ...brands].map(brand => ({
+      value: brand.brand_code,
+      label: brand.brand_name || brand.brand_code,
+      title: brand.brand_code,
+      brand,
+    }))
+  }, [brands, newBrands, brandKeyword])
+  const [selectedBrand, setSelectedBrand] = useState<BrandItem>()
   const selectedExtraFields = useMemo(
     () => (selectedCategoryCode ? extraFieldsByCategory[selectedCategoryCode] ?? [] : []),
     [selectedCategoryCode, extraFieldsByCategory]
@@ -143,37 +157,52 @@ export default function CreateModelModal({
     [metadataSpecs]
   )
 
-  const loadBrands = async (keyword?: string) => {
+  const loadBrands = useCallback(async (keyword?: string) => {
+    if (!open || !selectedCategoryCode) return
     const searchSeq = ++brandSearchSeqRef.current
     const isCurrent = () => searchSeq === brandSearchSeqRef.current
+    setBrandKeyword(keyword ?? '')
     setBrands([])
     setBrandsLoading(true)
     try {
-      const results = await loadAllBrandOptions(keyword, isCurrent)
+      const results = await loadAllBrandOptions(selectedCategoryCode, keyword, isCurrent)
       if (results && isCurrent()) setBrands(results)
     } catch {
       // handled by interceptor; do not display incomplete pages as complete results
     } finally {
       if (isCurrent()) setBrandsLoading(false)
     }
-  }
+  }, [open, selectedCategoryCode])
 
   useEffect(() => {
     if (!open) return
     form.resetFields()
     setFillSpecsNow(true)
     form.setFieldsValue({ status: 'active', spec_values: {}, extra_values: {} })
-    void loadBrands()
-    return () => { brandSearchSeqRef.current += 1 }
   }, [form, open])
 
-  const handleCreatedBrand = (brand: BrandItem) => {
-    brandSearchSeqRef.current += 1
+  useEffect(() => {
+    setBrandModalOpen(false)
+    setSelectedBrand(undefined)
+    setNewBrands([])
+    setBrands([])
     setBrandsLoading(false)
-    setBrands(prev => {
-      const exists = prev.some(item => item.brand_code === brand.brand_code)
-      return exists ? prev : [...prev, brand].sort((a, b) => a.brand_code.localeCompare(b.brand_code))
-    })
+    if (open) {
+      form.resetFields(['brand_code'])
+      void loadBrands()
+    }
+    return () => {
+      brandSearchSeqRef.current += 1
+      brandScopeRef.current += 1
+    }
+  }, [form, open, loadBrands])
+
+  const brandScope = brandScopeRef.current
+  const handleCreatedBrand = (brand: BrandItem) => {
+    if (brandScope !== brandScopeRef.current) return
+    setNewBrands(prev => [brand, ...prev])
+    setSelectedBrand(brand)
+    void loadBrands()
     form.setFieldsValue({ brand_code: brand.brand_code })
     setBrandModalOpen(false)
   }
@@ -196,9 +225,10 @@ export default function CreateModelModal({
         .filter(spec => spec.spec_value)
 
       const selectedCategoryCode = defaultCategoryCode || values.category_code || null
+      if (!selectedCategoryCode || selectedBrand?.brand_code !== values.brand_code) return
       const payload: CreateModelPayload = {
         brand_code: values.brand_code,
-        brand_name: selectedBrand?.brand_name ?? null,
+        brand_name: selectedBrand.brand_name,
         model_code: (values.model_code ?? '').trim() || null,
         model_name: trimOrNull(values.model_name),
         category_code: selectedCategoryCode,
@@ -291,11 +321,10 @@ export default function CreateModelModal({
                 <Select
                   showSearch
                   allowClear
-                  placeholder="请选择品牌"
-                  options={brands.map(brand => ({
-                    value: brand.brand_code,
-                    label: `${brand.brand_name || brand.brand_code}（${brand.brand_code}）`,
-                  }))}
+                  disabled={!selectedCategoryCode || saving}
+                  placeholder={selectedCategoryCode ? '请选择品牌' : '请先选择品类'}
+                  options={brandOptions}
+                  onChange={(_, option) => setSelectedBrand(Array.isArray(option) ? undefined : option?.brand)}
                   loading={brandsLoading}
                   filterOption={false}
                   onSearch={loadBrands}
@@ -304,7 +333,7 @@ export default function CreateModelModal({
             </Col>
             <Col>
               <Form.Item label=" ">
-                <Button icon={<PlusOutlined />} onClick={() => setBrandModalOpen(true)}>
+                <Button disabled={!selectedCategoryCode || saving} icon={<PlusOutlined />} onClick={() => setBrandModalOpen(true)}>
                   新建品牌
                 </Button>
               </Form.Item>

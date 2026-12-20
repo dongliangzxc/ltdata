@@ -23,7 +23,7 @@ const context = {
   loadBrands() {}, brandSearchSeqRef: { current: 0 },
   deferSpecs: false, metadataReady: true, metadataSeqRef: { current: 1 },
   metadataSpecs: [{ spec_name: 'required' }, { spec_name: 'optional' }], defaultCategoryCode: 'camera',
-  trimOrNull: v => (v ?? '').trim() || null, selectedBrand: { brand_name: '品牌' },
+  trimOrNull: v => (v ?? '').trim() || null, selectedBrand: { brand_code: 'B', brand_name: '品牌' },
   setSaving() {}, createModel: async p => { calls.push(p); return { data: p } }, onCreated() {},
 }
 vm.createContext(context)
@@ -49,6 +49,14 @@ assert.match(source, /const deferSpecs = allowDeferredSpecs && !fillSpecsNow/, '
   await context.submit()
   assert.equal(calls.length, 2, 'loading/error blocks default creation')
   context.metadataReady = true
+  context.selectedBrand = { brand_code: 'OTHER' }
+  await context.submit()
+  assert.equal(calls.length, 2, 'a mismatched brand cannot submit')
+  context.selectedBrand = { brand_code: 'B', brand_name: '品牌' }
+  context.defaultCategoryCode = null
+  await context.submit()
+  assert.equal(calls.length, 2, 'a missing category cannot submit')
+  context.defaultCategoryCode = 'camera'
   context.form.validateFields = async () => { throw new Error('required') }
   await context.submit()
   assert.equal(calls.length, 2, 'invalid required values never submit')

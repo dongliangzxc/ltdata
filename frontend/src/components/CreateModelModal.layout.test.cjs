@@ -25,6 +25,7 @@ const sandbox = {
     if (name === 'antd') return { Form, Typography: { Text: container }, Radio: { Group: container }, ...Object.fromEntries(['Alert', 'Button', 'Col', 'Divider', 'Input', 'InputNumber', 'Modal', 'Row', 'Select', 'Spin'].map(k => [k, container])) }
     if (name === '@ant-design/icons') return { PlusOutlined: container }
     if (name === 'ahooks') return { useRequest: () => ({ data: extras }) }
+    if (name === './CreateModelDialog') return { default: container, __esModule: true }
     if (name.endsWith('/CreateBrandModal') || name.endsWith('/HoverZoomImage')) return { default: () => null, __esModule: true }
     if (name.includes('/services/') || name.includes('/utils/')) return {}
     throw new Error(name)

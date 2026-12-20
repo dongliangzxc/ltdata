@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert, Button, Col, Divider, Form, Input, InputNumber,
-  Modal, Row, Select, Typography, Radio, Spin,
+  Row, Select, Typography, Radio, Spin,
 } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { useRequest } from 'ahooks'
@@ -16,6 +16,7 @@ import {
   type ModelItem,
   type ModelSpecPayload,
 } from '../services/api'
+import CreateModelDialog from './CreateModelDialog'
 import CreateBrandModal from './CreateBrandModal'
 import HoverZoomImage from './HoverZoomImage'
 import { loadAllBrandOptions } from '../utils/brandOptions'
@@ -254,7 +255,7 @@ export default function CreateModelModal({
 
   return (
     <>
-      <Modal
+      <CreateModelDialog
         title="新建型号"
         open={open}
         onOk={handleOk}
@@ -263,22 +264,37 @@ export default function CreateModelModal({
         onCancel={() => { form.resetFields(); onCancel() }}
         okText={deferSpecs ? '仅保存型号' : '创建'}
         cancelText="取消"
-        width={hasProductPreview ? 960 : 720}
-        style={hasProductPreview ? { top: 24 } : undefined}
         maskClosable={false}
         destroyOnClose
+        renderPreview={hasProductPreview ? imageSize => (
+          <div style={{ paddingTop: 8 }}>
+            <Text type="secondary" style={{ fontSize: 12 }}>商品图片</Text>
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 6 }}>
+              <HoverZoomImage src={productImage ?? ''} width={imageSize} height={imageSize} zoomSize={420} />
+            </div>
+            <Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
+              悬停图片可局部放大，点击可查看大图
+            </Text>
+            <a href={productImage ?? undefined} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 4 }}>
+              新窗口打开原图
+            </a>
+            {productName && (
+              <Text strong style={{ display: 'block', marginTop: 10 }}>{productName}</Text>
+            )}
+            {productBrand && (
+              <Text type="secondary" style={{ display: 'block', marginTop: 4, fontSize: 12 }}>
+                原始品牌：{productBrand}
+              </Text>
+            )}
+            {productUrl && (
+              <a href={productUrl} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 6 }}>
+                打开商品链接
+              </a>
+            )}
+          </div>
+        ) : undefined}
       >
-        <Row gutter={24} wrap={false} align="top">
-          <Col
-            flex="auto"
-            style={{
-              minWidth: 0,
-              maxHeight: hasProductPreview ? 'calc(100dvh - 160px)' : undefined,
-              overflowY: hasProductPreview ? 'auto' : undefined,
-              overscrollBehavior: hasProductPreview ? 'contain' : undefined,
-            }}
-          >
-            <Form form={form} layout="vertical" style={{ marginTop: 8 }}>
+        <Form form={form} layout="vertical" style={{ marginTop: 8 }}>
           <Divider orientation="left" plain style={{ fontSize: 13, color: '#666' }}>基础信息</Divider>
           <Row gutter={12}>
             <Col span={12}>
@@ -451,42 +467,8 @@ export default function CreateModelModal({
           </Row>
           <Form.Item label="网址" name="url"><Input placeholder="https://..." /></Form.Item>
           <Form.Item label="操作人" name="operator"><Input placeholder="操作者" /></Form.Item>
-            </Form>
-          </Col>
-          {hasProductPreview && (
-            <Col
-              flex="0 0 300px"
-              style={{ maxHeight: 'calc(100dvh - 160px)', overflowY: 'auto', overscrollBehavior: 'contain' }}
-            >
-              <div style={{ paddingTop: 8 }}>
-                <Text type="secondary" style={{ fontSize: 12 }}>商品图片</Text>
-                <div style={{ display: 'flex', justifyContent: 'center', marginTop: 6 }}>
-                  <HoverZoomImage src={productImage ?? ''} width={280} height={280} zoomSize={420} />
-                </div>
-                <Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
-                  悬停图片可局部放大，点击可查看大图
-                </Text>
-                <a href={productImage ?? undefined} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 4 }}>
-                  新窗口打开原图
-                </a>
-                {productName && (
-                  <Text strong style={{ display: 'block', marginTop: 10 }}>{productName}</Text>
-                )}
-                {productBrand && (
-                  <Text type="secondary" style={{ display: 'block', marginTop: 4, fontSize: 12 }}>
-                    原始品牌：{productBrand}
-                  </Text>
-                )}
-                {productUrl && (
-                  <a href={productUrl} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 6 }}>
-                    打开商品链接
-                  </a>
-                )}
-              </div>
-            </Col>
-          )}
-        </Row>
-      </Modal>
+        </Form>
+      </CreateModelDialog>
 
       <CreateBrandModal
         open={brandModalOpen}

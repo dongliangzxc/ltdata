@@ -7,7 +7,8 @@ const source = fs.readFileSync(path.join(__dirname, 'CreateModelModal.tsx'), 'ut
 for (const prop of ['productImage', 'productName', 'productBrand', 'productUrl']) {
   assert.match(source, new RegExp(`${prop}\\?: string \\| null`), `modal should accept ${prop}`)
 }
-assert.match(source, /hasProductPreview \? 960 : 720/, 'modal should widen when product preview is shown')
+assert.match(source, /renderPreview=\{hasProductPreview \? imageSize =>/, 'only products with images get a preview panel')
+assert.match(source, /width=\{imageSize\} height=\{imageSize\}/, 'preview must track the panel size')
 assert.match(source, /import HoverZoomImage from '.\/HoverZoomImage'/, 'modal should reuse hover zoom image')
 assert.match(source, /<HoverZoomImage src=\{productImage/, 'modal should render hover zoom product image')
 assert.match(source, /悬停图片可局部放大，点击可查看大图/, 'product preview should explain hover zoom and click preview')

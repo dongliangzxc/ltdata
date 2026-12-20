@@ -1,0 +1,78 @@
+.model-dialog-split {
+  display: flex;
+}
+
+.model-dialog-split > .model-dialog-form {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-dialog-split > .model-dialog-form,
+.model-dialog-split > .model-dialog-preview,
+.model-dialog-stacked {
+  max-height: max(160px, calc(100dvh - 160px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.model-dialog-preview {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.model-resize {
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: none;
+  color: #b4bfce;
+}
+
+.model-resize-left,
+.model-resize-right {
+  position: absolute;
+  inset-block: 8px;
+  width: 14px;
+}
+
+.model-resize-left { left: -7px; }
+.model-resize-right { right: -7px; }
+
+.model-resize-divider {
+  position: relative;
+  flex: 0 0 24px;
+  cursor: col-resize;
+}
+
+.model-resize-divider::before {
+  content: '';
+  position: absolute;
+  inset-block: 4px;
+  width: 1px;
+  background: #e0e5ec;
+}
+
+.model-resize::after {
+  content: '';
+  position: relative;
+  width: 4px;
+  height: 40px;
+  border-radius: 4px;
+  background: currentColor;
+}
+
+.model-resize:is(:hover, :active, :focus-visible) {
+  color: #1677ff;
+  outline: none;
+}
+
+.model-resize-divider:is(:hover, :active, :focus-visible)::before {
+  background: currentColor;
+  width: 2px;
+}
+
+@media (max-width: 520px) {
+  .model-dialog-form .ant-col-6 { flex-basis: 50%; max-width: 50%; }
+  .model-dialog-form .ant-col-12 { flex-basis: 100%; max-width: 100%; }
+}

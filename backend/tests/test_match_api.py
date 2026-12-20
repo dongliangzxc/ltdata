@@ -958,13 +958,13 @@ def test_patch_coefficient_sets_updates_and_clears_quantity_preview(db, match_cl
     assert response.json()["adjusted_sales_qty"] == 11
 
 
-def test_sales_coefficient_persistence_precision_matches_api_limit():
+def test_sales_coefficient_persistence_precision_supports_dynamic_range():
     column_type = MatchResult.__table__.c.sales_coefficient.type
-    assert column_type.precision == 7
+    assert column_type.precision == 14
     assert column_type.scale == 4
 
 
-def test_patch_coefficient_validation_rejects_out_of_range_and_accepts_zero(db, match_client):
+def test_patch_coefficient_validation_uses_adjusted_sales_storage_limit(db, match_client):
     upload = UploadFileRecord(filename="validation.xlsx", status="done")
     db.add(upload)
     db.flush()
@@ -979,16 +979,30 @@ def test_patch_coefficient_validation_rejects_out_of_range_and_accepts_zero(db, 
         sales_qty=10,
         corrected_sales_qty=10,
     )
+    db.get(RawDataRecord, mr.raw_data_id).sales_amount = 1_000_000
     db.commit()
 
     assert match_client.patch(f"/api/match/{mr.id}/coefficient", json={"coefficient": -0.1}).status_code == 400
-    assert match_client.patch(f"/api/match/{mr.id}/coefficient", json={"coefficient": 1000}).status_code == 400
     assert match_client.patch(f"/api/match/{mr.id}/coefficient", json={"coefficient": "1.2"}).status_code == 400
 
-    response = match_client.patch(f"/api/match/{mr.id}/coefficient", json={"coefficient": 999.9999})
+    response = match_client.patch(f"/api/match/{mr.id}/coefficient", json={"coefficient": 1500})
     assert response.status_code == 200
-    assert response.json()["sales_coefficient"] == 999.9999
-    assert response.json()["adjusted_sales_qty"] == 10000
+    assert response.json()["sales_coefficient"] == 1500
+    assert response.json()["adjusted_sales_qty"] == 15000
+
+    response = match_client.patch(f"/api/match/{mr.id}/coefficient", json={"coefficient": 2000000})
+    assert response.status_code == 400
+    assert "数据库可保存范围" in response.json()["detail"]
+
+    db.get(RawDataRecord, mr.raw_data_id).sales_amount = 1
+    db.commit()
+    response = match_client.patch(f"/api/match/{mr.id}/coefficient", json={"coefficient": 214748364.7})
+    assert response.status_code == 200
+    assert response.json()["adjusted_sales_qty"] == 2147483647
+
+    response = match_client.patch(f"/api/match/{mr.id}/coefficient", json={"coefficient": 214748364.8})
+    assert response.status_code == 400
+    assert "数据库可保存范围" in response.json()["detail"]
 
     response = match_client.patch(f"/api/match/{mr.id}/coefficient", json={"coefficient": 0})
     assert response.status_code == 200

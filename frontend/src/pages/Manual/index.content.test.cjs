@@ -49,6 +49,16 @@ const { pathToFileURL } = require('node:url')
   const faqText = JSON.stringify(content.sections.find(s => s.id === 'faq'))
   for (const phrase of ['没有出现联想提示', '选择了已有属性值']) assert(faqText.includes(phrase))
   const review = content.sections.find(section => section.id === 'review')
+  const results = content.sections.find(section => section.id === 'results')
+  const coefficientNote = results.blocks.find(block => block.title === '销量系数范围与批量导入失败行')
+  for (const phrase of ['999.9999', '2147483647', '调整后销售额', '系数为1500']) {
+    assert(coefficientNote?.text.includes(phrase), `Missing coefficient/import failure guidance: ${phrase}`)
+  }
+  const issueNote = results.blocks.find(block => block.title === '批量上传量价时如何定位问题行？')
+  for (const phrase of ['商品ID/名称/链接', '失败原因', '部分更新', '前500条', '预览不写库']) {
+    assert(issueNote?.text.includes(phrase), phrase)
+  }
+  assert(searchSections(content.sections, '未更新明细').some(section => section.id === 'results'))
   assert(searchSections(content.sections, '型号选项中的产品系列').some(section => section.id === 'review'), '系列展示规则必须可搜索')
   const seriesNote = review.blocks.find(block => block.title === '型号选项中的产品系列')
   for (const phrase of ['不根据品牌', '无品牌', '一键确认', '型号失效', '型号名称仍可用于搜索', '型号ID']) {

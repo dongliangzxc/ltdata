@@ -79,6 +79,11 @@ assert.notEqual(idx.indexOf('placeholder="平台"'), -1, 'page should expose pla
 assert.notEqual(idx.indexOf('placeholder="品牌"'), -1, 'page should expose brand filter')
 assert.notEqual(idx.indexOf('placeholder="匹配型号"'), -1, 'page should expose matched model filter')
 assert.notEqual(idx.indexOf('placeholder="调整系数"'), -1, 'page should expose coefficient filter')
+assert.match(idx, /max=\{bulkTarget === 'price' \? 999\.9999 : undefined\}/, 'sales coefficient input should not retain the old fixed cap')
+assert.notEqual(idx.indexOf('uploadSummary.failed_items'), -1, 'upload preview should show failed row details')
+assert.notEqual(idx.indexOf('calculated_sales_coefficient'), -1, 'failed rows should show their calculated coefficient')
+assert.notEqual(idx.indexOf('skipped_sales_limit_count'), -1, 'bulk update should report skipped storage-overflow rows')
+assert.notEqual(api.indexOf('failed_items_total: number'), -1, 'API type should include failed row totals')
 assert.notEqual(idx.indexOf('有调整系数'), -1, 'coefficient filter should include with option')
 assert.notEqual(idx.indexOf('无调整系数'), -1, 'coefficient filter should include without option')
 assert.notEqual(hook.indexOf("params.get('platform')"), -1, 'query hook should read platform from URL')
@@ -93,3 +98,10 @@ assert.notEqual(hook.indexOf('platform: state.platform'), -1, 'query hook should
 assert.notEqual(hook.indexOf('brand_keyword: state.brandKeyword'), -1, 'query hook should send brand keyword to API')
 assert.notEqual(hook.indexOf('model_keyword: state.modelKeyword'), -1, 'query hook should send model keyword to API')
 assert.notEqual(hook.indexOf('coefficient_filter: state.coefficientFilter'), -1, 'query hook should send coefficient filter to API')
+
+assert.ok(idx.indexOf('dataSource={uploadSummary.failed_items}') < idx.indexOf('dataSource={uploadSummary.updated_items}'))
+for (const text of ['失败原因与处理结果', '将仅更新', '仅更新了', 'row.applied_field', '未填写链接', 'request !== uploadRequest.current', 'uploadPreview.updated_count > 0']) {
+  assert.ok(idx.includes(text), text)
+}
+assert.ok(api.includes('requested_sales_qty: number | string | null'))
+assert.ok(cols.includes('const value = edited ? options.coefficientDrafts?.[row.id] ?? null : row.sales_coefficient ?? null'), 'newly loaded coefficients must supersede inactive drafts')

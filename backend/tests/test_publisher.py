@@ -107,3 +107,13 @@ def test_count_unique_published_items_matches_analytics_unique_key():
     ]
 
     assert _count_unique_published_items(items) == 2
+
+
+def test_publish_sales_coefficient_above_previous_cap():
+    item = _build_published_item_params(
+        _row(corrected_sales_qty=10, corrected_sales_amount=Decimal("10.00"),
+             sales_coefficient=Decimal("1500.0000")),
+        clean_job_id=7, published_at=datetime(2026, 12, 17),
+    )
+    assert item["corrected_sales_qty"] == 15000
+    assert item["corrected_sales_amount"] == Decimal("15000.00")

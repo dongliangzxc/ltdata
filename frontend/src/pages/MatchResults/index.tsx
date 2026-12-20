@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import {
   Card, Space, Select, Input, Button, Tabs, Table, Typography, Badge, Row, Col, message,
   Modal, Alert, InputNumber, Upload,
@@ -104,27 +104,6 @@ export default function MatchResultsPage() {
     setModelInput(state.modelKeyword ?? '')
   }, [state.modelKeyword])
 
-  useEffect(() => {
-    setCoefficientDrafts(prev => {
-      const next = { ...prev }
-      for (const item of data?.items ?? []) {
-        if (!(item.id in next)) next[item.id] = item.sales_coefficient ?? null
-      }
-      return next
-    })
-    setPriceCoefficientDrafts(prev => {
-      const next = { ...prev }
-      for (const item of data?.items ?? []) {
-        if (!(item.id in next)) {
-          next[item.id] = item.price != null && item.price !== 0 && item.adjusted_price != null
-            ? Number((item.adjusted_price / item.price).toFixed(4))
-            : null
-        }
-      }
-      return next
-    })
-  }, [data?.items])
-
   const handleCoefficientChange = (matchId: number, value: number | null) => {
     setCoefficientDrafts(prev => ({ ...prev, [matchId]: value }))
     setEditedCoefficientIds(prev => new Set(prev).add(matchId))
@@ -141,7 +120,7 @@ export default function MatchResultsPage() {
       refresh()
     } catch (error) {
       console.error(error)
-      message.error('保存调整系数失败')
+      message.error((error as any)?.response?.data?.detail || '保存调整系数失败')
     } finally {
       setSavingCoefficientIds(prev => { const next = new Set(prev); next.delete(matchId); return next })
     }
@@ -287,8 +266,11 @@ export default function MatchResultsPage() {
       })
       message.success(`已批量更新 ${res.data.updated_count} 条`)
       if (res.data.skipped_range_count) message.info(`已跳过 ${res.data.skipped_range_count} 条区间价格，未参与单价计算`)
+      if (res.data.skipped_sales_limit_count) message.warning(`已跳过 ${res.data.skipped_sales_limit_count} 条：调整后销量或销售额超出可保存范围`)
       setBulkOpen(false)
       refresh()
+    } catch (error: any) {
+      message.error(error?.response?.data?.detail || '批量调整失败')
     } finally {
       setBulkSaving(false)
     }
@@ -341,7 +323,18 @@ export default function MatchResultsPage() {
     }
   }
 
+  const uploadRequest = useRef(0)
+  const closeUpload = () => {
+    if (confirmingUpload) return
+    uploadRequest.current++
+    setUploading(false)
+    setUploadOpen(false)
+    setUploadPreview(null)
+    setUploadResult(null)
+  }
+
   const handleUploadFile = async (file: File) => {
+    const request = ++uploadRequest.current
     setUploading(true)
     setUploadPreview(null)
     setUploadResult(null)
@@ -349,14 +342,15 @@ export default function MatchResultsPage() {
       const formData = new FormData()
       formData.append('file', file)
       const res = await previewBulkUpdateReviewedByUrl(formData, state.cleanJobId, state.month)
+      if (request !== uploadRequest.current) return false
       setUploadPreview(res.data)
       if (!res.data.preview_id) {
         message.warning('没有可导入的数据，请查看错误信息')
       }
-    } catch {
-      message.error('上传失败，请检查文件格式后重试')
+    } catch (error: any) {
+      if (request === uploadRequest.current) message.error(error?.response?.data?.detail || '上传失败，请检查文件格式后重试')
     } finally {
-      setUploading(false)
+      if (request === uploadRequest.current) setUploading(false)
     }
     return false
   }
@@ -703,7 +697,7 @@ export default function MatchResultsPage() {
             <Text>{bulkTarget === 'sales' ? '销量系数' : '价格系数'}</Text>
             <InputNumber
               min={0}
-              max={999.9999}
+              max={bulkTarget === 'price' ? 999.9999 : undefined}
               step={0.01}
               precision={4}
               placeholder="留空=清除"
@@ -713,7 +707,7 @@ export default function MatchResultsPage() {
             />
           </Space>
           <Text type="secondary">
-            价格系数：调整后价格 = 原价格 × 系数；销量系数：调整后销量 = 原销量 × 系数。留空表示清除该系数。
+            价格系数仍限制在 0~999.9999；销量系数按调整后销量和销售额的可保存范围校验。留空表示清除该系数。
           </Text>
         </Space>
       </Modal>
@@ -721,17 +715,18 @@ export default function MatchResultsPage() {
       <Modal
         title="批量上传改销量/价格"
         open={uploadOpen}
-        onCancel={() => { setUploadOpen(false); setUploadPreview(null); setUploadResult(null) }}
+        onCancel={closeUpload}
+        closable={!confirmingUpload}
         footer={
-          uploadPreview?.preview_id ? (
+          uploadPreview?.preview_id && uploadPreview.updated_count > 0 ? (
             <Space>
-              <Button onClick={() => { setUploadPreview(null); setUploadOpen(false) }}>取消</Button>
+              <Button disabled={confirmingUpload} onClick={closeUpload}>取消</Button>
               <Button type="primary" loading={confirmingUpload} onClick={handleConfirmUpload}>
                 确认导入
               </Button>
             </Space>
           ) : (
-            <Button onClick={() => setUploadOpen(false)}>关闭</Button>
+            <Button onClick={closeUpload}>关闭</Button>
           )
         }
         width={1000}
@@ -773,7 +768,7 @@ export default function MatchResultsPage() {
           {confirmingUpload && <Text type="secondary">正在导入，请稍候…</Text>}
           {uploadSummary && (
             <Alert
-              type={uploadResult ? (uploadSummary.updated_count > 0 ? 'success' : 'warning') : 'info'}
+              type={uploadSummary.errors.length || !uploadSummary.updated_count ? 'warning' : uploadResult ? 'success' : 'info'}
               showIcon
               message={
                 uploadResult
@@ -784,11 +779,14 @@ export default function MatchResultsPage() {
                 <Space direction="vertical" size={4} style={{ width: '100%' }}>
                   <Text type="secondary">命中链接 {uploadSummary.matched_urls} 个。</Text>
                   {isPreview && (
-                    <Text type="warning">
-                      以下为预览结果，尚未写入数据库；确认无误后点「确认导入」，有问题可直接取消。
-                    </Text>
+                    <Text>{uploadSummary.updated_count
+                      ? '预览尚未写入数据库。请核对明细后确认导入，或取消并修改文件。'
+                      : '没有可导入的数据，请检查文件后重新上传。'}</Text>
                   )}
-                  {uploadSummary.errors.length > 0 && (
+                  {!!uploadSummary.failed_items?.length && (
+                    <Text type="danger">有 {uploadSummary.failed_items_total} 条异常，请查看下方未更新明细。部分更新不计入跳过行数。</Text>
+                  )}
+                  {!uploadSummary.failed_items?.length && uploadSummary.errors.length > 0 && (
                     <div style={{ maxHeight: 160, overflow: 'auto' }}>
                       {uploadSummary.errors.map((error, index) => (
                         <div key={`${error}-${index}`}><Text type="danger">{error}</Text></div>
@@ -798,6 +796,62 @@ export default function MatchResultsPage() {
                 </Space>
               )}
             />
+          )}
+          {uploadSummary && uploadSummary.failed_items?.length > 0 && (
+            <Space direction="vertical" size={6} style={{ width: '100%' }}>
+              <Text strong>未更新明细（含部分更新，共 {uploadSummary.failed_items_total} 条）</Text>
+              <Table
+                rowKey={row => `${row.upload_row_no}-${row.match_result_id ?? 'none'}-${row.reason}`}
+                size="small"
+                dataSource={uploadSummary.failed_items}
+                pagination={{ pageSize: 5, showSizeChanger: false, showQuickJumper: uploadSummary.failed_items_total > 25 }}
+                scroll={{ x: 890, y: 280 }}
+                columns={[
+                  { title: '文件行', dataIndex: 'upload_row_no', width: 75 },
+                  {
+                    title: '商品', width: 270,
+                    render: (_, row) => (
+                      <div style={{ overflowWrap: 'anywhere' }}>
+                        {row.item_name && <div>{row.item_name}</div>}
+                        {row.item_id && <div>ID：{row.item_id} {row.clean_job_id && ` · 任务 #${row.clean_job_id}`}</div>}
+                        {row.item_url
+                          ? <Text type="secondary" copyable>{row.item_url}</Text>
+                          : <Text type="secondary">未填写链接</Text>}
+                      </div>
+                    ),
+                  },
+                  {
+                    title: '上传值', width: 148,
+                    render: (_, row) => (
+                      <div style={{ overflowWrap: 'anywhere' }}>
+                        <div>销量：{row.requested_sales_qty ?? '-'}</div>
+                        <div>价格：{row.requested_price ?? '-'}</div>
+                      </div>
+                    ),
+                  },
+                  {
+                    title: '销量换算', width: 150,
+                    render: (_, row) => (
+                      <div style={{ overflowWrap: 'anywhere' }}>
+                        <div>基数：{row.base_sales_qty ?? '-'}</div>
+                        <div>系数：{row.calculated_sales_coefficient ?? '-'}</div>
+                      </div>
+                    ),
+                  },
+                  {
+                    title: '失败原因与处理结果', width: 247,
+                    render: (_, row) => (
+                      <>
+                        <Text type="danger">{row.reason}</Text>
+                        <div>{row.applied_field
+                          ? `${isPreview ? '将仅更新' : '仅更新了'}${row.applied_field === 'price' ? '价格' : '销量'}`
+                          : isPreview ? '将跳过此商品' : '已跳过此商品'}</div>
+                      </>
+                    ),
+                  },
+                ]}
+              />
+            </Space>
           )}
           {uploadSummary && uploadSummary.updated_items.length > 0 && (
             <Space direction="vertical" size={6} style={{ width: '100%' }}>

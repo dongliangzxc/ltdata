@@ -159,11 +159,11 @@ export function buildMatchResultsColumns(
     {
       title: '调整系数', width: 190,
       render: (_: unknown, row: ReviewedMatchResultOut) => {
-        const value = options.coefficientDrafts?.[row.id] ?? row.sales_coefficient ?? null
+        const edited = options.editedCoefficientIds?.has(row.id) ?? false
+        const value = edited ? options.coefficientDrafts?.[row.id] ?? null : row.sales_coefficient ?? null
         if (!options.onCoefficientChange || !options.onSaveCoefficient) {
           return value != null ? formatCoefficient(value) : <Text type="secondary">不调整</Text>
         }
-        const edited = options.editedCoefficientIds?.has(row.id) ?? false
         const saving = options.savingCoefficientIds?.has(row.id) ?? false
         return (
           <Space size={6}>

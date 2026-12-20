@@ -1360,7 +1360,7 @@ class MatchResult(Base):
     price_flag = Column(String(20), nullable=True)
     price_ref = Column(Numeric(10, 2), nullable=True)
     adjusted_price = Column(Numeric(10, 2), nullable=True)
-    sales_coefficient = Column(Numeric(7, 4), nullable=True)
+    sales_coefficient = Column(Numeric(14, 4), nullable=True)
     dispute_reason = Column(String(500), nullable=True)
     review_note = Column(String(500), nullable=True)
     reviewed_at = Column(DateTime, nullable=True)

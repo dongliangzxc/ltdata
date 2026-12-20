@@ -1,0 +1,6 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE} AS compatible
+COPY backend/alembic/versions/sales_coeff_14_4_expand_sales_coefficient.py /app/alembic/versions/
+FROM compatible AS candidate
+COPY backend/app/api/match_api.py /app/app/api/
+COPY backend/app/models/schemas.py /app/app/models/

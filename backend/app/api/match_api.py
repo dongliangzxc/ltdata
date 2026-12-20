@@ -4,10 +4,12 @@
 import io
 import json
 import logging
+import math
 import time
 import uuid
 from collections import Counter
 from datetime import datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from threading import Thread
 from typing import Optional
@@ -58,6 +60,13 @@ from app.services.price_auditor import audit_price
 from app.services.price_values import price_range, display_price, record_price_range
 from app.services.model_review import selection_status, model_spec_states, STAGED_STATUSES
 from app.utils.text_utils import title_key
+
+
+MAX_STORED_SALES_QTY = 2_147_483_647
+MIN_STORED_SALES_QTY = -2_147_483_648
+MAX_STORED_SALES_COEFFICIENT = Decimal("9999999999.9999")
+MAX_STORED_SALES_AMOUNT = Decimal("999999999999.99")
+SALES_COEFFICIENT_QUANTUM = Decimal("0.0001")
 from app.utils.time_utils import format_beijing_datetime
 
 from app.services.clean_task_queue import guard_queued_match_mutation, clean_execution_lock
@@ -2157,6 +2166,72 @@ class _CoefficientIn(_PydanticBase):
     coefficient: object
 
 
+def _normalize_sales_coefficient(value) -> Decimal | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise HTTPException(status_code=400, detail="coefficient 必须是数字或 null")
+    if value < 0:
+        raise HTTPException(status_code=400, detail="销量系数不能为负数")
+    try:
+        coefficient = Decimal(str(value)).quantize(
+            SALES_COEFFICIENT_QUANTUM, rounding=ROUND_HALF_UP
+        )
+    except (InvalidOperation, ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="coefficient 必须是有限数字或 null")
+    if not coefficient.is_finite() or coefficient < 0:
+        raise HTTPException(status_code=400, detail="销量系数不能为负数或非有限数字")
+    if coefficient > MAX_STORED_SALES_COEFFICIENT:
+        raise HTTPException(status_code=400, detail="销量系数超出数据库可保存范围")
+    return coefficient
+
+
+def _sales_adjustment_error(base_qty, coefficient, base_amount=None) -> str | None:
+    """Use the same decimal arithmetic as the analytics publisher."""
+    if coefficient is None:
+        return None
+    factor = Decimal(str(coefficient))
+    if not factor.is_finite() or not 0 <= factor <= MAX_STORED_SALES_COEFFICIENT:
+        return f"销量系数超出数据库可保存范围（0~{MAX_STORED_SALES_COEFFICIENT}）"
+    if base_qty is not None:
+        qty = round(base_qty * factor)
+        if not MIN_STORED_SALES_QTY <= qty <= MAX_STORED_SALES_QTY:
+            return f"调整后销量 {qty} 超出数据库可保存范围（{MIN_STORED_SALES_QTY}~{MAX_STORED_SALES_QTY}）"
+    if base_amount is not None:
+        amount = round(Decimal(str(base_amount)) * factor, 2)
+        if abs(amount) > MAX_STORED_SALES_AMOUNT:
+            return f"调整后销售额 {amount} 超出数据库可保存范围（绝对值上限 {MAX_STORED_SALES_AMOUNT}）"
+    return None
+
+
+def _match_base_sales_qty(db: Session, mr: MatchResult, rd: RawDataRecord | None = None):
+    if rd is None:
+        rd = db.get(RawDataRecord, mr.raw_data_id)
+    cleaned_qty = (
+        db.query(CleanedDataRecord.corrected_sales_qty)
+        .filter(
+            CleanedDataRecord.clean_job_id == mr.clean_job_id,
+            CleanedDataRecord.raw_data_id == mr.raw_data_id,
+        )
+        .scalar()
+    )
+    return cleaned_qty if cleaned_qty is not None else (rd.sales_qty if rd else None)
+
+
+def _match_base_sales_amount(db: Session, mr: MatchResult, rd: RawDataRecord | None = None):
+    if rd is None:
+        rd = db.get(RawDataRecord, mr.raw_data_id)
+    cleaned_amount = (
+        db.query(CleanedDataRecord.corrected_sales_amount)
+        .filter(
+            CleanedDataRecord.clean_job_id == mr.clean_job_id,
+            CleanedDataRecord.raw_data_id == mr.raw_data_id,
+        )
+        .scalar()
+    )
+    return cleaned_amount if cleaned_amount is not None else (rd.sales_amount if rd else None)
+
+
 def _quantity_preview(cleaned_qty: Optional[int], raw_qty: Optional[int], coefficient) -> tuple[Optional[int], Optional[int]]:
     corrected_qty = cleaned_qty if cleaned_qty is not None else raw_qty
     if corrected_qty is None:
@@ -2314,16 +2389,12 @@ def list_reviewed(
 def update_sales_coefficient(match_id: int, payload: _CoefficientIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """设置或清除单条匹配结果的销量调整系数。"""
     mr = _get_visible_match_result_or_404(db, current_user, match_id)
-    coefficient = payload.coefficient
-    if coefficient is not None:
-        if isinstance(coefficient, bool) or not isinstance(coefficient, (int, float)):
-            raise HTTPException(status_code=400, detail="coefficient 必须是数字或 null")
-        if coefficient < 0 or coefficient > 999.9999:
-            raise HTTPException(status_code=400, detail="coefficient 必须在 0 到 999.9999 之间")
-
-    mr = db.query(MatchResult).filter(MatchResult.id == match_id).first()
-    if not mr:
-        raise HTTPException(status_code=404, detail="匹配记录不存在")
+    coefficient = _normalize_sales_coefficient(payload.coefficient)
+    base_qty = _match_base_sales_qty(db, mr)
+    base_amount = _match_base_sales_amount(db, mr)
+    reason = _sales_adjustment_error(base_qty, coefficient, base_amount)
+    if reason:
+        raise HTTPException(status_code=400, detail=reason)
 
     mr.sales_coefficient = coefficient
     touch_clean_job(db, mr.clean_job_id)
@@ -2903,13 +2974,16 @@ class _BulkCoefficientIn(_PydanticBase):
 def bulk_update_reviewed_coefficient(
     payload: _BulkCoefficientIn,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """按当前筛选条件批量设置价格系数或销量系数。"""
     coefficient = payload.coefficient
-    if coefficient is not None and (coefficient < 0 or coefficient > 999.9999):
-        raise HTTPException(status_code=400, detail="系数必须在 0 到 999.9999 之间")
+    if payload.target == "sales":
+        coefficient = _normalize_sales_coefficient(coefficient)
+    elif coefficient is not None and (coefficient < 0 or coefficient > 999.9999):
+        raise HTTPException(status_code=400, detail="价格系数必须在 0 到 999.9999 之间")
 
-    q = _reviewed_correction_base_query(db)
+    q = _filter_reviewed_visible_categories(_reviewed_correction_base_query(db), db, current_user)
     q = _apply_reviewed_filters(
         q,
         clean_job_id=payload.clean_job_id,
@@ -2930,11 +3004,49 @@ def bulk_update_reviewed_coefficient(
     q = _apply_reviewed_tab_filter(q, payload.tab)
     rows = q.all()
     skipped_range_count = 0
+    skipped_sales_limit_count = 0
     if payload.target == "price":
         skipped_range_count = sum(record_price_range(rd) is not None for _mr, rd, _model in rows)
         rows = [(mr, rd, model) for mr, rd, model in rows if record_price_range(rd) is None]
+    elif coefficient is not None and rows:
+        job_ids = {mr.clean_job_id for mr, _rd, _model in rows}
+        raw_ids = {mr.raw_data_id for mr, _rd, _model in rows}
+        corrected_values = {
+            (job_id, raw_id): (corrected_qty, corrected_amount)
+            for job_id, raw_id, corrected_qty, corrected_amount in db.query(
+                CleanedDataRecord.clean_job_id,
+                CleanedDataRecord.raw_data_id,
+                CleanedDataRecord.corrected_sales_qty,
+                CleanedDataRecord.corrected_sales_amount,
+            ).filter(
+                CleanedDataRecord.clean_job_id.in_(job_ids),
+                CleanedDataRecord.raw_data_id.in_(raw_ids),
+            ).all()
+        }
+        valid_rows = []
+        for mr, rd, model in rows:
+            corrected_qty, corrected_amount = corrected_values.get(
+                (mr.clean_job_id, mr.raw_data_id), (None, None)
+            )
+            base_qty = corrected_qty
+            if base_qty is None:
+                base_qty = rd.sales_qty
+            base_amount = corrected_amount
+            if base_amount is None:
+                base_amount = rd.sales_amount
+            if _sales_adjustment_error(base_qty, coefficient, base_amount):
+                skipped_sales_limit_count += 1
+            else:
+                valid_rows.append((mr, rd, model))
+        rows = valid_rows
     if not rows:
-        return {"updated_count": 0, "skipped_range_count": skipped_range_count}
+        result = {
+            "updated_count": 0,
+            "skipped_range_count": skipped_range_count,
+        }
+        if payload.target == "sales":
+            result["skipped_sales_limit_count"] = skipped_sales_limit_count
+        return result
 
     job_ids = {mr.clean_job_id for mr, _rd, _model in rows}
     if payload.target == "sales":
@@ -2958,7 +3070,13 @@ def bulk_update_reviewed_coefficient(
     for job_id in job_ids:
         touch_clean_job(db, job_id)
     db.commit()
-    return {"updated_count": len(rows), "skipped_range_count": skipped_range_count}
+    result = {
+        "updated_count": len(rows),
+        "skipped_range_count": skipped_range_count,
+    }
+    if payload.target == "sales":
+        result["skipped_sales_limit_count"] = skipped_sales_limit_count
+    return result
 
 
 # ─────────────────────────── 匹配结果导出 / 按 URL 批量改量价 ───────────────────────────
@@ -3229,7 +3347,10 @@ def _parse_upload_number(value) -> Optional[float]:
         return None
     for symbol in (",", "，", "¥", "￥", "$", "€", "£", " "):
         text = text.replace(symbol, "")
-    return float(text)
+    number = float(text)
+    if not math.isfinite(number):
+        raise ValueError("非有限数字")
+    return number
 
 
 def _find_upload_column(columns: list[str], candidates: list[str]) -> Optional[str]:
@@ -3244,7 +3365,7 @@ def _find_upload_column(columns: list[str], candidates: list[str]) -> Optional[s
     return None
 
 
-def _load_upload_match_targets(db: Session, urls: set[str], clean_job_id: Optional[int], month: Optional[int] = None):
+def _load_upload_match_targets(db: Session, urls: set[str], clean_job_id: Optional[int], month: Optional[int], current_user: User):
     """按上传链接加载可调整的匹配结果。
 
     有任务筛选时先按 ``clean_job_id`` 走索引，避免对千万级 raw_data 做
@@ -3277,6 +3398,7 @@ def _load_upload_match_targets(db: Session, urls: set[str], clean_job_id: Option
     if month is not None:
         base_q = base_q.filter(RawDataRecord.month == month)
 
+    base_q = _filter_reviewed_visible_categories(base_q, db, current_user)
     matched: dict[int, tuple] = {}
     for chunk in _chunked(url_list, 500):
         for mr, rd, cleaned in base_q.filter(RawDataRecord.item_url.in_(chunk)).all():
@@ -3358,6 +3480,9 @@ def _empty_bulk_url_result(errors: list[str], warnings: list[str]) -> dict:
         "updated_count": 0,
         "skipped_rows": len(errors),
         "errors": errors[:50],
+        "failed_items": [],
+        "failed_items_total": 0,
+        "failed_items_truncated": False,
         "warnings": warnings[:50],
         "updated_items": [],
         "updated_items_total": 0,
@@ -3369,11 +3494,11 @@ def _parse_bulk_url_file(contents: bytes, suffix: str) -> tuple[list[dict], list
     try:
         if suffix == ".csv":
             try:
-                df = pd.read_csv(io.BytesIO(contents), dtype=str, encoding="utf-8-sig")
+                df = pd.read_csv(io.BytesIO(contents), dtype=str, skip_blank_lines=False, keep_default_na=False, encoding="utf-8-sig")
             except Exception:
-                df = pd.read_csv(io.BytesIO(contents), dtype=str, encoding="gbk")
+                df = pd.read_csv(io.BytesIO(contents), dtype=str, skip_blank_lines=False, keep_default_na=False, encoding="gbk")
         else:
-            df = pd.read_excel(io.BytesIO(contents), sheet_name=0, dtype=str)
+            df = pd.read_excel(io.BytesIO(contents), sheet_name=0, dtype=str, keep_default_na=False)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"文件解析失败：{exc}") from exc
 
@@ -3388,36 +3513,31 @@ def _parse_bulk_url_file(contents: bytes, suffix: str) -> tuple[list[dict], list
         raise HTTPException(status_code=400, detail="缺少必需列：销量或价格（至少一列）")
 
     upload_rows: list[dict] = []
-    errors: list[str] = []
-    warnings: list[str] = []
     for row_no, row in enumerate(df.to_dict("records"), start=2):
         url = _clean_upload_cell(row.get(url_col))
+        sales = _clean_upload_cell(row.get(sales_col))
+        price = _clean_upload_cell(row.get(price_col))
+        if not any((url, sales, price)) and not any(_clean_upload_cell(v) for v in row.values()):
+            continue
+        item = {"row_no": row_no, "url": url}
+        reasons = []
         if not url:
-            errors.append(f"第 {row_no} 行：商品链接为空，已跳过")
-            continue
-        try:
-            new_sales = _parse_upload_number(row.get(sales_col)) if sales_col else None
-            new_price = _parse_upload_number(row.get(price_col)) if price_col else None
-        except (TypeError, ValueError):
-            errors.append(f"第 {row_no} 行：销量或价格不是有效数字，已跳过")
-            continue
-        if new_sales is None and new_price is None:
-            errors.append(f"第 {row_no} 行：销量和价格均为空，已跳过")
-            continue
-        if new_sales is not None and new_sales < 0:
-            errors.append(f"第 {row_no} 行：销量不能为负数，已跳过")
-            continue
-        if new_price is not None and new_price < 0:
-            errors.append(f"第 {row_no} 行：价格不能为负数，已跳过")
-            continue
-        upload_rows.append({
-            "row_no": row_no,
-            "url": url,
-            "sales": new_sales,
-            "price": new_price,
-        })
-
-    return upload_rows, errors, warnings
+            reasons.append("商品链接为空")
+        if not sales and not price:
+            reasons.append("销量和价格均为空")
+        for key, label, text in (("sales", "销量", sales), ("price", "价格", price)):
+            try:
+                value = _parse_upload_number(text)
+                if value is not None and value < 0:
+                    reasons.append(f"{label}不能为负数")
+                item[key] = value
+            except ValueError:
+                reasons.append(f"{label}不是有效数字")
+        if reasons:
+            # Preserve invalid cells through confirmation. Never write a malformed row.
+            item.update(sales=sales or None, price=price or None, parse_error="；".join(reasons))
+        upload_rows.append(item)
+    return upload_rows, [], []
 
 
 def _apply_bulk_url_rows(
@@ -3429,29 +3549,42 @@ def _apply_bulk_url_rows(
     month: Optional[int],
     *,
     dry_run: bool,
+    current_user: User,
 ) -> dict:
     if not upload_rows:
         return _empty_bulk_url_result(errors, warnings)
 
     by_url, by_item_key = _load_upload_match_targets(
-        db, {row["url"] for row in upload_rows}, clean_job_id, month
+        db, {row["url"] for row in upload_rows if row["url"]}, clean_job_id, month, current_user
     )
 
     touched_job_ids: set[int] = set()
     matched_urls = 0
     skipped_rows = len(errors)
     updated_details: dict[int, dict] = {}
+    failed_items: list[dict] = []
 
     for item in upload_rows:
         targets = by_url.get(item["url"])
-        if not targets:
+        if not targets and item["url"]:
             from app.utils.url_utils import extract_item_id
 
             info = extract_item_id(item["url"])
             if info:
                 targets = by_item_key.get((info[0].lower(), info[1]))
+        source = {
+            "upload_row_no": item["row_no"],
+            "item_url": item["url"] or None,
+            "requested_sales_qty": item["sales"],
+            "requested_price": item["price"],
+        }
         if not targets:
-            errors.append(f"第 {item['row_no']} 行：未找到该链接对应的匹配结果，已跳过")
+            reason = item.get("parse_error") or "未找到该链接对应的匹配结果"
+            errors.append(f"第 {item['row_no']} 行：{reason}，已跳过")
+            failed_items.append({
+                **source, "item_id": None, "item_name": None, "base_sales_qty": None,
+                "calculated_sales_coefficient": None, "reason": reason,
+            })
             skipped_rows += 1
             continue
         matched_urls += 1
@@ -3465,26 +3598,52 @@ def _apply_bulk_url_rows(
             old_price = _to_float(rd.price)
             old_adjusted_price = _to_float(mr.adjusted_price)
             old_coefficient = _to_float(mr.sales_coefficient)
+            coefficient = None
             applied_sales = False
             applied_price = False
-
-            if item["sales"] is not None:
+            reasons = [item["parse_error"]] if item.get("parse_error") else []
+            if not item.get("parse_error") and item["sales"] is not None:
                 if base_qty in (None, 0):
-                    errors.append(f"第 {item['row_no']} 行：原销量为空或为 0，无法计算销量系数")
+                    reasons.append("原销量为空或为 0，无法计算销量系数")
+                elif base_qty < 0 and item["sales"] > 0:
+                    reasons.append("销量基数为负，无法换算非负销量系数")
                 else:
-                    coefficient = round(float(item["sales"]) / float(base_qty), 4)
-                    if coefficient < 0 or coefficient > 999.9999:
-                        errors.append(f"第 {item['row_no']} 行：计算出的销量系数超出范围（0~999.9999）")
+                    coefficient = round(float(item["sales"]) / base_qty, 4)
+                    base_amount = (
+                        cleaned.corrected_sales_amount
+                        if cleaned and cleaned.corrected_sales_amount is not None
+                        else rd.sales_amount
+                    )
+                    reason = _sales_adjustment_error(base_qty, coefficient, base_amount)
+                    if item["sales"] > MAX_STORED_SALES_QTY:
+                        reason = f"上传销量超出数据库可保存范围（上限 {MAX_STORED_SALES_QTY}）"
+                    if reason:
+                        reasons.append(reason)
                     else:
                         mr.sales_coefficient = coefficient
                         applied_sales = True
 
-            if item["price"] is not None:
+            if not item.get("parse_error") and item["price"] is not None:
                 if item["price"] > 99_999_999.99:
-                    errors.append(f"第 {item['row_no']} 行：价格超出可保存范围")
+                    reasons.append("价格超出可保存范围（上限 99999999.99）")
                 else:
                     mr.adjusted_price = round(float(item["price"]), 2)
                     applied_price = True
+
+            if reasons:
+                reason = "；".join(reasons)
+                errors.append(f"第 {item['row_no']} 行：{reason}")
+                failed_items.append({
+                    **source,
+                    "match_result_id": mr.id,
+                    "clean_job_id": mr.clean_job_id,
+                    "item_id": rd.item_id,
+                    "item_name": rd.item_name,
+                    "base_sales_qty": base_qty,
+                    "calculated_sales_coefficient": coefficient,
+                    "applied_field": "price" if applied_price else "sales" if applied_sales else None,
+                    "reason": reason,
+                })
 
             if not applied_sales and not applied_price:
                 continue
@@ -3546,6 +3705,9 @@ def _apply_bulk_url_rows(
         "updated_count": updated_items_total,
         "skipped_rows": skipped_rows,
         "errors": errors[:50],
+        "failed_items": failed_items,
+        "failed_items_total": len(failed_items),
+        "failed_items_truncated": False,
         "warnings": warnings[:50],
         "updated_items": updated_items,
         "updated_items_total": updated_items_total,
@@ -3568,18 +3730,19 @@ def preview_bulk_update_reviewed_by_url(
         raise HTTPException(status_code=400, detail="文件为空")
 
     upload_rows, errors, warnings = _parse_bulk_url_file(contents, suffix)
+    parse_errors = list(errors)
     result = _apply_bulk_url_rows(
-        db, upload_rows, errors, warnings, clean_job_id, month, dry_run=True
+        db, upload_rows, errors, warnings, clean_job_id, month, current_user=current_user, dry_run=True
     )
 
     preview_id = None
-    if upload_rows:
+    if any(not row.get("parse_error") for row in upload_rows):
         preview_id = _save_bulk_url_preview({
             "user_id": current_user.id,
             "clean_job_id": clean_job_id,
             "month": month,
             "rows": upload_rows,
-            "errors": errors,
+            "errors": parse_errors,
             "warnings": warnings,
             "created_at": time.time(),
         })
@@ -3606,6 +3769,7 @@ def confirm_bulk_update_reviewed_by_url(
         list(data.get("warnings", [])),
         data.get("clean_job_id"),
         data.get("month"),
+        current_user=current_user,
         dry_run=False,
     )
     _delete_bulk_url_preview(payload.preview_id)
@@ -3618,6 +3782,7 @@ def bulk_update_reviewed_by_url(
     clean_job_id: Optional[int] = Form(None),
     month: Optional[int] = Form(None),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """兼容旧接口：按商品链接批量改销量/价格，解析后立即写库。
 
@@ -3630,5 +3795,5 @@ def bulk_update_reviewed_by_url(
 
     upload_rows, errors, warnings = _parse_bulk_url_file(contents, suffix)
     return _apply_bulk_url_rows(
-        db, upload_rows, errors, warnings, clean_job_id, month, dry_run=False
+        db, upload_rows, errors, warnings, clean_job_id, month, current_user=current_user, dry_run=False
     )

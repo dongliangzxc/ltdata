@@ -2686,7 +2686,7 @@ export type BulkCoefficientPayload = Omit<MatchResultsQuery, 'page' | 'page_size
 }
 
 export const bulkUpdateReviewedCoefficient = (payload: BulkCoefficientPayload) =>
-  api.post<{ updated_count: number; skipped_range_count?: number }>('/match/reviewed/bulk-coefficient', payload)
+  api.post<{ updated_count: number; skipped_range_count?: number; skipped_sales_limit_count?: number }>('/match/reviewed/bulk-coefficient', payload)
 
 export const exportReviewedMatches = (params: Omit<MatchResultsQuery, 'page' | 'page_size'>) =>
   api.get('/match/reviewed/export', {
@@ -2720,6 +2720,22 @@ export interface BulkUrlUpdateResponse {
   updated_count: number
   skipped_rows: number
   errors: string[]
+  failed_items: Array<{
+    upload_row_no: number
+    match_result_id?: number
+    item_id: string | null
+    item_url: string | null
+    item_name: string | null
+    clean_job_id?: number
+    applied_field?: 'price' | 'sales' | null
+    requested_sales_qty: number | string | null
+    requested_price: number | string | null
+    base_sales_qty: number | null
+    calculated_sales_coefficient: number | null
+    reason: string
+  }>
+  failed_items_total: number
+  failed_items_truncated: boolean
   warnings: string[]
   updated_items: BulkUrlUpdateItem[]
   updated_items_total: number

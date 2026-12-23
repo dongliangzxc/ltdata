@@ -2319,6 +2319,17 @@ export const listBrands = (params?: BrandListParams) =>
 export const createBrand = (payload: CreateBrandPayload) =>
   api.post<BrandItem>('/brands', payload)
 
+export type ModelBrandChoice = Pick<BrandItem, 'brand_code' | 'brand_name'> & {
+  brand_id: number
+  category_name: string
+  action: 'created' | 'selected' | 'confirm' | 'linked'
+}
+
+export const chooseModelBrand = (payload: CreateBrandPayload & {
+  category_code: string
+  confirm_brand_id?: number
+}) => api.post<ModelBrandChoice>('/brands/for-model', payload)
+
 export const updateBrand = (brandCode: string, payload: UpdateBrandPayload) =>
   api.patch<BrandItem>(`/brands/${encodeURIComponent(brandCode)}`, payload)
 

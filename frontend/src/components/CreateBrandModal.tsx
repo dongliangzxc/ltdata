@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, Form, Input, Modal, message } from 'antd'
 import {
   createBrand,
+  chooseModelBrand,
+  type ModelBrandChoice,
   type BrandItem,
   type CreateBrandPayload,
 } from '../services/api'
@@ -14,6 +16,8 @@ type CreateBrandModalProps = {
   open: boolean
   onCancel: () => void
   onCreated?: (brand: BrandItem) => void
+  modelCategory?: string | null
+  onChosen?: (brand: ModelBrandChoice) => void
   initialBrandName?: string | null
   allowAlias?: boolean
 }
@@ -28,59 +32,105 @@ export default function CreateBrandModal({
   onCancel,
   onCreated,
   initialBrandName,
+  modelCategory,
+  onChosen,
   allowAlias = true,
 }: CreateBrandModalProps) {
   const [form] = Form.useForm<CreateBrandFormValues>()
   const [saving, setSaving] = useState(false)
 
+  const [pending, setPending] = useState<ModelBrandChoice>()
+  const submitting = useRef(false)
+  const generation = useRef(0)
+
   useEffect(() => {
+    generation.current++
+    submitting.current = false
+    setPending(undefined)
+    setSaving(false)
     if (!open) return
     form.resetFields()
     form.setFieldsValue({
       brand_name: trimOrUndefined(initialBrandName),
       alias_name: undefined,
     })
-  }, [form, initialBrandName, open])
+    return () => { generation.current++ }
+  }, [form, initialBrandName, modelCategory, open])
 
   const handleOk = async () => {
-    const values = await form.validateFields()
+    if (submitting.current) return
+    submitting.current = true
+    const current = generation.current
     setSaving(true)
     try {
-      const aliasName = trimOrUndefined(values.alias_name)
+      const values = pending || await form.validateFields()
+      if (current !== generation.current) return
       const payload: CreateBrandPayload = {
         brand_code: values.brand_code.trim(),
         brand_name: trimOrUndefined(values.brand_name) ?? null,
-        alias_name: allowAlias ? aliasName ?? null : null,
+        alias_name: allowAlias && 'alias_name' in values ? trimOrUndefined(values.alias_name) ?? null : null,
       }
-      const res = await createBrand(payload)
-      const created = res.data
-      message.success('品牌创建成功')
-      onCreated?.(created)
+      if (modelCategory) {
+        const { data } = await chooseModelBrand({
+          ...payload, category_code: modelCategory, confirm_brand_id: pending?.brand_id,
+        })
+        if (current !== generation.current) return
+        if (data.action === 'confirm') {
+          setPending(data)
+          return
+        }
+        message.success(data.action === 'created' ? '品牌创建成功' :
+          data.action === 'linked' ? '已关联并选用品牌' : '已选用本品类的已有品牌')
+        onChosen?.(data)
+      } else {
+        const { data } = await createBrand(payload)
+        if (current !== generation.current) return
+        message.success('品牌创建成功')
+        onCreated?.(data)
+      }
       form.resetFields()
     } catch {
-      // errors shown by axios interceptor
+      // Form and the API interceptor display validation and request errors.
     } finally {
-      setSaving(false)
+      if (current === generation.current) {
+        submitting.current = false
+        setSaving(false)
+      }
     }
   }
 
   return (
     <Modal
-      title="新建品牌"
+      title={pending ? '关联已有品牌' : '新建品牌'}
       open={open}
       onOk={handleOk}
       confirmLoading={saving}
-      onCancel={() => { form.resetFields(); onCancel() }}
-      okText="创建"
+      onCancel={() => { if (!submitting.current) { form.resetFields(); onCancel() } }}
+      closable={!saving}
+      cancelButtonProps={{ disabled: saving }}
+      okText={pending ? '关联并选用' : '创建'}
       cancelText="取消"
       destroyOnClose
     >
-      <Form form={form} layout="vertical" style={{ marginTop: 8 }}>
+      {pending && (
+        <Alert
+          type="info"
+          showIcon
+          message={<>品牌码 <strong>{pending.brand_code}</strong> 已存在，是否关联到「{pending.category_name}」？</>}
+          description={
+            <>
+              <div>已有品牌名称：{pending.brand_name || pending.brand_code}</div>
+              <div>将保留原名称、别名和其他品类。确认后立即生效，取消新建型号也会保留关联。</div>
+            </>
+          }
+        />
+      )}
+      <Form form={form} disabled={saving} layout="vertical" hidden={!!pending} style={{ marginTop: 8 }}>
         <Form.Item
           label="品牌码"
           name="brand_code"
           rules={[
-            { required: true, message: '请输入品牌码' },
+            { required: true, whitespace: true, message: '请输入品牌码' },
             {
               validator: (_, value: string | undefined) => {
                 const trimmed = (value ?? '').trim()

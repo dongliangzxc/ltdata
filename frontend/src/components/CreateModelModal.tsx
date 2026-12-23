@@ -40,6 +40,8 @@ type CreateModelFormValues = {
   extra_values?: Record<string, string | undefined>
 }
 
+type ModelBrand = Pick<BrandItem, 'brand_code' | 'brand_name'>
+
 type CategoryOption = {
   value: string
   label: string
@@ -80,11 +82,11 @@ export default function CreateModelModal({
   cleanJobId,
 }: CreateModelModalProps) {
   const [form] = Form.useForm<CreateModelFormValues>()
-  const [brands, setBrands] = useState<BrandItem[]>([])
+  const [brands, setBrands] = useState<ModelBrand[]>([])
   const [brandsLoading, setBrandsLoading] = useState(false)
   const brandSearchSeqRef = useRef(0)
   const brandScopeRef = useRef(0)
-  const [newBrands, setNewBrands] = useState<BrandItem[]>([])
+  const [newBrands, setNewBrands] = useState<ModelBrand[]>([])
   const [brandKeyword, setBrandKeyword] = useState('')
   const [saving, setSaving] = useState(false)
   const [fillSpecsNow, setFillSpecsNow] = useState(true)
@@ -124,7 +126,7 @@ export default function CreateModelModal({
       brand,
     }))
   }, [brands, newBrands, brandKeyword])
-  const [selectedBrand, setSelectedBrand] = useState<BrandItem>()
+  const [selectedBrand, setSelectedBrand] = useState<ModelBrand>()
   const selectedExtraFields = useMemo(
     () => (selectedCategoryCode ? extraFieldsByCategory[selectedCategoryCode] ?? [] : []),
     [selectedCategoryCode, extraFieldsByCategory]
@@ -199,9 +201,9 @@ export default function CreateModelModal({
   }, [form, open, loadBrands])
 
   const brandScope = brandScopeRef.current
-  const handleCreatedBrand = (brand: BrandItem) => {
+  const handleCreatedBrand = (brand: ModelBrand) => {
     if (brandScope !== brandScopeRef.current) return
-    setNewBrands(prev => [brand, ...prev])
+    setNewBrands(prev => [brand, ...prev.filter(item => item.brand_code !== brand.brand_code)])
     setSelectedBrand(brand)
     void loadBrands()
     form.setFieldsValue({ brand_code: brand.brand_code })
@@ -457,10 +459,12 @@ export default function CreateModelModal({
       </CreateModelDialog>
 
       <CreateBrandModal
-        open={brandModalOpen}
+        key={selectedCategoryCode}
+        open={open && brandModalOpen && !!selectedCategoryCode}
+        modelCategory={selectedCategoryCode}
         initialBrandName={brandSuggestion}
         onCancel={() => setBrandModalOpen(false)}
-        onCreated={handleCreatedBrand}
+        onChosen={handleCreatedBrand}
       />
     </>
   )

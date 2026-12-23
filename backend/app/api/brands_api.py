@@ -323,6 +323,82 @@ def create_brand(payload: BrandIn, db: Session = Depends(get_db)):
     return _build_brand_outs(db, [brand])[0]
 
 
+class ModelBrandIn(BrandIn):
+    category_code: str
+    confirm_brand_id: int | None = None
+
+
+class ModelBrandChoice(BaseModel):
+    action: str
+    brand_id: int
+    brand_code: str
+    brand_name: str | None
+    category_name: str
+
+
+@router.post("/for-model", response_model=ModelBrandChoice)
+def choose_model_brand(
+    payload: ModelBrandIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """精确按码复用。首次请求只预览已有品牌，确认时仅追加目标品类。"""
+    code = _clean_brand_code(payload.brand_code)
+    if _is_placeholder_brand_code(code):
+        raise HTTPException(status_code=400, detail="品牌码不能为空或占位符")
+    category = db.query(Category).filter(Category.code == payload.category_code.strip()).first()
+    if not category:
+        raise HTTPException(status_code=400, detail="品类不存在")
+    target = category.code
+    if target not in visible_category_codes(current_user, [target]):
+        raise HTTPException(status_code=403, detail="无权限访问该品类")
+
+    confirming = payload.confirm_brand_id is not None
+    query = db.query(BrandRecord).filter(BrandRecord.brand_code == code)
+    brand = (query.with_for_update() if confirming else query).first()
+    if confirming and (not brand or payload.confirm_brand_id != brand.id or
+                       payload.brand_name != _clean_optional_text(brand.brand_name)):
+        raise HTTPException(status_code=409, detail="品牌信息已变化，请重新核对品牌码")
+    created = False
+    if not brand:
+        try:
+            create_brand(payload, db)
+            created = True
+        except HTTPException as exc:
+            # 并发创建同码时，回到已有品牌流程。写法冲突等错误仍由原接口处理。
+            if exc.status_code != 409:
+                raise
+            db.rollback()
+            if not query.first():
+                raise
+        brand = query.one()
+
+    def choice(action: str) -> ModelBrandChoice:
+        return ModelBrandChoice(
+            action=action, brand_id=brand.id, brand_code=brand.brand_code,
+            brand_name=_clean_optional_text(brand.brand_name), category_name=category.name,
+        )
+
+    if created:
+        return choice("created")
+    assigned = db.query(BrandCategory).filter_by(brand_code=brand.brand_code, category_code=target)
+    if assigned.first() or db.query(ModelRecord.id).filter(
+        ModelRecord.category_code == target, func.trim(ModelRecord.brand_code) == brand.brand_code,
+    ).first():
+        return choice("selected")
+    if not confirming:
+        return choice("confirm")
+
+    db.add(BrandCategory(brand_code=brand.brand_code, category_code=target))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if not assigned.first():
+            raise
+    return choice("linked")
+
+
 @router.patch("/{brand_code}", response_model=BrandOut)
 def update_brand(brand_code: str, payload: BrandUpdate, db: Session = Depends(get_db)):
     brand = db.query(BrandRecord).filter(BrandRecord.brand_code == brand_code).first()

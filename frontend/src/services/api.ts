@@ -37,7 +37,8 @@ api.interceptors.response.use(
       window.location.href = '/login'
       return Promise.reject(err)
     }
-    if (err.config?.url?.endsWith('/model-review/export') && err.response?.data instanceof Blob) {
+    if ((err.config?.url?.endsWith('/model-review/export') || err.config?.url?.startsWith('/export/download/'))
+      && err.response?.data instanceof Blob) {
       try { err.response.data = JSON.parse(await err.response.data.text()) } catch { /* Non-JSON proxy error */ }
     }
     const msg = err.response?.data?.detail || err.response?.data?.message || err.message || '请求失败'
@@ -1144,6 +1145,8 @@ export type TriggerExportPayload =
   | { months: number[]; category_code: string; platforms: string[]; filename_prefix: string; period_type?: 'month' | 'week'; weeks?: number[] }
 
 export interface ExportJobItem {
+  category_name?: string | null
+  downloaders?: string[]
   period_type?: 'month' | 'week'
   weeks?: number[]
   id: number
@@ -1173,12 +1176,20 @@ export const listExportJobs = (clean_job_id?: number) =>
   api.get<{ data: ExportJobItem[] }>('/export/jobs', { params: clean_job_id != null ? { clean_job_id } : {} })
 
 export const getExportJob = (job_id: number) =>
-  api.get(`/export/jobs/${job_id}`)
+  api.get<ExportJobItem>(`/export/jobs/${job_id}`)
 
 export const getExportFilters = () =>
   api.get<ExportFilterOption>('/export/filters')
 
-export const getDownloadUrl = (token: string) => `/api/export/download/${token}`
+export async function downloadExport(token: string, filename: string | null) {
+  const { data } = await api.get<Blob>(`/export/download/${encodeURIComponent(token)}`, { responseType: 'blob' })
+  const url = URL.createObjectURL(data)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename || '已处理数据.xlsx'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 // ─── Metadata ──────────────────────────────────────────────
 export const importMetadata = (formData: FormData) =>

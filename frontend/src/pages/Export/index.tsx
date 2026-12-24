@@ -1,3 +1,4 @@
+import { formatWeek } from '../../utils/dataPeriod'
 import DataPeriodFilter from '../../components/DataPeriodFilter'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import {
@@ -8,7 +9,7 @@ import { ExportOutlined, DownloadOutlined, ReloadOutlined, LoadingOutlined } fro
 import { useRequest } from 'ahooks'
 import {
   triggerExport,
-  getDownloadUrl,
+  downloadExport,
   listExportJobs,
   getExportFilters,
   type ExportFilterOption,
@@ -44,7 +45,7 @@ const emptyFilterOptions: ExportFilterOption = {
   categories: [],
 }
 
-const formatPlatform = (value?: string | null) => value ? (platformLabelMap[value] ?? value) : '-'
+const formatPlatform = (value?: string | null) => value ? (platformLabelMap[value.toLowerCase()] ?? value) : '-'
 
 export default function ExportPage() {
   const [periodType, setPeriodType] = useState<'month' | 'week'>('month')
@@ -55,6 +56,9 @@ export default function ExportPage() {
   const [filenamePrefix, setFilenamePrefix] = useState('已处理数据')
   const [triggering, setTriggering] = useState(false)
   const [exportJobs, setExportJobs] = useState<ExportJobItem[]>([])
+  const [downloading, setDownloading] = useState<Set<number>>(new Set())
+  const requestId = useRef(0)
+  const loadingHistory = useRef(false)
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const { data: filterData, loading: filterLoading } = useRequest<ExportFilterOption, []>(
@@ -88,18 +92,27 @@ export default function ExportPage() {
   )
 
   const loadExportJobs = () => {
-    listExportJobs().then(r => setExportJobs(r.data.data ?? [])).catch(() => {})
+    const id = ++requestId.current
+    loadingHistory.current = true
+    listExportJobs().then(r => {
+      if (requestId.current === id) setExportJobs(r.data.data ?? [])
+    }).catch(() => {}).finally(() => {
+      if (requestId.current === id) loadingHistory.current = false
+    })
   }
 
   useEffect(() => {
     loadExportJobs()
+    return () => { requestId.current++ }
   }, [])
 
   useEffect(() => {
     const hasPending = exportJobs.some(j => j.status === 'pending' || j.status === 'running')
     if (hasPending) {
       if (!pollTimerRef.current) {
-        pollTimerRef.current = setInterval(loadExportJobs, 2000)
+        pollTimerRef.current = setInterval(() => {
+          if (!loadingHistory.current) loadExportJobs()
+        }, 2000)
       }
     } else if (pollTimerRef.current) {
       clearInterval(pollTimerRef.current)
@@ -147,29 +160,60 @@ export default function ExportPage() {
     return <Tag color={color}>{status === 'running' ? <><LoadingOutlined /> {label}</> : label}</Tag>
   }
 
+  const handleDownload = async (row: ExportJobItem) => {
+    if (!row.token || downloading.has(row.id)) return
+    setDownloading(prev => new Set(prev).add(row.id))
+    try {
+      await downloadExport(row.token, row.filename)
+      loadExportJobs()
+    } catch {
+      // The API interceptor displays the reason, including rejected legacy files.
+    } finally {
+      setDownloading(prev => {
+        const next = new Set(prev)
+        next.delete(row.id)
+        return next
+      })
+    }
+  }
+
   const formatExportScope = (row: ExportJobItem) => {
-    if (row.clean_job_id != null) return `清洗任务 #${row.clean_job_id}`
-    const months = row.months?.join('、') || '-'
-    const category = categoryLabelMap[row.category_code ?? ''] ?? row.category_code ?? '-'
-    const platforms = row.platforms?.map(formatPlatform).join('、') || '-'
-    return `${months}｜${row.period_type === 'week' ? `周度 ${row.weeks?.length ? row.weeks.join('、') : '全部周次'}` : '月度'}｜${category}｜${platforms}`
+    if (!row.months?.length && !row.category_code && !row.platforms?.length) return '范围未记录'
+    const months = row.months?.join('、') || '月份未记录'
+    const category = row.category_name || categoryLabelMap[row.category_code ?? ''] || row.category_code || '品类未记录'
+    const platforms = row.platforms?.map(formatPlatform).join('、') || '平台未记录'
+    const period = row.period_type === 'week'
+      ? `周度 ${row.weeks?.length ? row.weeks.map(formatWeek).join('、') : '全部周次'}`
+      : '月度'
+    return `${months}｜${period}｜${category}｜${platforms}`
   }
 
   const exportCols = [
     {
-      title: '导出范围', dataIndex: 'clean_job_id', width: 220, ellipsis: true,
-      render: (_: unknown, row: ExportJobItem) => formatExportScope(row),
+      title: '导出范围', dataIndex: 'clean_job_id',
+      render: (_: unknown, row: ExportJobItem) => (
+        <div style={{ overflowWrap: 'anywhere' }}>
+          <div>{formatExportScope(row)}</div>
+          {row.clean_job_id != null && <Text type="secondary" style={{ fontSize: 12 }}>清洗任务 #{row.clean_job_id}</Text>}
+        </div>
+      ),
     },
     {
-      title: '状态', dataIndex: 'status', width: 90,
+      title: '状态', dataIndex: 'status', width: 80,
       render: (v: ExportJobItem['status']) => statusTag(v),
     },
     {
-      title: '提交时间', dataIndex: 'created_at', width: 160,
+      title: '提交时间', dataIndex: 'created_at', width: 176,
       render: (v: string) => v || '-',
     },
     {
-      title: '操作', width: 100, fixed: 'right' as const,
+      title: '下载人', dataIndex: 'downloaders', width: 136,
+      render: (names?: string[]) => names?.length
+        ? <span style={{ overflowWrap: 'anywhere' }}>{names.join('、')}</span>
+        : <Text type="secondary">—</Text>,
+    },
+    {
+      title: '操作', width: 96, fixed: 'right' as const,
       render: (_: unknown, row: ExportJobItem) => {
         if (row.status === 'done' && row.token) {
           return (
@@ -177,8 +221,8 @@ export default function ExportPage() {
               type="primary"
               size="small"
               icon={<DownloadOutlined />}
-              href={getDownloadUrl(row.token)}
-              target="_blank"
+              loading={downloading.has(row.id)}
+              onClick={() => handleDownload(row)}
             >
               下载
             </Button>
@@ -292,7 +336,7 @@ export default function ExportPage() {
               rowKey="id"
               size="small"
               pagination={false}
-              scroll={{ x: 820 }}
+              scroll={{ x: 740 }}
             />
           )
         }

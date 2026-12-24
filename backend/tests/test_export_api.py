@@ -14,6 +14,10 @@ from app.models.schemas import Category, CleanJobRecord, ExportJob
 
 
 class DummyUser:
+    id = 1
+    username = "tester"
+    name = None
+
     def __init__(self, *, is_admin=0, category_permissions=None):
         self.is_admin = is_admin
         self.category_permissions = category_permissions

@@ -1,0 +1,7 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY backend/app/main.py /app/app/
+COPY backend/app/api/export.py /app/app/api/
+COPY backend/app/services/export_history.py /app/app/services/
+COPY backend/app/models/schemas.py /app/app/models/
+COPY backend/alembic/versions/export_downloads_20261224.py /app/alembic/versions/

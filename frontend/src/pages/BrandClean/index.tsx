@@ -11,7 +11,7 @@ import { useRequest } from 'ahooks'
 import CreateBrandModal from '../../components/CreateBrandModal'
 import ProgressModal from '../../components/ProgressModal'
 import {
-  excludeCleanJobBrandRows, getDownloadUrl, getExportJob, listBrands,
+  excludeCleanJobBrandRows, downloadExport, getExportJob, listBrands,
   listCleanJobBrandRows, triggerExport, updateCleanJobBrandRows,
 } from '../../services/api'
 import type { BrandCleanGroup, BrandCleanRow, BrandItem } from '../../services/api'
@@ -287,28 +287,31 @@ export default function BrandCleanPage() {
       const res = await triggerExport({ clean_job_id: jobId, filename_prefix: '品牌清洗' })
       const { job_id } = res.data as { job_id: number }
       let pollFailCount = 0
-      exportPollRef.current = setInterval(async () => {
+      const timer = setInterval(async () => {
         try {
           const jobRes = await getExportJob(job_id)
-          const job = jobRes.data as { status: string; token?: string | null; error_msg?: string | null }
+          if (exportPollRef.current !== timer) return
+          const job = jobRes.data
           pollFailCount = 0
           if (job.status === 'running') setExportProgress(50)
           if (job.status === 'done' && job.token) {
             if (exportPollRef.current) { clearInterval(exportPollRef.current); exportPollRef.current = null }
-            setExportProgress(100)
-            setTimeout(() => {
+            try {
+              await downloadExport(job.token, job.filename)
+              setExportProgress(100)
               setExportProgressVisible(false)
+            } catch {
+              setExportError('文件下载失败，请在成品管理的导出历史中重试')
+            } finally {
               setExporting(false)
-              const a = document.createElement('a')
-              a.href = getDownloadUrl(job.token!)
-              a.click()
-            }, 800)
+            }
           } else if (job.status === 'error') {
             if (exportPollRef.current) { clearInterval(exportPollRef.current); exportPollRef.current = null }
             setExportError(job.error_msg || '导出失败，请重试')
             setExporting(false)
           }
         } catch {
+          if (exportPollRef.current !== timer) return
           pollFailCount++
           if (pollFailCount >= 10) {
             if (exportPollRef.current) { clearInterval(exportPollRef.current); exportPollRef.current = null }
@@ -317,6 +320,7 @@ export default function BrandCleanPage() {
           }
         }
       }, 1000)
+      exportPollRef.current = timer
     } catch {
       setExportProgressVisible(false)
       setExporting(false)

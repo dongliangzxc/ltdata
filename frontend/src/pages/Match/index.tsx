@@ -16,7 +16,7 @@ import {
   confirmMatch, revertMatch, runPublish, listPublishJobs,
   getMatchReviewDetail,
   enableMatch, avgPriceDisable, listDisabled,
-  triggerExport, getExportJob, getDownloadUrl,
+  triggerExport, getExportJob, downloadExport,
   getCleanMonthlyPool, rerunCleanTaskWithCurrentRules,
   listFilteredItems, recoverFilteredItem, recoverFilteredItemsBatch, excludeFilteredItem,
   batchConfirmMatch, previewBatchConfirmMatch, reassignInvalidModel, batchIgnoreMatches, batchExcludeMatches, batchRestoreMatches,
@@ -1904,30 +1904,31 @@ export default function MatchPage() {
       const { job_id: jobId } = res.data as { job_id: number }
 
       let pollFailCount = 0
-      exportPollRef.current = setInterval(async () => {
+      const timer = setInterval(async () => {
         try {
           const jobRes = await getExportJob(jobId)
-          const job = jobRes.data as {
-            status: string; token?: string | null; error_msg?: string | null; rows?: number
-          }
+          if (exportPollRef.current !== timer) return
+          const job = jobRes.data
           pollFailCount = 0
           if (job.status === 'running') setExportProgress(50)
           if (job.status === 'done' && job.token) {
             stopExportPoll()
-            setExportProgress(100)
-            setTimeout(() => {
+            try {
+              await downloadExport(job.token, job.filename)
+              setExportProgress(100)
               setExportProgressVisible(false)
+            } catch {
+              setExportError('文件下载失败，请在成品管理的导出历史中重试')
+            } finally {
               setExporting(false)
-              const a = document.createElement('a')
-              a.href = getDownloadUrl(job.token!)
-              a.click()
-            }, 800)
+            }
           } else if (job.status === 'error') {
             stopExportPoll()
             setExportError(job.error_msg || '导出失败，请重试')
             setExporting(false)
           }
         } catch {
+          if (exportPollRef.current !== timer) return
           pollFailCount++
           if (pollFailCount >= 10) {
             stopExportPoll()
@@ -1936,6 +1937,7 @@ export default function MatchPage() {
           }
         }
       }, 1000)
+      exportPollRef.current = timer
     } catch (err: any) {
       message.error(err?.response?.data?.detail || '导出失败，请刷新任务后重试')
       fetchSummary().catch(() => {})

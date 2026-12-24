@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.core.auth_deps import get_current_user
@@ -19,6 +20,7 @@ from app.models.database import get_db, SessionLocal
 from app.models.schemas import CleanJobRecord, Category, ExportJob, ExportJobOut, User
 from app.services.exporter import EXPORTABLE_CLEAN_JOB_STATUSES, export_match_filters, export_match_job, _filter_clean_job_ids, _export_match_jobs
 from app.services.export_completion import ensure_export_tasks_complete, ensure_completed_workbook
+from app.services.export_history import clean_scopes, history_rows, record_download
 from app.services.export_guards import reserve_async_export_capacity
 
 router = APIRouter(prefix="/api/export", tags=["export"])
@@ -37,8 +39,6 @@ def _visible_export_category_codes(db: Session, current_user: User) -> set[str] 
 
 
 def _ensure_export_category_visible(db: Session, current_user: User, category_code: str | None) -> None:
-    if not category_code:
-        return
     visible_codes = _visible_export_category_codes(db, current_user)
     if visible_codes is not None and category_code not in visible_codes:
         raise HTTPException(status_code=403, detail="无权限访问该品类")
@@ -91,6 +91,9 @@ def _run_export_thread(export_job_id: int):
         clean_job_ids = _export_task_ids(db, job)
         ensure_export_tasks_complete(db, clean_job_ids)
         if job.clean_job_id is not None:
+            task = db.get(CleanJobRecord, job.clean_job_id)
+            for field, value in clean_scopes(db, [task])[task.id].items():
+                setattr(job, field, value)
             files = export_match_job(db, job.clean_job_id, job.filename_prefix)
         else:
             # Export exactly the locked/validated tasks. Re-evaluating the scope
@@ -220,17 +223,21 @@ def list_jobs(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    query = db.query(ExportJob).order_by(ExportJob.created_at.desc())
+    query = db.query(ExportJob).order_by(ExportJob.created_at.desc(), ExportJob.id.desc())
     visible_codes = _visible_export_category_codes(db, current_user)
     if clean_job_id is not None:
         job_record = db.query(CleanJobRecord).filter(CleanJobRecord.id == clean_job_id).first()
         if job_record:
             _ensure_export_category_visible(db, current_user, job_record.category_code)
         query = query.filter(ExportJob.clean_job_id == clean_job_id)
-    elif visible_codes is not None:
-        query = query.filter(ExportJob.category_code.in_(visible_codes))
-    jobs = query.all()
-    return {"data": [ExportJobOut.model_validate(j) for j in jobs]}
+    if visible_codes is not None:
+        # Legacy task exports have no category on export_jobs. If a task has
+        # changed category, both the file and its current source must be visible.
+        query = query.outerjoin(CleanJobRecord, CleanJobRecord.id == ExportJob.clean_job_id).filter(
+            func.coalesce(ExportJob.category_code, CleanJobRecord.category_code).in_(visible_codes),
+            (ExportJob.clean_job_id.is_(None)) | CleanJobRecord.category_code.in_(visible_codes),
+        )
+    return {"data": history_rows(db, query.all())}
 
 
 @router.get("/filters")
@@ -273,32 +280,62 @@ def get_export_filters(
     return {"months": months, "platforms": platforms, "categories": categories}
 
 
+def _check_job_access(db: Session, user: User, job: ExportJob) -> None:
+    codes = _visible_export_category_codes(db, user)
+    if codes is None:
+        return
+    if job.clean_job_id is not None:
+        task = db.get(CleanJobRecord, job.clean_job_id)
+        if not task or task.category_code not in codes:
+            raise HTTPException(403, "无权限访问该品类")
+    if (job.category_code or job.clean_job_id is None) and job.category_code not in codes:
+        raise HTTPException(403, "无权限访问该品类")
+
+
 @router.get("/jobs/{job_id}", response_model=ExportJobOut)
-def get_job(job_id: int, db: Session = Depends(get_db)):
+def get_job(job_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     job = db.query(ExportJob).filter(ExportJob.id == job_id).first()
     if not job:
         raise HTTPException(status_code=404, detail="导出任务不存在")
-    return ExportJobOut.model_validate(job)
+    _check_job_access(db, current_user, job)
+    return history_rows(db, [job])[0]
+
+
+class _ExportFileResponse(FileResponse):
+    """Record before the browser refreshes history, but only after range validation."""
+
+    def __init__(self, *, on_download, **kwargs):
+        super().__init__(**kwargs)
+        self.on_download = on_download
+
+    async def __call__(self, scope, receive, send):
+        async def send_with_record(message):
+            if message["type"] == "http.response.start" and message["status"] in (200, 206):
+                await run_in_threadpool(self.on_download)
+            await send(message)
+
+        await super().__call__(scope, receive, send_with_record)
 
 
 @router.get("/download/{token}")
-def download_export(token: str, db: Session = Depends(get_db)):
+def download_export(token: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     job = db.query(ExportJob).filter(ExportJob.token == token).first()
-    if not job or not job.filename:
+    if not job or job.status != "done" or not job.filename:
         raise HTTPException(status_code=404, detail="文件不存在或已过期")
 
+    _check_job_access(db, current_user, job)
     from app.core.config import settings
-    from pathlib import Path as _Path
-    export_dir = _Path(settings.EXPORT_DIR)
+    export_dir = Path(settings.EXPORT_DIR)
     file_path = export_dir / f"{token}_{job.filename}"
 
-    if not file_path.exists():
+    if not file_path.is_file():
         raise HTTPException(status_code=404, detail="文件已被清理，请重新导出")
 
     ensure_export_tasks_complete(db, _export_task_ids(db, job))
     ensure_completed_workbook(file_path, job.pending_rows)
-    return FileResponse(
+    return _ExportFileResponse(
+        on_download=lambda: record_download(db, job, current_user),
         path=str(file_path),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(job.filename)}"},
+        headers={"Cache-Control": "private, no-store", "Content-Disposition": f"attachment; filename*=UTF-8''{quote(job.filename)}"},
     )

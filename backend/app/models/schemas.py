@@ -1666,7 +1666,22 @@ class ExportJob(Base):
     updated_at       = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class ExportDownload(Base):
+    """One first successful file request per job and account."""
+    __tablename__ = "export_downloads"
+    __table_args__ = (UniqueConstraint("job_id", "user_id", name="uq_export_download_user"),)
+
+    id = Column(Integer, primary_key=True)
+    job_id = Column(Integer, ForeignKey("export_jobs.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(Integer, nullable=False)
+    username = Column(String(100), nullable=False)
+    display_name = Column(String(100), nullable=False)
+    downloaded_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class ExportJobOut(BaseModel):
+    category_name: Optional[str] = None
+    downloaders: list[str] = Field(default_factory=list)
     period_type: str = "month"
     weeks: Optional[list[int]] = None
     id:              int

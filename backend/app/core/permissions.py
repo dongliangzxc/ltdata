@@ -33,6 +33,7 @@ API_PERMISSION_PREFIXES: tuple[tuple[str, str], ...] = (
     ("/api/url-mappings", PERMISSION_PROCESSING_WORKBENCH),
     ("/api/export", PERMISSION_PRODUCT_MANAGEMENT),
     ("/api/workbench", PERMISSION_PRODUCT_MANAGEMENT),
+    ("/api/monthly-reports", PERMISSION_PRODUCT_MANAGEMENT),
     ("/api/publish", PERMISSION_PRODUCT_MANAGEMENT),
 )
 

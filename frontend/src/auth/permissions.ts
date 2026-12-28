@@ -25,6 +25,7 @@ const PATH_PERMISSION_PREFIXES: Array<[string, PermissionKey]> = [
   ['/match', 'processing_workbench'],
   ['/match-results', 'processing_workbench'],
   ['/dashboard', 'product_management'],
+  ['/monthly-reports', 'product_management'],
   ['/export', 'product_management'],
   ['/workbench', 'processing_workbench'],
 ]

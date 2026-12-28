@@ -14,6 +14,7 @@ import MatchPage from './pages/Match'
 import MatchResultsPage from './pages/MatchResults'
 import DataAdjustmentPage from './pages/DataAdjustment'
 import DashboardPage from './pages/Dashboard'
+import MonthlyReports from './pages/MonthlyReports'
 import ExportPage from './pages/Export'
 import MetadataPage from './pages/Metadata'
 import ModelsPage from './pages/Models'
@@ -61,6 +62,7 @@ export default function App() {
             <Route path="/match" element={<ProtectedPage><MatchPage /></ProtectedPage>} />
             <Route path="/match-results" element={<ProtectedPage><MatchResultsPage /></ProtectedPage>} />
             <Route path="/dashboard" element={<ProtectedPage><DashboardPage /></ProtectedPage>} />
+            <Route path="/monthly-reports" element={<ProtectedPage><MonthlyReports /></ProtectedPage>} />
             <Route path="/export" element={<ProtectedPage><ExportPage /></ProtectedPage>} />
             <Route path="/metadata" element={<ProtectedPage><MetadataPage /></ProtectedPage>} />
             <Route path="/models" element={<ProtectedPage><ModelsPage /></ProtectedPage>} />

@@ -79,6 +79,7 @@ const menuItems: AppMenuItem[] = [
     permission: 'product_management',
     children: [
       { key: '/dashboard', icon: <LineChartOutlined />, label: '数据看板' },
+      { key: '/monthly-reports', icon: <ProfileOutlined />, label: '月报管理' },
       { key: '/export',    icon: <ExportOutlined />,    label: '数据导出' },
       { key: '/workbench', icon: <FundOutlined />,      label: '查询工作台' },
     ],

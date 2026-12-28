@@ -89,7 +89,7 @@ def _run_export_thread(export_job_id: int):
         db.commit()
 
         clean_job_ids = _export_task_ids(db, job)
-        ensure_export_tasks_complete(db, clean_job_ids)
+        ensure_export_tasks_complete(db, clean_job_ids, task_export=job.clean_job_id is not None)
         if job.clean_job_id is not None:
             task = db.get(CleanJobRecord, job.clean_job_id)
             for field, value in clean_scopes(db, [task])[task.id].items():
@@ -198,7 +198,7 @@ def trigger_export(
         }
 
     scope = ExportJob(period_type=period_type, weeks=weeks, **job_kwargs)
-    ensure_export_tasks_complete(db, _export_task_ids(db, scope))
+    ensure_export_tasks_complete(db, _export_task_ids(db, scope), task_export=has_clean_job_id)
     with reserve_async_export_capacity(db):
         export_job = ExportJob(
             filename_prefix=filename_prefix,
@@ -331,8 +331,8 @@ def download_export(token: str, db: Session = Depends(get_db), current_user: Use
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="文件已被清理，请重新导出")
 
-    ensure_export_tasks_complete(db, _export_task_ids(db, job))
-    ensure_completed_workbook(file_path, job.pending_rows)
+    allow_attrs = ensure_export_tasks_complete(db, _export_task_ids(db, job), task_export=job.clean_job_id is not None)
+    ensure_completed_workbook(file_path, job.pending_rows, allow_attrs=allow_attrs)
     return _ExportFileResponse(
         on_download=lambda: record_download(db, job, current_user),
         path=str(file_path),

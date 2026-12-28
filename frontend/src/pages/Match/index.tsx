@@ -1883,13 +1883,18 @@ export default function MatchPage() {
     }
   }
 
+  const taskMonths = selectedJob?.source_scope?.months
+  const canExportPendingAttrs = !!selectedJob && !selectedJob.week_of_month
+    && (!Array.isArray(taskMonths) || taskMonths.length <= 1)
   const exportBlockedReason = !summary || summary.clean_job_id !== selectedJobId
     ? '正在核对整个任务的处理状态，请稍后'
     : selectedJob && !['reviewing', 'done', 'published'].includes(selectedJob.status)
       ? '清洗任务尚未处理完成，请等待处理完成或重试后再导出'
-    : reviewTodoCount(summary) + (summary.invalid_model ?? 0) > 0
-      ? '请先完成整个任务的处理：未识别品牌、URL映射待确认、待确认、争议复核、型号失效、机型待核对和待补属性须全部清空后才能导出'
-      : ''
+      : reviewTodoCount({ ...summary, attrs_pending: 0 }) + (summary.invalid_model ?? 0) > 0
+        ? '请先处理完未识别品牌、URL映射待确认、待确认、争议复核、型号失效和机型待核对，再导出整个任务'
+        : !canExportPendingAttrs && (summary.attrs_pending ?? 0) > 0
+          ? '周度或跨月任务需先完成待补属性才能导出'
+          : ''
 
   const handleExport = async () => {
     if (exportPollRef.current) return
@@ -2140,6 +2145,10 @@ export default function MatchPage() {
           </Col>}
         </Row>
         {canUseProducts && selectedJobId && exportBlockedReason && <Alert style={{ marginTop: 12 }} type="info" showIcon message={exportBlockedReason} />}
+        {canUseProducts && !exportBlockedReason && (summary?.attrs_pending ?? 0) > 0 && (
+          <Alert style={{ marginTop: 12 }} type="info" showIcon
+            message="可导出本月数据。待补属性商品会单独列在「待补型号属性」工作表中，导出后仍需补齐属性。" />
+        )}
       </Card>
 
       {hasSuccessfulPublish && (

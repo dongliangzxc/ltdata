@@ -1,10 +1,11 @@
 """Finished-data exports cannot bypass review or use legacy unfinished files."""
 import pytest
 from fastapi import HTTPException
-from openpyxl import Workbook
+from io import BytesIO
+from openpyxl import Workbook, load_workbook
 from app.api import export as api
 from app.core.config import settings
-from app.models.schemas import CleanJobRecord, MatchResult, ModelRecord, ExportJob, CleanTaskRun
+from app.models.schemas import CleanJobRecord, MatchResult, ModelRecord, ExportJob, CleanTaskRun, RawDataRecord, ExportDownload
 from app.services.export_completion import ensure_export_tasks_complete
 from tests.test_export_api import db, client, disable_export_thread
 
@@ -25,11 +26,13 @@ def row(db, job, status, identified=1, model=True):
     return mr
 
 
-@pytest.mark.parametrize('status,identified', [('pending',0),('pending',1),('text_only',1),('disputed',1),('model_pending',1),('attrs_pending',1),('invalid_model',1)])
+@pytest.mark.parametrize('status,identified', [('pending',0),('pending',1),('text_only',1),('disputed',1),('model_pending',1),('invalid_model',1)])
 def test_each_unfinished_queue_blocks_before_job_creation(client, db, status, identified):
     job=task(db); row(db,job,status,identified)
+    row(db, job, 'attrs_pending')
     r=client.post('/api/export',json={'clean_job_id':job.id})
     assert r.status_code==409 and '全部清空' in r.json()['detail']
+    assert '待补属性' not in r.json()['detail']
     assert db.query(ExportJob).count()==0
 
 
@@ -82,7 +85,7 @@ def test_category_permission_and_missing_job_precede_completion(client,db):
 def test_async_worker_rechecks_and_does_not_write_file(client,db,monkeypatch):
     job=task(db);mr=row(db,job,'confirmed')
     result=client.post('/api/export',json={'clean_job_id':job.id}).json()
-    mr.match_status='attrs_pending';db.commit()
+    mr.match_status='disputed';db.commit()
     monkeypatch.setattr(api,'SessionLocal',lambda:db)
     monkeypatch.setattr(api,'export_match_job',lambda *args:pytest.fail('must not generate unfinished data'))
     api._run_export_thread(result['job_id'])
@@ -138,3 +141,83 @@ def test_filtered_worker_uses_exact_validated_tasks(db,monkeypatch):
     monkeypatch.setattr(api,'_export_match_jobs',generate)
     api._run_export_thread(export_id)
     assert db.get(ExportJob,export_id).status=='done'
+
+
+@pytest.mark.parametrize('status', ['reviewing', 'done', 'published'])
+def test_only_pending_attributes_monthly_download(client, db, monkeypatch, tmp_path, status):
+    monkeypatch.setattr(settings, 'EXPORT_DIR', str(tmp_path))
+    monkeypatch.setattr(api, 'SessionLocal', lambda: db)
+    job = task(db, status)
+    mr = row(db, job, 'attrs_pending')
+    db.add(RawDataRecord(id=mr.raw_data_id, file_id=1, item_id='monthly', month=202612, sales_qty=18))
+    db.commit()
+    job_id, row_id = job.id, mr.id
+    response = client.post('/api/export', json={'clean_job_id': job_id})
+    assert response.status_code == 200
+    export_id = response.json()['job_id']
+    api._run_export_thread(export_id)
+    export = db.get(ExportJob, export_id)
+    assert (export.status, export.rows, export.pending_rows) == ('done', 0, 0)
+    url = f'/api/export/download/{export.token}'
+    mr = db.get(MatchResult, row_id)
+    mr.match_status = 'disputed'
+    db.commit()
+    assert client.get(url).status_code == 409
+    assert not db.query(ExportDownload).count()
+    for state in ('attrs_pending', 'confirmed'):
+        mr.match_status = state
+        db.commit()
+        download = client.get(url)
+        assert download.status_code == 200
+        wb = load_workbook(BytesIO(download.content))
+        assert wb.sheetnames == ['待补型号属性']
+        headers, values = list(wb.active.values)
+        data = dict(zip(headers, values))
+        assert (data['月'], data['销量'], data['型号ID']) == (202612, 18, mr.model_id)
+        assert db.get(MatchResult, row_id).match_status == state
+    assert db.query(ExportDownload).count() == 1
+
+
+def test_attrs_exception_is_local_to_monthly_task_export(client, db):
+    job = task(db)
+    row(db, job, 'attrs_pending')
+    payload = {'clean_job_id': job.id}
+    assert client.post('/api/export', json=payload).status_code == 200
+    filters = {'months': [202612], 'category_code': 'headphone', 'platforms': ['jd']}
+    assert client.post('/api/export', json=filters).status_code == 409
+    with pytest.raises(HTTPException) as exc:
+        ensure_export_tasks_complete(db, [job.id])
+    assert exc.value.status_code == 409
+    job.source_scope = {'months': [202611, 202612]}
+    db.commit()
+    assert client.post('/api/export', json=payload).status_code == 409
+    job.source_scope = None
+    db.commit()
+    assert client.post('/api/export', json=payload).status_code == 200
+    job.week_of_month = 202648
+    db.commit()
+    assert client.post('/api/export', json={**payload, 'period_type': 'month'}).status_code == 409
+
+
+def test_attrs_sheet_exact_format_and_scope(client, db, monkeypatch, tmp_path):
+    from app.services.exporter import STAGED_HEADERS
+    monkeypatch.setattr(settings, 'EXPORT_DIR', str(tmp_path))
+    job = task(db, week=3)
+    db.add(ExportJob(clean_job_id=job.id, token='attrs', filename='test.xlsx', status='done'))
+    db.commit()
+    path = tmp_path / 'attrs_test.xlsx'
+    url = '/api/export/download/attrs'
+    wb = Workbook()
+    wb.active.title = '待补型号属性'
+    wb.active.append(STAGED_HEADERS)
+    wb.save(path)
+    assert client.get(url).status_code == 409
+    job.week_of_month = 0
+    db.commit()
+    wb.create_sheet('机型待核对').append(STAGED_HEADERS)
+    wb.save(path)
+    assert client.get(url).status_code == 409
+    del wb['机型待核对']
+    wb.active['A1'] = '未知格式'
+    wb.save(path)
+    assert client.get(url).status_code == 409

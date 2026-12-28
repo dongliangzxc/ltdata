@@ -58,6 +58,8 @@ BASE_COLS = [
 
 BASE_FIELD_NAMES = [f for f, _ in BASE_COLS]
 BASE_CN_NAMES    = [cn for _, cn in BASE_COLS]
+ATTRS_SHEET = "待补型号属性"
+STAGED_HEADERS = BASE_CN_NAMES + ["产品系列", "型号ID"]
 
 # 「已处理」Sheet 的品类扩展字段列（取 models 对应列）
 MATCHED_EXTRA_COLS = [
@@ -648,10 +650,10 @@ def _export_match_jobs(
     _write_simple_match_sheet("争议复核", disputed_total, disputed_query)
     _write_simple_match_sheet("已排除", excluded_total, excluded_query)
     _write_simple_match_sheet("已忽略", ignored_total, ignored_query)
-    for status, title in (("model_pending", "机型待核对"), ("attrs_pending", "待补型号属性")):
+    for status, title in (("model_pending", "机型待核对"), ("attrs_pending", ATTRS_SHEET)):
         if staged_counts[status]:
             sheet = workbook.create_sheet(title=_sheet_name(title, used_sheet_names))
-            sheet.append(BASE_CN_NAMES + ["产品系列", "型号ID"])
+            sheet.append(STAGED_HEADERS)
             for batch in _iter_keyset(staged_queries[status], MatchResult.id):
                 for mr, rd, model in batch:
                     row = _base_row(rd, model, cleaned_brand_names.get((mr.clean_job_id, rd.id)),

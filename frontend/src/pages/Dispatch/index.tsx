@@ -1,4 +1,4 @@
-import { formatCoverageChange } from './coverage.mjs'
+import { coverageMonths, formatCoverageChange } from './coverage.mjs'
 import { formatWeek } from '../../utils/dataPeriod'
 import YearWeekSelect from '../../components/YearWeekSelect'
 import { useEffect, useMemo, useState } from 'react'
@@ -1342,8 +1342,7 @@ function DispatchRuleCoverageTab({ visibleCategories, refreshVersion }: { visibl
     () => getRawFilters().then(r => r.data as { months?: number[]; platforms?: string[] }),
   )
   const monthOptions = useMemo(
-    () => Array.from(new Set((rawFilters?.months ?? []).filter((month): month is number => typeof month === 'number')))
-      .sort((a, b) => b - a)
+    () => coverageMonths(rawFilters?.months ?? [])
       .map(month => ({ value: month, label: formatMonth(month) })),
     [rawFilters],
   )
@@ -1448,7 +1447,7 @@ function DispatchRuleCoverageTab({ visibleCategories, refreshVersion }: { visibl
         {periodType === 'week' && <YearWeekSelect multiple label="核对周次" value={weeks} onChange={value => setWeeks(Array.isArray(value) ? value : [])} />}
         <Select
           mode="multiple" allowClear showSearch optionFilterProp="label" maxTagCount="responsive"
-          placeholder="月度" style={{ width: 200 }}
+          aria-label="核对月份" placeholder="月度" style={{ width: 200 }}
           value={months} options={monthOptions}
           onChange={setMonths}
         />
@@ -1482,7 +1481,7 @@ function DispatchRuleCoverageTab({ visibleCategories, refreshVersion }: { visibl
         message="汇总含所选月份及各自前3月，遵循当前筛选。销量按原始销量汇总（空值按0），多品类分别计入，含历史和无规则分发。环比变化≥30%或上月0本月非0时提示，供排查参考。前1～3月以每行月份回溯，周度按所选周次月内汇总。—：无源数据；0：未分发或未命中。零命中过滤只影响明细。" />
       {error && <Alert type="error" showIcon message="核对数据加载失败，请刷新重试" style={{ marginBottom: 12 }} />}
       {months.length === 0 ? (
-        <Alert type="warning" showIcon message="请先选择月份" />
+        <Alert type="warning" showIcon message={rawFilters && !monthOptions.length ? '暂无可核对的月份' : '请先选择月份'} />
       ) : !error ? (
         <>
           <Typography.Title level={5}>每月分发条数与销量汇总</Typography.Title>

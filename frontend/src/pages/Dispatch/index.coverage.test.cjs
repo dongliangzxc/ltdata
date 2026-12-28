@@ -1,6 +1,14 @@
 const assert = require('node:assert/strict')
 ;(async () => {
-  const { formatCoverageChange: f } = await import('./coverage.mjs')
+  const { coverageMonths, formatCoverageChange: f } = await import('./coverage.mjs')
+  const raw = Object.freeze([209902, 202610, 202613, 202611, 202609, 202611])
+  assert.deepEqual(coverageMonths(raw), [202611, 202610, 202609])
+  assert.deepEqual(coverageMonths([...raw, 202701, 202612]), [202701, 202612, 202611, 202610, 202609])
+  assert.deepEqual(coverageMonths([209901, 209902, 209903, 202602]), [209903, 209901, 202602])
+  assert.deepEqual(coverageMonths([209902, 202613, 202600, 99912, 1000001, -202601,
+    null, undefined, '202611', NaN, Infinity, 202601.5]), [])
+  assert.deepEqual(coverageMonths(), [])
+  console.log('Coverage month options: passed')
   assert.equal(f(13, 10, .3), '+30.0%')
   assert.equal(f(7, 10, -.3), '-30.0%')
   assert.equal(f(0, 0, null), '持平')

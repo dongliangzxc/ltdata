@@ -65,7 +65,7 @@ from datetime import datetime
 from sqlalchemy import Select, and_, func, or_
 from sqlalchemy.orm import Session
 from app.services.rawdata_cache import cached_value
-from app.services.url_mapping_enablement import enabled_expression, mapping_priority
+from app.services.url_mapping_enablement import enabled_expression, mapping_priority, previous_month
 
 # 月份版本及人工状态实时读取，避免独立worker沿用已覆盖或不存在的缓存版本。
 _URL_MAP_BATCH_SIZE = 1000
@@ -113,8 +113,6 @@ class MatchContext:
     hist_item_id: dict | None = None
     hist_item_url: dict | None = None
     hist_item_name_norm: dict | None = None
-    # 已加载「全量（含无月份行）」历史的平台；仅按月加载子集的平台不在其中
-    hist_full_platforms: set = field(default_factory=set)
     # 白牌/公模归类：品类策略、关键词规则和占位型号对象
     white_label_policy: WhiteLabelPolicy | None = None
     white_label_rules: list = field(default_factory=list)
@@ -343,31 +341,59 @@ def _normalize_history_name(s: str | None) -> str:
     return " ".join((s or "").upper().split())
 
 
-def _month_parts(month_value) -> tuple[int | None, int | None]:
-    if month_value is None:
-        return None, None
-    try:
-        month_int = int(month_value)
-    except (TypeError, ValueError):
-        return None, None
-    if month_int < 10000:
-        return None, None
-    return month_int // 100, month_int % 100
+def _prior(row):
+    month = row.month
+    return previous_month(month) if month and 101 <= month <= 999912 and 1 <= month % 100 <= 12 else None
 
 
-def _period_candidates(row) -> list[tuple[int | None, int | None, str | None]]:
-    year, month_num = _month_parts(getattr(row, "month", None))
+def _edit_key(row, month):
+    """Never inherit an edit by title or across countries."""
+    platform = (row.platform or "").lower()
+    identity = ("id", row.item_id) if row.item_id else ("url", row.item_url)
+    if not month or not platform or not identity[1]:
+        return None
+    return month, (row.country_code or "CN").upper(), platform, identity
+
+
+def _previous_edits(db, ctx, rows):
+    if not ctx.job_category_code:
+        return {}
+    keys = {_edit_key(r, _prior(r)) for r in rows} - {None}
+    if not keys:
+        return {}
+    # Query once per task, without a process cache. Only explicit, still-confirmed
+    # edits qualify. Inherited values do not recursively reach older months.
+    prior = (db.query(RawDataRecord.month, RawDataRecord.country_code, RawDataRecord.platform,
+                      RawDataRecord.item_id, RawDataRecord.item_url, MatchResult.model_id, MatchResult.task_specs)
+             .select_from(MatchResult)
+             .join(RawDataRecord, RawDataRecord.id == MatchResult.raw_data_id)
+             .join(CleanJobRecord, CleanJobRecord.id == MatchResult.clean_job_id)
+             .filter(MatchResult.match_source == "task_edit", MatchResult.match_status == "confirmed",
+                     MatchResult.is_disabled == 0, RawDataRecord.month.in_({k[0] for k in keys}),
+                     func.coalesce(CleanJobRecord.category_code, CleanJobRecord.dispatch_category_code)
+                     == ctx.job_category_code)
+             .order_by(MatchResult.reviewed_at.desc(), MatchResult.id.desc()))
+    edits = {}
+    for row in prior:
+        key = _edit_key(row, row.month)
+        if key in keys and row.model_id in ctx.url_reusable_model_ids:
+            edits.setdefault(key, (row.model_id, row.task_specs))
+    return edits
+
+
+def _period_candidates(row):
+    prior = _prior(row)
+    if not prior:
+        return []
+    year, month_num = divmod(prior, 100)
     week = None if getattr(row, "week_of_month", 0) else getattr(row, "week", None)
-    if year and month_num:
-        if week:
-            return [(year, month_num, str(week)), (year, month_num, None)]
-        return [(year, month_num, None)]
-    return [(None, None, None)]
+    periods = [(year, month_num, None)]
+    if week:
+        periods.insert(0, (year, month_num, str(week)))
+    return periods
 
 
 def _apply_history_period(query, year: int | None, month_num: int | None, week: str | None):
-    if year is None or month_num is None:
-        return query.order_by(HistoricalMapping.updated_at.desc(), HistoricalMapping.id.desc())
     query = query.filter(HistoricalMapping.year == year, HistoricalMapping.month_num == month_num)
     if week:
         return query.filter(HistoricalMapping.week == week).order_by(HistoricalMapping.updated_at.desc(), HistoricalMapping.id.desc())
@@ -417,7 +443,7 @@ def _history_lookup(db: Session, row: CleanedDataRecord, ctx: MatchContext | Non
             "item_url": ctx.hist_item_url,
             "item_name": ctx.hist_item_name_norm,
         }
-        return _history_lookup_in_memory(indexes, ctx.hist_full_platforms, row, deduped_keys)
+        return _history_lookup_in_memory(indexes, row, deduped_keys)
 
     for key_type, platform, value in deduped_keys:
         for year, month_num, week in _period_candidates(row):
@@ -446,20 +472,10 @@ class _HistoryHit:
 
 def _history_lookup_in_memory(
     indexes: dict,
-    full_platforms: set,
     row: CleanedDataRecord,
     deduped_keys: list,
 ) -> _HistoryHit | None:
-    """与逐条查库同语义：按键顺序、周期偏好取第一条，命中键内按
-    (updated_at desc, id desc) 取最新。无月份行要求平台已全量加载
-    （_build_history_index 保证：任务含无月份行时加载平台全量）。"""
-    year, month_num = _month_parts(getattr(row, "month", None))
-    week = None if getattr(row, "week_of_month", 0) else (str(getattr(row, "week", None)) if getattr(row, "week", None) is not None else None)
-    if year and month_num:
-        periods = [(year, month_num, week), (year, month_num, None)]
-    else:
-        periods = [(None, None, None)]
-
+    periods = _period_candidates(row)
     for key_type, platform, value in deduped_keys:
         # 与索引键一致的大小写归一化（平台已小写；键值 casefold 对齐 MySQL ci 排序规则）
         bucket = indexes[key_type].get((platform, value.casefold()))
@@ -468,17 +484,7 @@ def _history_lookup_in_memory(
         for p_year, p_month, p_week in periods:
             best: tuple | None = None
             for rec_year, rec_month, rec_week, updated_at, rid, model_id in bucket:
-                if p_year is None:
-                    if platform not in full_platforms:
-                        continue  # 未全量加载，无法按无月份周期判定，跳过该周期
-                    matched = True
-                else:
-                    matched = rec_year == p_year and rec_month == p_month
-                    if matched and p_week is not None:
-                        matched = rec_week == p_week
-                    elif matched:
-                        matched = rec_week is None
-                if not matched:
+                if (rec_year, rec_month, rec_week) != (p_year, p_month, p_week):
                     continue
                 sort_key = (updated_at if updated_at is not None else datetime.min, rid)
                 if best is None or sort_key > best[0]:
@@ -496,22 +502,11 @@ def _history_platform_expr(db: Session):
 
 
 def _build_history_index(db: Session, ctx: MatchContext, rows: list) -> None:
-    """一次性加载任务所需的历史库数据到 ctx 内存索引，替代 _history_lookup 的逐行查询。
-
-    按月任务只加载对应 (平台, 年月) 子集；存在无月份的行时回退加载平台全量，
-    保证 (None, None, None) 周期判定与逐条查库一致。加载行只取查找所需列。
-    """
+    """仅载入涉及平台的上个自然月，缺少月份时不猜测。"""
     platforms = {(r.platform or "").lower() for r in rows if r.platform}
-    if not platforms:
+    periods = {(y, m) for r in rows for y, m, _ in _period_candidates(r)}
+    if not platforms or not periods:
         return
-    has_monthless = False
-    periods: set[tuple[int, int]] = set()
-    for r in rows:
-        year, month_num = _month_parts(getattr(r, "month", None))
-        if year and month_num:
-            periods.add((year, month_num))
-        else:
-            has_monthless = True
 
     query = (
         db.query(
@@ -531,11 +526,8 @@ def _build_history_index(db: Session, ctx: MatchContext, rows: list) -> None:
         # SQLite（测试）比较区分大小写，仍用 func.lower 对齐。
         .filter(_history_platform_expr(db).in_(platforms))
     )
-    if not has_monthless:
-        query = query.filter(or_(
-            and_(HistoricalMapping.year == y, HistoricalMapping.month_num == m)
-            for y, m in periods
-        ))
+    query = query.filter(or_(*(and_(HistoricalMapping.year == y, HistoricalMapping.month_num == m)
+                               for y, m in periods)))
     query = _history_category_scope(query, ctx.job_category_code)
 
     ctx.hist_item_id = {}
@@ -551,8 +543,6 @@ def _build_history_index(db: Session, ctx: MatchContext, rows: list) -> None:
             ctx.hist_item_url.setdefault((platform, row.item_url.casefold()), []).append(record)
         if row.item_name_norm:
             ctx.hist_item_name_norm.setdefault((platform, row.item_name_norm.casefold()), []).append(record)
-    if has_monthless:
-        ctx.hist_full_platforms = platforms
 
 
 def _candidates_by_brand_raw(ctx: MatchContext, brand_raw: str) -> list[ModelRecord]:
@@ -808,6 +798,17 @@ def run_match(db: Session, clean_job_id: int, progress_cb=None, commit: bool = T
     if raw_data_ids is not None:
         result_scope.append(MatchResult.raw_data_id.in_(raw_data_ids))
         cleaned_scope.append(CleanedDataRecord.raw_data_id.in_(raw_data_ids))
+    # Re-matching must not replace this task's explicit changes with last month's data.
+    saved = db.query(MatchResult.raw_data_id, MatchResult.id, MatchResult.match_status).filter(
+        *result_scope, or_(
+            and_(MatchResult.match_source == "task_edit", MatchResult.match_status.in_(("confirmed", "disputed"))),
+            and_(MatchResult.prev_task_specs.isnot(None), MatchResult.match_status.in_(("ignored", "excluded"))),
+        )).all()
+    saved_confirmed = sum(row.match_status == "confirmed" for row in saved)
+    saved_ignored = sum(row.match_status == "ignored" for row in saved)
+    if saved:
+        result_scope.append(~MatchResult.id.in_([r.id for r in saved]))
+        cleaned_scope.append(~CleanedDataRecord.raw_data_id.in_([r.raw_data_id for r in saved]))
     # ── 删除旧结果（支持重跑）────────────────────────────────────
     # ``ignored`` is a task-local manual decision.  Matching is deliberately
     # rebuildable, so retain the decision by raw_data_id before deleting the
@@ -900,7 +901,7 @@ def run_match(db: Session, clean_job_id: int, progress_cb=None, commit: bool = T
     url_infos = [extract_item_id(row.item_url) if row.item_url else None for row in cleaned_rows]
     if stage_progress_cb:
         stage_progress_cb("型号匹配中", 0, len(cleaned_rows))
-    if raw_data_ids is not None and not cleaned_rows:
+    if raw_data_ids is not None and not cleaned_rows and not saved:
         if progress_cb:
             progress_cb(0, 0, 0)
         return {"total": 0, "matched": 0, "ignored": 0, "pending": 0}
@@ -927,6 +928,7 @@ def run_match(db: Session, clean_job_id: int, progress_cb=None, commit: bool = T
     _t3 = time.perf_counter()
     # 历史库一次性载入内存索引，避免逐行 N+1 查询（headphone 2.3 万行曾耗时约 5 分钟）
     _build_history_index(db, ctx, cleaned_rows)
+    previous_edits = _previous_edits(db, ctx, cleaned_rows)
     _t3b = time.perf_counter()
 
     results: list[MatchResult] = []
@@ -986,18 +988,19 @@ def run_match(db: Session, clean_job_id: int, progress_cb=None, commit: bool = T
 
         # ── S0: URL精确匹配 ────────────────────────────────────
         url_brand_hint: str | None = None
-        if url_info:
-            platform, item_id = url_info
+        prior_edit = previous_edits.get(_edit_key(row, _prior(row)))
+        if url_info or prior_edit:
             url_map, url_brand_map = maps_by_month.get(row.month, ({}, {}))
-            url_model_id = url_map.get((platform, item_id))
+            url_model_id = prior_edit[0] if prior_edit else url_map.get(url_info)
             if url_model_id:
                 results.append(MatchResult(
                     clean_job_id=clean_job_id,
                     raw_data_id=row.raw_data_id,
                     model_id=url_model_id,
-                    match_status="url_matched",
+                    match_status="matched" if prior_edit else "url_matched",
                     matched_by="auto",
-                    match_source="s0",
+                    task_specs=prior_edit[1] if prior_edit else None,
+                    match_source="previous_edit" if prior_edit else "s0",
                 ))
                 matched_count += 1
                 if len(results) >= BATCH:
@@ -1012,7 +1015,7 @@ def run_match(db: Session, clean_job_id: int, progress_cb=None, commit: bool = T
                 _acc("s0", _t_stage)
                 continue  # 跳过 S1-S4
             # model_id=NULL 但 brand_code 有值：作为 S1 品牌线索
-            url_brand_hint = url_brand_map.get((platform, item_id))
+            url_brand_hint = url_brand_map.get(url_info)
         _acc("s0", _t_stage)
 
         # ── S0.1: 人工排除沉淀库沿用 ───────────────────────────────
@@ -1306,10 +1309,10 @@ def run_match(db: Session, clean_job_id: int, progress_cb=None, commit: bool = T
         stage_time.get("s1", 0.0), stage_time.get("s2", 0.0), stage_time.get("s3", 0.0), stage_time.get("s4", 0.0),
     )
     return {
-        "total": total,
-        "matched": matched_count,
-        "ignored": ignored_count,
-        "pending": total - matched_count - ignored_count,
+        "total": total + len(saved),
+        "matched": matched_count + saved_confirmed,
+        "ignored": ignored_count + saved_ignored,
+        "pending": total + len(saved) - matched_count - saved_confirmed - ignored_count - saved_ignored,
     }
 
 
@@ -1347,6 +1350,15 @@ def run_match_for_result(
     url_info = extract_item_id(raw.item_url) if raw.item_url else None
     ctx = _load_match_context(db, job_category_code, [url_info] if url_info else (), raw.month)
 
+    mr.task_specs = None
+    prior_edit = _previous_edits(db, ctx, [raw]).get(_edit_key(raw, _prior(raw)))
+    if prior_edit:
+        mr.model_id, mr.task_specs = prior_edit
+        mr.match_status, mr.match_source = "matched", "previous_edit"
+        mr.matched_by, mr.brand_identified = "auto", 1
+        if commit:
+            db.commit()
+        return mr
     item_upper = _norm(raw.item_name)
 
     # ── S0: URL 精确匹配 ─────────────────────────────────────

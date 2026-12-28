@@ -184,7 +184,7 @@ def test_failure_rolls_back_all_new_outputs_and_retry_keeps_original_scope(db, m
     model = ModelRecord(brand_code='TEST', model_code='MODEL', category_code='headphone')
     db.add(model)
     db.flush()
-    db.add(ItemUrlMapping(enablement_auto=0, platform='jd', item_id='2000', model_id=model.id))
+    db.add(ItemUrlMapping(enablement_auto=0, data_year=2026, data_month=2, platform='jd', item_id='2000', model_id=model.id))
     db.commit()
     _append(client)
     run = db.query(CleanTaskRun).filter_by(clean_job_id=job_id).one()

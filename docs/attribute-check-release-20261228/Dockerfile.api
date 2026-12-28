@@ -1,0 +1,6 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY backend/app/api/clean.py backend/app/api/match_api.py /app/app/api/
+COPY backend/app/models/schemas.py /app/app/models/
+COPY backend/app/services/ai_match_confirmation.py backend/app/services/attribute_checks.py backend/app/services/clean_detail_reasons.py backend/app/services/correction_engine.py backend/app/services/exporter.py backend/app/services/matcher.py backend/app/services/publisher.py backend/app/services/url_mapping_enablement.py /app/app/services/
+COPY backend/alembic/versions/attribute_checks_20261228.py /app/alembic/versions/

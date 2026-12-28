@@ -45,7 +45,10 @@ type ModelAlias = {
 type ModelItem = ApiModelItem
 
 export default function ModelsPage() {
-  const [search, setSearch] = useState<Record<string, string | undefined>>({})
+  const [search, setSearch] = useState<Record<string, string | undefined>>(() => {
+    const params = new URLSearchParams(window.location.search)
+    return { category_code: params.get('category') || undefined, keyword: params.get('model') || undefined }
+  })
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [modalOpen, setModalOpen] = useState(false)
@@ -341,6 +344,7 @@ export default function ModelsPage() {
         <Space wrap size={8}>
           <Select
             placeholder="品类筛选"
+            value={search.category_code}
             allowClear
             style={{ width: 150 }}
             options={visibleCategoryOptions}
@@ -358,6 +362,7 @@ export default function ModelsPage() {
           />
           <Input
             placeholder="搜索型号/名称"
+            value={search.keyword}
             allowClear
             style={{ width: 180 }}
             onChange={e => { setSearch(p => ({ ...p, keyword: e.target.value || undefined })); setPage(1) }}

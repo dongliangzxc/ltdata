@@ -56,7 +56,7 @@ def test_dispute_preserves_model_attrs_and_revert_snapshot(dispute, status):
     assert h.row.match_status==status and h.row.model_id==h.model.id and h.row.dispute_reason is None
 
 
-@pytest.mark.parametrize('reason', [None, '', ' \n\t ', '争'*501, 1, [], {}])
+@pytest.mark.parametrize('reason', ['争'*501, 1, [], {}])
 def test_invalid_reason_is_rejected_without_mutation(dispute, reason):
     h=dispute
     r=h.client.put(h.url,json={'disputed':True,'reason':reason})
@@ -95,3 +95,14 @@ def test_dispute_category_permissions_and_task_isolation(dispute):
     assert h.client.put(f'/api/match/confirm/{peer.id}',json={'disputed':True,'reason':'无权'}).status_code==404
     assert h.client.put(h.url,json={'disputed':True,'reason':'授权可处理'}).status_code==200
     h.db.refresh(peer); assert peer.match_status=='pending' and peer.dispute_reason is None
+
+
+@pytest.mark.parametrize('payload', [{}, {'reason': None}, {'reason': ''}, {'reason': '  \n'}])
+def test_optional_reason(dispute, payload):
+    h = dispute
+    r = h.client.put(h.url, json={'disputed': True, **payload})
+    assert r.status_code == 200
+    h.db.refresh(h.row)
+    assert h.row.match_status == 'disputed'
+    assert h.row.dispute_reason is None and h.row.review_note is None
+    assert h.row.model_id == h.model.id

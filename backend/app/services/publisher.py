@@ -16,7 +16,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from app.services.brand_display import first_brand_text
 from app.models.analytics_db import AnalyticsBase, analytics_engine, PublishedItem, PublishedItemSpec
-from app.models.schemas import ModelSpec, MatchResultAttr
+from app.models.schemas import ModelSpec, MatchResultAttr, MatchResult
 from app.services.correction_engine import apply_correction_rules
 
 PUBLISH_BATCH_SIZE = 1000
@@ -206,6 +206,11 @@ def run_publish(luotu_db: Session, analytics_db: Session, clean_job_id: int) -> 
             MatchResultAttr.match_result_id.in_(batch),
         ):
             attrs_map.setdefault(ar.match_result_id, {})[ar.attr_name] = ar.attr_value
+
+        for rid, changes in luotu_db.query(MatchResult.id, MatchResult.task_specs).filter(
+            MatchResult.id.in_(batch), MatchResult.task_specs.isnot(None),
+        ):
+            attrs_map.setdefault(rid, {}).update(changes)
 
     # 3. 先删除同 clean_job_id 的旧发布数据（支持重复发布）
     delete_published_data(analytics_db, clean_job_id)

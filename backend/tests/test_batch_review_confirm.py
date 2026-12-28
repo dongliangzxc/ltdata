@@ -48,7 +48,8 @@ def test_existing_mapping_is_overwritten_while_invalid_and_stale_rows_are_report
     targets[1].match_status = "excluded"
     targets[2].brand_identified = 0
     raw = db.get(RawDataRecord, targets[3].raw_data_id)
-    db.add(ItemUrlMapping(enablement_auto=0, platform=raw.platform, item_id=raw.item_id, model_id=old_model_id))
+    raw.month = 202612
+    db.add(ItemUrlMapping(enablement_auto=0, data_year=2026, data_month=12, platform=raw.platform, item_id=raw.item_id, model_id=old_model_id))
     for target in targets:
         db.add(MatchResultAttr(match_result_id=target.id, attr_name="old", attr_value="keep if failed"))
     db.commit()
@@ -63,7 +64,8 @@ def test_existing_mapping_is_overwritten_while_invalid_and_stale_rows_are_report
     assert first.review_note is None and first.dispute_reason is None
     assert first.match_source == "manual" and first.matched_by == "manual"
     assert {a.match_result_id for a in db.query(MatchResultAttr)} == set(ids[1:3])
-    assert db.query(ItemUrlMapping).filter_by(item_id=raw.item_id).one().model_id == model_id
+    mapping = db.query(ItemUrlMapping).filter_by(item_id=raw.item_id).one()
+    assert (mapping.model_id, mapping.data_year, mapping.data_month) == (model_id, 2026, 12)
 
 
 def test_duplicate_ids_report_stale_after_first_success(db):

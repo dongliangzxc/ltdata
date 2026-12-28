@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 from sqlalchemy import (
-    Column, Integer, String, Numeric, Text, DateTime,
+    Boolean, Column, Integer, String, Numeric, Text, DateTime,
     ForeignKey, JSON, SmallInteger, UniqueConstraint, CheckConstraint, Enum, Index, Computed
 )
 from sqlalchemy.orm import relationship, validates
@@ -1336,11 +1336,26 @@ class WhiteLabelRule(Base):
 
 # ─────────────────────────── 型号匹配结果 ───────────────────────────
 
+class AttributeCheck(Base):
+    __tablename__ = "attribute_checks"
+    __table_args__ = (UniqueConstraint("category_code", "name", name="uq_attribute_check_name"),)
+
+    id = Column(Integer, primary_key=True)
+    category_code = Column(String(100), nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    condition_field = Column(String(200), nullable=False)
+    condition_value = Column(String(500), nullable=False)
+    requirements = Column(JSON, nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    version = Column(Integer, nullable=False, default=1)
+
+
 class MatchResult(Base):
     __tablename__ = "match_results"
     __table_args__ = (
         Index("idx_match_results_job_status", "clean_job_id", "match_status"),
         Index("idx_match_results_job_raw", "clean_job_id", "raw_data_id"),
+        Index("idx_match_reuse", "match_source", "match_status", "raw_data_id"),
     )
 
     id           = Column(Integer, primary_key=True, index=True)
@@ -1361,6 +1376,8 @@ class MatchResult(Base):
     price_ref = Column(Numeric(10, 2), nullable=True)
     adjusted_price = Column(Numeric(10, 2), nullable=True)
     sales_coefficient = Column(Numeric(14, 4), nullable=True)
+    task_specs = Column(JSON(none_as_null=True))
+    prev_task_specs = Column(JSON(none_as_null=True))
     dispute_reason = Column(String(500), nullable=True)
     review_note = Column(String(500), nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
@@ -1509,6 +1526,7 @@ class MatchResultOut(CurrencyAmountsOut):
 
 
 class MatchSummary(BaseModel):
+    checks: int = 0
     clean_job_id: int
     total:       int
     url_matched: int = 0

@@ -549,7 +549,7 @@ def _manual_review_snapshot(db: Session, clean_job_id: int) -> dict[int, dict]:
             MatchResult.clean_job_id == clean_job_id,
             MatchResult.raw_data_id.isnot(None),
             MatchResult.matched_by.in_(["manual", "llm"]),
-            MatchResult.match_status.in_(["ai_confirmed", "confirmed", "excluded", "ignored", *STAGED_STATUSES]),
+            MatchResult.match_status.in_(["ai_confirmed", "confirmed", "excluded", "ignored", "disputed", *STAGED_STATUSES]),
         )
         .all()
     )
@@ -563,6 +563,9 @@ def _manual_review_snapshot(db: Session, clean_job_id: int) -> dict[int, dict]:
             "model_id": row.model_id,
             "reviewed_at": row.reviewed_at,
             "review_note": row.review_note,
+            "dispute_reason": row.dispute_reason,
+            "task_specs": row.task_specs,
+            "prev_task_specs": row.prev_task_specs,
             "prev_match_status": row.prev_match_status,
             "prev_model_id": row.prev_model_id,
             "prev_matched_by": row.prev_matched_by,
@@ -609,10 +612,14 @@ def _restore_manual_reviews(db: Session, clean_job_id: int, snapshot: dict[int, 
             mr.match_status = saved["match_status"]
             mr.dispute_reason = None
             if mr.match_status in {"confirmed", "ai_confirmed"}:
-                if mr.match_status == "confirmed":
+                if mr.match_status == "confirmed" and saved.get("match_source") != "task_edit":
                     _upsert_url_mapping_from_match(db, raw, model)
                 restored_confirmed_count += 1
                 restored_confirmed_ids.append(mr.id)
+        elif saved["match_status"] == "disputed":
+            mr.model_id = saved["model_id"]
+            mr.match_status = "disputed"
+            mr.dispute_reason = saved.get("dispute_reason")
         elif saved["match_status"] == "excluded":
             mr.model_id = None
             mr.match_status = "excluded"
@@ -629,6 +636,8 @@ def _restore_manual_reviews(db: Session, clean_job_id: int, snapshot: dict[int, 
         mr.match_source = saved.get("match_source") or "manual"
         mr.review_note = saved.get("review_note")
         mr.reviewed_at = saved.get("reviewed_at") or now
+        mr.task_specs = saved.get("task_specs")
+        mr.prev_task_specs = saved.get("prev_task_specs")
         mr.prev_match_status = saved.get("prev_match_status")
         mr.prev_model_id = saved.get("prev_model_id")
         mr.prev_matched_by = saved.get("prev_matched_by")

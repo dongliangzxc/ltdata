@@ -43,4 +43,4 @@ assert.equal(buildUrlMappingDeleteScope(november,{all:true,ids:[]}).processing_m
 assert(describeUrlMappingFilters(november).some(([k,v])=>k==='处理月份'&&v==='2026-11'))
 const content = JSON.parse(fs.readFileSync(path.join(__dirname,'../Manual/content.json'),'utf8'))
 const text = JSON.stringify(content.sections.find(s=>s.id==='mappings'))
-for (const phrase of ['上一个月','2026年10月','恢复自动','人工设置持续优先','每条数据的实际月份','未标注月份','历史库']) assert(text.includes(phrase),`Missing manual rule ${phrase}`)
+for (const phrase of ['上一个月','2026年10月','恢复自动','人工启用也只匹配上月','每条数据的实际月份','未标注月份','历史库']) assert(text.includes(phrase),`Missing manual rule ${phrase}`)

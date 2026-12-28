@@ -406,6 +406,8 @@ const buildPreviewCols = (
 }
 
 const MATCH_SOURCE_LABEL: Record<string, string> = {
+  task_edit: '当月修改',
+  previous_edit: '上月修改命中',
   s0: 'URL映射命中',
   's0.2': '历史库(旧)',
   historical: '历史库命中',

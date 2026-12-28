@@ -280,7 +280,7 @@ def test_s0_url_match():
     # Add URL mapping (use item_id distinct from other tests)
     existing = db.query(ItemUrlMapping).filter_by(platform="jd", item_id="800055334411").first()
     if not existing:
-        db.add(ItemUrlMapping(enablement_auto=0, platform="jd", item_id="800055334411", model_id=model_id))
+        db.add(ItemUrlMapping(enablement_auto=0, data_year=2025, data_month=12, platform="jd", item_id="800055334411", model_id=model_id))
     db.commit()
 
     run_match(db, cj_id)

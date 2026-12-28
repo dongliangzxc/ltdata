@@ -4,6 +4,7 @@ from app.models.schemas import CleanDuplicateRecord, FilteredItem, MatchResult, 
 
 _MATCH_REASONS = {
     "s0": "命中 URL 映射库，采用已保存的商品链接与型号对应关系",
+    "previous_edit": "沿用上月同一商品的型号和任务属性修改",
     "historical": "命中历史库中的商品确认结果，复用其型号",
     "s0.2": "命中历史库中的商品确认结果，复用其型号",
     "s0.5": "命中型号匹配规则；具体规则名称和命中词未记录",
@@ -45,7 +46,9 @@ def match_detail_reason(result: MatchResult | None, model: ModelRecord | None) -
         if result.review_note:
             reason += f"；处理备注：{result.review_note}"
     else:
-        if status == "confirmed":
+        if status == "confirmed" and source == "task_edit":
+            reason = "已在当月任务中修改并确认该商品"
+        elif status == "confirmed":
             reason = "经人工选择并确认型号"
         else:
             reason = _MATCH_REASONS.get(source, "已保存匹配结果，但具体匹配依据未记录")

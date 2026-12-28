@@ -52,7 +52,7 @@ def _seed(db, *, platform="jd", item_id="12345", item_name="Sony HT-A7000 soundb
     return job.id, model.id
 
 
-def _add_history(db, *, platform="jd", item_id="12345", item_url=None, item_name="Sony HT-A7000 soundbar", year=2026, month_num=5, week=None, model_id=None, model_code="MODEL-12345"):
+def _add_history(db, *, platform="jd", item_id="12345", item_url=None, item_name="Sony HT-A7000 soundbar", year=2026, month_num=4, week=None, model_id=None, model_code="MODEL-12345"):
     row = HistoricalMapping(
         platform=platform,
         item_id=item_id,
@@ -75,9 +75,9 @@ def _add_history(db, *, platform="jd", item_id="12345", item_url=None, item_name
     return row
 
 
-def test_s02_matches_by_platform_item_id_same_month(db):
+def test_s02_matches_by_platform_item_id_previous_month(db):
     job_id, model_id = _seed(db, platform="jd", item_id="99999", month=202605)
-    _add_history(db, platform="jd", item_id="99999", year=2026, month_num=5, model_id=model_id, model_code="MODEL-99999")
+    _add_history(db, platform="jd", item_id="99999", year=2026, month_num=4, model_id=model_id, model_code="MODEL-99999")
     db.commit()
 
     run_match(db, job_id)
@@ -90,8 +90,8 @@ def test_s02_matches_by_platform_item_id_same_month(db):
     assert mr.brand_identified == 1
 
 
-def test_s02_does_not_match_same_item_different_month(db):
-    job_id, model_id = _seed(db, platform="jd", item_id="99999", item_name="unknown brand no text hit", month=202606)
+def test_s02_does_not_match_same_item_current_month(db):
+    job_id, model_id = _seed(db, platform="jd", item_id="99999", item_name="unknown brand no text hit", month=202605)
     _add_history(db, platform="jd", item_id="99999", year=2026, month_num=5, model_id=model_id, model_code="MODEL-99999")
     db.commit()
 
@@ -111,7 +111,7 @@ def test_s02_matches_by_parsed_url_item_id(db):
         item_name="history parsed url item",
         month=202605,
     )
-    _add_history(db, platform="tmall", item_id="909868962326", year=2026, month_num=5, model_id=model_id, model_code="MODEL-12345")
+    _add_history(db, platform="tmall", item_id="909868962326", year=2026, month_num=4, model_id=model_id, model_code="MODEL-12345")
     db.commit()
 
     run_match(db, job_id)
@@ -124,7 +124,7 @@ def test_s02_matches_by_parsed_url_item_id(db):
 def test_s02_matches_by_item_url_when_no_item_id(db):
     url = "https://example.com/not-supported-url"
     job_id, model_id = _seed(db, platform="other", item_id=None, item_url=url, item_name="history url item", month=202605)
-    _add_history(db, platform="other", item_id=None, item_url=url, item_name="different title", year=2026, month_num=5, model_id=model_id, model_code="MODEL-12345")
+    _add_history(db, platform="other", item_id=None, item_url=url, item_name="different title", year=2026, month_num=4, model_id=model_id, model_code="MODEL-12345")
     db.commit()
 
     run_match(db, job_id)
@@ -136,7 +136,7 @@ def test_s02_matches_by_item_url_when_no_item_id(db):
 
 def test_s02_matches_by_normalized_item_name_when_no_url_key(db):
     job_id, model_id = _seed(db, platform="jd", item_id=None, item_url=None, item_name="Sony   HT-A7000 Soundbar", month=202605)
-    _add_history(db, platform="jd", item_id=None, item_url=None, item_name="SONY HT-A7000 SOUNDBAR", year=2026, month_num=5, model_id=model_id, model_code="MODEL-12345")
+    _add_history(db, platform="jd", item_id=None, item_url=None, item_name="SONY HT-A7000 SOUNDBAR", year=2026, month_num=4, model_id=model_id, model_code="MODEL-12345")
     db.commit()
 
     run_match(db, job_id)
@@ -151,8 +151,8 @@ def test_s02_matches_same_week_before_same_month(db):
     older_model = ModelRecord(brand_code="SONY", model_code="MODEL-OLDER", model_name="Older", category_code="soundbar")
     db.add(older_model)
     db.flush()
-    _add_history(db, platform="jd", item_id="99999", year=2026, month_num=5, week=None, model_id=older_model.id, model_code="MODEL-OLDER")
-    _add_history(db, platform="jd", item_id="99999", year=2026, month_num=5, week="W21", model_id=model_id, model_code="MODEL-99999")
+    _add_history(db, platform="jd", item_id="99999", year=2026, month_num=4, week=None, model_id=older_model.id, model_code="MODEL-OLDER")
+    _add_history(db, platform="jd", item_id="99999", year=2026, month_num=4, week="W21", model_id=model_id, model_code="MODEL-99999")
     db.commit()
 
     run_match(db, job_id)
@@ -168,8 +168,8 @@ def test_s02_prefers_item_id_month_fallback_before_item_url_week_hit(db):
     url_model = ModelRecord(brand_code="SONY", model_code="MODEL-URL-WEEK", model_name="Url Week", category_code="soundbar")
     db.add(url_model)
     db.flush()
-    _add_history(db, platform="jd", item_id="KEY-PRIORITY", item_url=None, year=2026, month_num=5, week=None, model_id=model_id, model_code="MODEL-KEY")
-    _add_history(db, platform="jd", item_id=None, item_url=url, year=2026, month_num=5, week="W21", model_id=url_model.id, model_code="MODEL-URL-WEEK")
+    _add_history(db, platform="jd", item_id="KEY-PRIORITY", item_url=None, year=2026, month_num=4, week=None, model_id=model_id, model_code="MODEL-KEY")
+    _add_history(db, platform="jd", item_id=None, item_url=url, year=2026, month_num=4, week="W21", model_id=url_model.id, model_code="MODEL-URL-WEEK")
     db.commit()
 
     run_match(db, job_id)
@@ -196,8 +196,8 @@ def test_s02_blank_model_history_falls_through_to_text_matching(db):
         db,
         platform="tmall",
         item_id="15498989111",
-        year=2023,
-        month_num=1,
+        year=2022,
+        month_num=12,
         model_id=None,
         model_code=None,
     )
@@ -238,8 +238,8 @@ def test_s0_takes_precedence_over_s02(db):
     model2 = ModelRecord(brand_code="SONY", model_code="MODEL-URL", model_name="URL Model", category_code="soundbar")
     db.add(model2)
     db.flush()
-    db.add(ItemUrlMapping(enablement_auto=0, platform="jd", item_id="77777", model_id=model2.id))
-    _add_history(db, platform="jd", item_id="77777", year=2026, month_num=5, model_id=model_id, model_code="MODEL-77777")
+    db.add(ItemUrlMapping(enablement_auto=0, data_year=2026, data_month=4, platform="jd", item_id="77777", model_id=model2.id))
+    _add_history(db, platform="jd", item_id="77777", year=2026, month_num=4, model_id=model_id, model_code="MODEL-77777")
     db.commit()
 
     run_match(db, job_id)
@@ -252,7 +252,7 @@ def test_s0_takes_precedence_over_s02(db):
 def test_s02_platform_case_insensitive(db):
     """historical_mappings 与 cleaned_data platform 大小写不一致也能命中"""
     job_id, model_id = _seed(db, platform="jd", item_id="66666", month=202605)
-    _add_history(db, platform="JD", item_id="66666", year=2026, month_num=5, model_id=model_id, model_code="MODEL-66666")
+    _add_history(db, platform="JD", item_id="66666", year=2026, month_num=4, model_id=model_id, model_code="MODEL-66666")
     db.commit()
 
     run_match(db, job_id)

@@ -23,7 +23,8 @@ function harness() {
   return {c,calls,errors,refreshed,resolve:()=>resolve(),reject:()=>reject(new Error('offline'))}
 }
 ;(async()=>{
-  for (const reason of [' \n ', '争'.repeat(501)]) {const h=harness();h.c.disputeReason=reason;await h.c.submit();assert.equal(h.calls.length,0);assert(h.errors.at(-1))}
+  {const h=harness();h.c.disputeReason='   ';const p=h.c.submit();assert.equal(h.calls[0][1].reason,'');h.resolve();await p}
+  for (const reason of ['争'.repeat(501)]) {const h=harness();h.c.disputeReason=reason;await h.c.submit();assert.equal(h.calls.length,0);assert(h.errors.at(-1))}
   let h=harness();const pending=h.c.submit();await h.c.submit();assert.equal(h.calls.length,1,'prevent double submits');assert.equal(h.calls[0][0],12);assert.equal(h.calls[0][1].reason,'配置冲突');assert.equal(h.calls[0][1].disputed,true);assert.equal(h.calls[0][1].model_id,undefined,'keep persisted model rather than draft');h.resolve();await pending;assert.deepEqual(h.refreshed,[12]);assert.equal(h.c.disputeSavingRef.current,false)
   h=harness();const failure=h.c.submit();h.reject();await failure;assert.match(h.errors.at(-1),/失败/);assert.deepEqual(h.refreshed,[]);assert.equal(h.c.disputeReason,'  配置冲突  ')
   h=harness();h.c.selectedJobId=8;await h.c.submit();assert.equal(h.calls.length,0,'reject stale modal context')

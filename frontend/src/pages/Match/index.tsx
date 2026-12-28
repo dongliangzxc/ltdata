@@ -29,6 +29,7 @@ import type { CleanJobItem, MatchCandidateOut, MatchReviewDetail, FilteredItemOu
 import { useCountryName } from '../../hooks/useCountryName'
 import { useCategoryOptions } from '../../hooks/useCategoryOptions'
 import ProgressModal from '../../components/ProgressModal'
+import { AttributeChecks, TaskEditButton, CheckErrors } from './components/AttributeChecks'
 import AttributeInsightCard from './components/AttributeInsightCard'
 import SameTitleBatchActions from './components/SameTitleBatchActions'
 import AiConfirmAction from './components/AiConfirmAction'
@@ -63,6 +64,8 @@ const isPlaceholderCode = (value?: string | null) => (
 const matchSourceMeta = (source?: string | null) => {
   const map: Record<string, { label: string; color: string }> = {
     s0: { label: 'URL映射命中', color: 'blue' },
+    task_edit: { label: '当月修改', color: 'blue' },
+    previous_edit: { label: '上月修改命中', color: 'green' },
     historical: { label: '历史库命中', color: 'purple' },
     's0.5': { label: '规则命中', color: 'cyan' },
     s1: { label: '品牌字段匹配', color: 'green' },
@@ -116,6 +119,7 @@ type MatchSummary = {
   disabled: number
   unidentified_brand?: number
   invalid_model?: number
+  checks?: number
   ignored?: number
   total_sales_qty?: number
   model_pending?: number
@@ -198,7 +202,7 @@ type MatchProgress = {
   error?: string
 }
 
-type ReviewTabKey = 'text_only' | 'pending' | 'unidentified_brand' | 'disputed' | 'matched' | 'confirmed' | 'invalid_model' | 'excluded' | 'ignored' | 'filtered' | 'model_pending' | 'attrs_pending' | 'ai_confirmed'
+type ReviewTabKey = 'checks' | 'text_only' | 'pending' | 'unidentified_brand' | 'disputed' | 'matched' | 'confirmed' | 'invalid_model' | 'excluded' | 'ignored' | 'filtered' | 'model_pending' | 'attrs_pending' | 'ai_confirmed'
 
 function readStoredUser(): UserProfile | null {
   if (typeof localStorage === 'undefined') return null
@@ -357,6 +361,7 @@ export default function MatchPage() {
   } | null>(null)
   const [reviewDetail, setReviewDetail] = useState<MatchReviewDetail | null>(null)
   const [filteredDetail, setFilteredDetail] = useState<FilteredItemOut | null>(null)
+  const [checkRefresh, setCheckRefresh] = useState(0)
   const [reviewDetailLoading, setReviewDetailLoading] = useState(false)
   const [savingCustomField, setSavingCustomField] = useState<string | null>(null)
   const [reviewReason, setReviewReason] = useState('')
@@ -884,7 +889,7 @@ export default function MatchPage() {
         if (!cancelled) setReviewDetailLoading(false)
       })
     return () => { cancelled = true }
-  }, [activeTab, selectedReviewId, rerunningRules])
+  }, [activeTab, selectedReviewId, rerunningRules, checkRefresh])
 
   const handleUpdateCustomField = async (field: MatchCustomField, value: string | null) => {
     if (!reviewDetail) return
@@ -974,11 +979,12 @@ export default function MatchPage() {
       model_pending: summary.model_pending ?? 0,
       attrs_pending: summary.attrs_pending ?? 0,
       invalid_model: summary.invalid_model ?? 0,
+      checks: summary.checks ?? 0,
       excluded: summary.excluded ?? 0,
       ignored: summary.ignored ?? 0,
       filtered: archivePage?.total ?? 0,
     }
-    if (counts[activeTab] === 0) {
+    if (activeTab !== 'checks' && counts[activeTab] === 0) {
       const nextTab = (Object.entries(counts).find(([, count]) => count > 0)?.[0] ?? 'text_only') as ReviewTabKey
       if (nextTab !== activeTab) {
         resetBatchSelection()
@@ -1228,6 +1234,13 @@ export default function MatchPage() {
     } finally {
       setTransferSubmitting(false)
     }
+  }
+
+  const recheck = () => {
+    if (transferNoticeJobRef.current !== selectedJobId) return
+    void fetchSummary()
+    refreshPending()
+    setCheckRefresh(n => n + 1)
   }
 
   const refreshCurrentJobState = () => {
@@ -1657,8 +1670,8 @@ export default function MatchPage() {
   const handleDispute = async () => {
     if (!disputeTarget || disputeSavingRef.current) return
     const reason = disputeReason.trim()
-    if (!reason || reason.length > 500) {
-      setDisputeError('请填写1—500字的争议原因')
+    if (Array.from(reason).length > 500) {
+      setDisputeError('争议原因不能超过500字')
       return
     }
     const target = disputeTarget
@@ -1996,6 +2009,7 @@ export default function MatchPage() {
     { key: 'attrs_pending', label: '待补属性', count: summaryView?.attrs_pending ?? 0, color: '#1677ff' },
     { key: 'excluded', label: '已排除', count: summaryView?.excluded ?? 0, color: '#8c8c8c' },
     { key: 'filtered', label: '干扰项过滤', count: archivePage?.total ?? 0, color: '#fa8c16' },
+    { key: 'checks', label: '检查', count: summaryView?.checks ?? 0, color: '#cf1322' },
     { key: 'ignored', label: '已忽略', count: summaryView?.ignored ?? 0, color: '#595959' },
   ]
 
@@ -2016,7 +2030,6 @@ export default function MatchPage() {
         okText="移入争议复核"
         cancelText="取消"
         confirmLoading={disputeSaving}
-        okButtonProps={{ disabled: !disputeReason.trim() }}
         cancelButtonProps={{ disabled: disputeSaving }}
         closable={!disputeSaving}
         maskClosable={false}
@@ -2028,7 +2041,7 @@ export default function MatchPage() {
         <Typography.Paragraph type="secondary">
           保留已保存的型号和属性，移入本任务的「争议复核」。争议记录不发布到分析库；本次暂存不新增或修改 URL 映射，先前确认产生的映射仍保留。已发布任务需重新发布以同步结果。
         </Typography.Paragraph>
-        <label htmlFor="dispute-reason">争议原因（必填）</label>
+        <label htmlFor="dispute-reason">争议原因（选填，最多500字）</label>
         <Input.TextArea
           id="dispute-reason"
           value={disputeReason}
@@ -2342,6 +2355,7 @@ export default function MatchPage() {
               </span>
             </Space>
             <Space wrap style={{ marginLeft: 'auto', justifyContent: 'flex-end', fontWeight: 400 }}>
+              {selectedJobId && canReviewModels && <AttributeChecks key={selectedJobId} job={selectedJobId} onChanged={recheck} />}
               <Button
                 size="small"
                 onClick={() => setInterventionModalOpen(true)}
@@ -2831,6 +2845,11 @@ export default function MatchPage() {
                         <Tag color="default">已忽略（本次任务不处理）</Tag>
                       ) : (
                         <>
+                          {canReviewModels && reviewDetail.month && reviewDetail.match_status !== 'excluded' &&
+                            <TaskEditButton key={reviewDetail.id} detail={reviewDetail} options={allModelSelectOptions}
+                              disabled={reviewDetailLoading || confirmingIds.has(reviewDetail.id)}
+                              loading={modelSearchLoading} loadModels={handleModelSearch}
+                              onSaved={() => { setCheckRefresh(n => n + 1); void refreshReviewWorkbench(reviewDetail.id); refreshJobs() }} />}
                           {!['disputed', 'excluded'].includes(reviewDetail.match_status) && (
                             <Button
                               size="small"
@@ -2940,8 +2959,9 @@ export default function MatchPage() {
                   <Empty description="请选择左侧复核商品" />
                 ) : (
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                    <CheckErrors detail={reviewDetail} refresh={recheck} />
                     {reviewDetail.match_status === 'disputed' && <Alert type="warning" showIcon message="争议原因"
-                      description={<><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{reviewDetail.dispute_reason || reviewDetail.review_note || '历史记录未填写原因'}</div><div>核实后可选用正确型号继续处理，或排除、忽略；误操作可撤销。</div></>} />}
+                      description={<><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{reviewDetail.dispute_reason || reviewDetail.review_note || '未填写原因'}</div><div>核实后可选用正确型号继续处理，或排除、忽略；误操作可撤销。</div></>} />}
                     {reviewDetail.matched_by === 'llm' && reviewDetail.review_note && <Alert
                       type="info" showIcon message="模型确认依据" description={reviewDetail.review_note} />}
                     {isModelReviewCategory(reviewDetail.category_code) && <Alert showIcon type={reviewDetail.attributes_complete === false ? 'warning' : 'info'}
@@ -3247,7 +3267,8 @@ export default function MatchPage() {
 
       {!isModelView && summary && summary.total > 0 && reviewTodoCount(summary) === 0 && (
         <Card>
-          <Text type="secondary">暂无待确认条目，可点击「发布到分析库」发布已匹配结果。</Text>
+          {summary.checks ? <Text type="danger">还有 {summary.checks} 条商品的属性检查未通过，请在「检查」中核对。</Text>
+            : <Text type="secondary">暂无待确认条目，可点击「发布到分析库」发布已匹配结果。</Text>}
         </Card>
       )}
 

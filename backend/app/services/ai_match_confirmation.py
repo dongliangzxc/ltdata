@@ -141,6 +141,7 @@ def confirm(db, match_id, current_user):
     model = models[decision.model_id]
     from app.api.match_api import _snapshot_prev_state, _run_post_confirm_hooks
     _snapshot_prev_state(row)
+    row.task_specs = None
     row.model_id = model.id
     complete = model_spec_states(db, [model])[model.id]["attributes_complete"]
     row.match_status = AI_CONFIRMED if complete else "attrs_pending"

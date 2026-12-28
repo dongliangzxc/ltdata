@@ -203,7 +203,7 @@ def test_confirm_matched_backfills_null_url_mapping(db):
 def test_batch_confirm_requires_model_id(match_client, db):
     job, _candidate_model, _selected_model, match = _seed_batch_confirm_rows(db)
 
-    response = match_client.post(f"/{job.id}/batch-confirm", json={"mode": "ids", "ids": [match.id]})
+    response = match_client.post(f"/api/match/{job.id}/batch-confirm", json={"mode": "ids", "ids": [match.id]})
 
     assert response.status_code == 400
     assert response.json()["detail"] == "model_id 不能为空"
@@ -214,7 +214,7 @@ def test_batch_confirm_uses_selected_model_for_all_rows(match_client, db, monkey
     job, candidate_model, selected_model, first, second = _seed_batch_confirm_rows(db, row_count=2)
 
     response = match_client.post(
-        f"/{job.id}/batch-confirm",
+        f"/api/match/{job.id}/batch-confirm",
         json={"mode": "ids", "ids": [first.id, second.id], "model_id": selected_model.id},
     )
 
@@ -442,19 +442,23 @@ def test_confirm_historical_pending_does_not_query_historical_mappings(db, monke
     assert response.model_id == model.id
 
 
-def test_match_summary_counts_disputed(db):
-    from app.api.match_api import get_match_summary
-
-    db.add_all([
-        MatchResult(clean_job_id=9001, raw_data_id=1, match_status="pending"),
-        MatchResult(clean_job_id=9001, raw_data_id=2, match_status="disputed"),
-    ])
+def test_match_summary_counts_disputed(db, match_client):
+    upload = UploadFileRecord(filename="dispute.xlsx", platform="jd", status="done")
+    db.add(upload)
+    db.flush()
+    job = CleanJobRecord(file_ids=[upload.id], status="reviewing")
+    db.add(job)
+    db.flush()
+    for status in ("pending", "disputed"):
+        _seed_review_row(db, clean_job_id=job.id, upload_id=upload.id, status=status)
     db.commit()
 
-    summary = get_match_summary(9001, db)
-
-    assert summary.pending == 1
-    assert summary.disputed == 1
+    response = match_client.get(f"/api/match/{job.id}/summary")
+    assert response.status_code == 200
+    summary = response.json()
+    assert summary["pending"] == 1
+    assert summary["disputed"] == 1
+    assert summary["checks"] == 0
 
 
 def test_confirm_match_can_mark_disputed(db):
@@ -476,7 +480,7 @@ def test_confirm_match_can_mark_disputed(db):
     assert result.reviewed_at is not None
 
 
-def test_confirm_match_rejects_disputed_without_reason(db):
+def test_confirm_match_accepts_disputed_without_reason(db):
     upload = UploadFileRecord(filename="dispute-empty.xlsx", status="done")
     db.add(upload)
     db.flush()
@@ -487,10 +491,8 @@ def test_confirm_match_rejects_disputed_without_reason(db):
     db.add(mr)
     db.commit()
 
-    with pytest.raises(Exception) as exc_info:
-        confirm_match(mr.id, {"disputed": True, "reason": ""}, db)
-
-    assert "暂存争议需填写原因" in str(exc_info.value)
+    result = confirm_match(mr.id, {"disputed": True, "reason": ""}, db)
+    assert result.match_status == "disputed" and result.dispute_reason is None
 
 
 def test_confirm_match_excluded_saves_reason(db):
@@ -1301,7 +1303,8 @@ def test_pending_queue_deduplicates_dispatch_items_for_same_raw_data(db, match_c
     )
     db.add_all([
         DispatchItem(batch_id=clean_job.dispatch_batch_id, raw_data_id=match_row.raw_data_id, category_code="camera"),
-        DispatchItem(batch_id=clean_job.dispatch_batch_id, raw_data_id=match_row.raw_data_id, category_code="camera"),
+        # A raw row may reach multiple categories, but each (batch, raw, category) is unique.
+        DispatchItem(batch_id=clean_job.dispatch_batch_id, raw_data_id=match_row.raw_data_id, category_code="tablet"),
     ])
     db.commit()
 

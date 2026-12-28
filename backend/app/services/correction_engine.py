@@ -71,6 +71,10 @@ def apply_correction_rules(db: Session, clean_job_id: int) -> dict:
     for a in attr_rows:
         attr_index.setdefault(a.match_result_id, {})[a.attr_name] = a.attr_value
 
+    for mr, _ in match_rows:
+        if mr.task_specs and mr.model_id:
+            attr_index.setdefault(mr.id, {}).update(mr.task_specs)
+
     # raw_data_id → match_result_id（用于 attr 查找）
     raw_to_mr_id: dict[int, int] = {mr.raw_data_id: mr.id for mr, _ in match_rows}
 

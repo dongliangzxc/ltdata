@@ -48,18 +48,18 @@ def test_list_count_filters_and_missing_dates_agree(client,month,expected):
     assert listing(client,month,enabled=True)['items'][0]['item_id']==expected
 
 
-def test_manual_exception_edit_and_restore_auto(client):
+def test_manual_enable_cannot_bypass_month_and_restore_auto(client):
     with client.Session() as db: seed_months(db)
     rows={r['item_id']:r for r in listing(client,202611)['items']}
     scope={'category_code':'TV','processing_month':202611,'include_ids':[rows['sep']['id']]}
     result=client.post('/api/url-mappings/bulk-status',json={**scope,'is_enabled':True})
     assert result.status_code==200 and result.json()['updated']==1
-    assert {x['item_id'] for x in listing(client,202611,enabled=True)['items']}=={'sep','oct'}
-    assert {x['item_id'] for x in listing(client,202612,enabled=True)['items']}=={'sep','nov'}
+    assert {x['item_id'] for x in listing(client,202611,enabled=True)['items']}=={'oct'}
+    assert {x['item_id'] for x in listing(client,202612,enabled=True)['items']}=={'nov'}
     assert client.post('/api/url-mappings/bulk-status',json={**scope,'is_enabled':True}).json()['updated']==0
     off={**scope,'include_ids':[rows['oct']['id']],'is_enabled':False}
     assert client.post('/api/url-mappings/bulk-status',json=off).json()['updated']==1
-    assert {x['item_id'] for x in listing(client,202611,enabled=True)['items']}=={'sep'}
+    assert {x['item_id'] for x in listing(client,202611,enabled=True)['items']}==set()
     assert client.post('/api/url-mappings/bulk-status',json={**scope,'is_enabled':None}).json()['updated']==1
     assert listing(client,202611,enabled=True)['total']==0
     assert client.post('/api/url-mappings/bulk-status',json={**off,'is_enabled':None}).json()['updated']==1
@@ -92,7 +92,7 @@ def test_permission_conflict_empty_selection_and_delete_scope(client):
 @pytest.mark.parametrize('single',[False,True])
 @pytest.mark.parametrize('raw_month,mapping_month,auto,enabled,hit',[
     (202611,202610,1,1,True),(202612,202610,1,1,False),(202701,202612,1,1,True),
-    (202611,None,1,1,True),(202611,202609,0,1,True),(202611,202610,0,0,False),
+    (202611,None,1,1,False),(202611,202609,0,1,False),(202611,202610,0,0,False),
 ])
 def test_actual_month_applies_to_both_matching_paths(db,single,raw_month,mapping_month,auto,enabled,hit):
     model=_model(db)
@@ -123,7 +123,7 @@ def test_warm_cache_month_and_status_changes_are_live(db,enabled_cache):
     assert not matcher._build_url_maps(db,{model.id},keys,202611)[0]
     assert matcher._build_url_maps(db,{model.id},keys,202612)[0]
     mapping.enablement_auto=0; db.commit()
-    assert matcher._build_url_maps(db,{model.id},keys,202611)[0]
+    assert not matcher._build_url_maps(db,{model.id},keys,202611)[0]
 
 
 def test_migration_preserves_disabled_and_defaults_old_and_new_to_auto():
@@ -168,7 +168,7 @@ def test_import_duplicate_preserves_manual_and_new_mapping_is_auto(db,confirm):
     confirm([row()],data_year=2026,data_month=9)
     db.expire_all();versions={r.data_month:r for r in db.query(ItemUrlMapping)}
     assert set(versions)=={9,10}
-    assert versions[10].enablement_auto==0 and is_mapping_enabled(versions[10],202612)
+    assert versions[10].enablement_auto==0 and not is_mapping_enabled(versions[10],202612)
     assert versions[9].enablement_auto==1 and not is_mapping_enabled(versions[9],202612)
 
 

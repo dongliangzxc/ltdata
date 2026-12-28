@@ -20,6 +20,8 @@ const { Title, Text } = Typography
 const { Dragger } = Upload
 
 const MATCH_SOURCE_OPTIONS = [
+  { value: 'task_edit', label: '当月修改' },
+  { value: 'previous_edit', label: '上月修改命中' },
   { value: 's0',         label: 'URL映射命中' },
   { value: 's0.2',       label: '历史库(旧)' },
   { value: 'historical', label: '历史库命中' },

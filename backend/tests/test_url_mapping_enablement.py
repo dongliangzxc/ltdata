@@ -45,10 +45,10 @@ def test_month_range_is_inclusive_and_crosses_years(client):
                                   category_code="TV", data_year=month // 100, data_month=month % 100)
                    for month in (202511, 202512, 202601, 202602))
         db.commit()
-    scope = {"category_code": "TV", "start_month": 202512, "end_month": 202601}
+    scope = {"category_code": "TV", "processing_month": 202602, "start_month": 202512, "end_month": 202601}
     listed = client.get("/api/url-mappings", params=scope).json()
     assert {item["item_id"] for item in listed["items"]} == {"month-202512", "month-202601"}
-    assert all(item["is_enabled"] is True for item in listed["items"])
+    assert [item["item_id"] for item in listed["items"] if item["is_enabled"]] == ["month-202601"]
     assert client.get("/api/url-mappings/category-count", params=scope).json()["count"] == 2
     response = client.post("/api/url-mappings/bulk-status", json={**scope, "is_enabled": False})
     assert response.status_code == 200

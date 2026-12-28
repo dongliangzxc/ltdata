@@ -20,7 +20,7 @@ export default function AttributeInsightCard({ detail }: Props) {
             <Descriptions size="small" column={1} bordered style={{ marginTop: 8 }}>
               {modelSpecs.map(spec => (
                 <Descriptions.Item key={spec.id} label={spec.spec_name}>
-                  {spec.spec_value || '-'}
+                  {spec.spec_value || '-'} {Object.prototype.hasOwnProperty.call(detail.task_specs ?? {}, spec.spec_name) && <Text type="secondary">（任务值）</Text>}
                 </Descriptions.Item>
               ))}
             </Descriptions>

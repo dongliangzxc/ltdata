@@ -20,6 +20,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import Response
 from openpyxl import Workbook
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from app.services import attribute_checks as checks
+from app.services.url_mapping_enablement import confirmation_period
+from app.models.schemas import AttributeCheck
+from app.services.model_review import spec_version, row_version, valid_spec_value
 from app.services.review_search import apply_ranges, contains_any, field_keywords
 from app.services.brand_display import first_brand_text
 from app.core.auth_deps import get_current_user
@@ -237,6 +242,7 @@ def _clean_job_category_code(db: Session, clean_job_id: int | None) -> str | Non
 
 def confirm_single_review(db: Session, mr: MatchResult, model: ModelRecord, *, auto_confirm_complete: bool = True) -> bool:
     """将一条 MatchResult 确认为指定型号；不做 commit，由调用方负责。"""
+    mr.task_specs = None
     mr.model_id = model.id
     mr.match_status = selection_status(db, model, mr.clean_job_id, auto_confirm_complete=auto_confirm_complete)
     mr.matched_by = "manual"
@@ -261,6 +267,7 @@ MANUAL_TERMINAL_STATUSES = {"ai_confirmed", "confirmed", "excluded", "ignored", 
 def _snapshot_prev_state(mr: MatchResult) -> None:
     """记录当前状态作为撤销回滚点。人工三态之外（比如 pending / matched）也照录，
     这样从任意状态执行手工操作后都可以回到操作前的样子。"""
+    mr.prev_task_specs = mr.task_specs
     mr.prev_match_status = mr.match_status
     mr.prev_model_id = mr.model_id
     mr.prev_matched_by = mr.matched_by
@@ -271,6 +278,7 @@ def _snapshot_prev_state(mr: MatchResult) -> None:
 
 
 def _clear_prev_state(mr: MatchResult) -> None:
+    mr.prev_task_specs = None
     mr.prev_match_status = None
     mr.prev_model_id = None
     mr.prev_matched_by = None
@@ -281,6 +289,7 @@ def _clear_prev_state(mr: MatchResult) -> None:
 
 
 def _restore_prev_state(mr: MatchResult) -> None:
+    mr.task_specs = mr.prev_task_specs
     if mr.prev_match_status is not None:
         mr.match_status = mr.prev_match_status
         mr.model_id = mr.prev_model_id
@@ -426,6 +435,128 @@ def _apply_review_keyword_filter(q, fields: dict[str, str], *, group_brand: bool
     return q
 
 
+def _check_category(db, user, clean_job_id):
+    job = _get_visible_match_clean_job_or_404(db, user, clean_job_id)
+    category = job.category_code or job.dispatch_category_code
+    visible = _visible_match_category_codes(db, user)
+    if not category or (visible is not None and category not in visible):
+        raise HTTPException(404, "任务品类不存在或无权限")
+    return category
+
+
+@router.get("/{clean_job_id}/attribute-checks")
+def get_attribute_checks(clean_job_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    category = _check_category(db, current_user, clean_job_id)
+    return {
+        "category": category,
+        "fields": list(checks.definitions(db, category).values()),
+        "rules": db.query(AttributeCheck).filter_by(category_code=category).order_by(AttributeCheck.id).all(),
+    }
+
+
+@router.post("/{clean_job_id}/attribute-checks")
+@router.put("/{clean_job_id}/attribute-checks/{rule_id}")
+def save_attribute_check(clean_job_id: int, payload: checks.RuleInput, rule_id: int | None = None,
+                         db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    category = _check_category(db, current_user, clean_job_id)
+    if rule_id is None:
+        rule = AttributeCheck(category_code=category, version=1)
+    else:
+        rule = db.query(AttributeCheck).filter_by(category_code=category, id=rule_id).with_for_update().first()
+        if not rule or payload.version != rule.version:
+            raise HTTPException(409, "规则已变更，请重新打开设置")
+        rule.version += 1
+    if payload.condition_field in payload.requirements:
+        raise HTTPException(422, "检查项不能与触发属性相同")
+    if payload.enabled or rule_id is None:
+        checks.validate_fields(checks.definitions(db, category),
+                               {payload.condition_field: payload.condition_value, **payload.requirements}, rule=True)
+    for name, value in payload.model_dump(exclude={"version"}).items():
+        setattr(rule, name, value)
+    db.add(rule)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "当前品类已有同名规则")
+    db.refresh(rule)
+    return rule
+
+
+@router.delete("/{clean_job_id}/attribute-checks/{rule_id}")
+def delete_attribute_check(clean_job_id: int, rule_id: int, version: int,
+                           db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    category = _check_category(db, current_user, clean_job_id)
+    if not db.query(AttributeCheck).filter_by(category_code=category, id=rule_id, version=version).delete():
+        raise HTTPException(409, "规则已变更，请重新打开设置")
+    db.commit()
+    return {"deleted": True}
+
+
+def _task_edit_context(db, user, match_id, model_id, *, lock=False):
+    mr = _get_visible_match_result_or_404(db, user, match_id)
+    if lock:
+        mr = db.query(MatchResult).filter_by(id=match_id).populate_existing().with_for_update().one()
+    category = _check_category(db, user, mr.clean_job_id)
+    raw = db.get(RawDataRecord, mr.raw_data_id)
+    if not raw or not confirmation_period(raw.month):
+        raise HTTPException(422, "商品缺少有效业务月份，无法按月修改")
+    if mr.match_status not in (*checks.CHECKABLE, "disputed"):
+        raise HTTPException(409, "当前状态不允许修改，请刷新")
+    q = db.query(ModelRecord).filter_by(id=model_id, category_code=category, status="active")
+    model = (q.with_for_update() if lock else q).first()
+    if not model:
+        raise HTTPException(422, "请选择本品类的有效型号")
+    fields = checks.definitions(db, category)
+    shared = {s.spec_name: s.spec_value or "" for s in db.query(ModelSpec).filter_by(model_id=model.id)
+              .order_by(ModelSpec.id)}
+    shared = checks.current_specs(category, shared)
+    version = json.dumps([mr.clean_job_id, row_version(mr, raw), mr.task_specs, spec_version(db, model)],
+                         ensure_ascii=False, sort_keys=True)
+    return mr, raw, model, fields, shared, version
+
+
+@router.get("/items/{match_id}/task-edit")
+def task_edit_preview(match_id: int, model_id: int, db: Session = Depends(get_db),
+                      current_user: User = Depends(get_current_user)):
+    mr, raw, model, fields, shared, version = _task_edit_context(db, current_user, match_id, model_id)
+    local = mr.task_specs if mr.model_id == model.id else None
+    return dict(month=raw.month, fields=list(fields.values()), version=version,
+                shared=shared, specs={**shared, **(local or {})}, model_id=model.id)
+
+
+@router.put("/items/{match_id}/task-edit")
+def edit_task_item(match_id: int, payload: checks.TaskEdit, db: Session = Depends(get_db),
+                   current_user: User = Depends(get_current_user)):
+    mr, raw, model, fields, shared, version = _task_edit_context(db, current_user, match_id, payload.model_id, lock=True)
+    if payload.version != version:
+        raise HTTPException(409, "商品、型号或属性已变更，请重新打开修改")
+    updates = {name: value.strip() for name, value in payload.specs.items()}
+    checks.validate_fields(fields, updates)
+    local = dict(mr.task_specs or {}) if mr.model_id == model.id else {}
+    for name, value in updates.items():
+        if value == shared.get(name, ""):
+            local.pop(name, None)
+        else:
+            local[name] = value
+    values = {**shared, **local}
+    missing = [name for name, field in fields.items() if field.required and not valid_spec_value(field, values.get(name))]
+    if missing:
+        raise HTTPException(422, "请补齐必填属性：" + "、".join(missing))
+    _snapshot_prev_state(mr)
+    mr.model_id, mr.task_specs = model.id, local
+    mr.match_status, mr.matched_by, mr.match_source = "confirmed", "manual", "task_edit"
+    mr.reviewed_at = datetime.utcnow()
+    mr.review_note = mr.dispute_reason = None
+    mr.price_ref = mr.price_flag = None
+    db.query(MatchResultAttr).filter_by(match_result_id=mr.id).delete(synchronize_session=False)
+    _run_post_confirm_hooks(db, [mr.id])
+    touch_clean_job(db, mr.clean_job_id)
+    errors = checks.errors_for(checks.active_rules(db, model.category_code), values)
+    db.commit()
+    return {"id": match_id, "check_errors": errors}
+
+
 @router.get("/{clean_job_id}/summary", response_model=MatchSummary)
 def get_match_summary(
     clean_job_id: int,
@@ -502,6 +633,7 @@ def get_match_summary(
     aggregate = (
         db.query(
             func.count(MatchResult.id).label("total"),
+            func.sum(case((checks.check_filter(db, clean_job), 1), else_=0)).label("checks"),
             func.sum(case((MatchResult.match_status == "url_matched", 1), else_=0)).label("url_matched"),
             func.sum(case((MatchResult.match_status == "matched", 1), else_=0)).label("matched"),
             func.sum(case((MatchResult.match_status == "text_only", 1), else_=0)).label("text_only"),
@@ -522,7 +654,7 @@ def get_match_summary(
                 (
                     and_(
                         MatchResult.match_status.in_(("url_matched", "matched")),
-                        MatchResult.match_source.in_(("s0", "historical")),
+                        MatchResult.match_source.in_(("s0", "historical", "previous_edit")),
                     ),
                     1,
                 ),
@@ -566,6 +698,7 @@ def get_match_summary(
     return MatchSummary(
         clean_job_id=clean_job_id,
         total=count_value("total"),
+        checks=count_value("checks"),
         url_matched=count_value("url_matched"),
         precise_matched=count_value("precise_matched"),
         matched=count_value("matched"),
@@ -740,7 +873,7 @@ def list_pending(
     current_user: User = Depends(get_current_user),
 ):
     """分页查询复核队列条目。"""
-    allowed_statuses = {"pending", "text_only", "disputed", "matched", "url_matched", "confirmed", "ai_confirmed", "excluded", "ignored", "invalid_model", *STAGED_STATUSES}
+    allowed_statuses = {"pending", "text_only", "disputed", "matched", "url_matched", "confirmed", "ai_confirmed", "excluded", "ignored", "invalid_model", "checks", *STAGED_STATUSES}
     if status not in allowed_statuses:
         status = "pending"
 
@@ -777,6 +910,8 @@ def list_pending(
     )
     if status == "matched":
         q = q.filter(MatchResult.match_status.in_(["matched", "url_matched"]))
+    elif status == "checks":
+        q = q.filter(checks.check_filter(db, clean_job))
     elif status == "invalid_model":
         q = q.filter(MatchResult.match_status.in_(REVIEWABLE_MATCH_STATUSES))
         q = q.filter(or_(MatchResult.model_id.is_(None), ModelRecord.id.is_(None)))
@@ -1024,6 +1159,20 @@ def get_match_review_detail(match_id: int, db: Session = Depends(get_db), curren
             for spec in db.query(ModelSpec).filter(ModelSpec.model_id == model.id).order_by(ModelSpec.id).all()
         ]
 
+    by_name = {s["spec_name"]: s for s in model_specs}
+    if model:
+        for index, (name, value) in enumerate((mr.task_specs or {}).items(), 1):
+            by_name.setdefault(name, {"id": -index, "spec_name": name})["spec_value"] = value
+    effective = checks.current_specs(category_code, {name: spec["spec_value"] for name, spec in by_name.items()})
+    check_errors = checks.errors_for(checks.active_rules(db, category_code), effective) if (
+        model and mr.match_status in checks.CHECKABLE and category_code == _clean_job_category_code(db, mr.clean_job_id)
+    ) else []
+    state = model_spec_states(db, [model])[model.id] if model else {}
+    if model and mr.task_specs:
+        missing = [name for name, d in checks.definitions(db, category_code).items()
+                   if d.required and not valid_spec_value(d, effective.get(name))]
+        state.update(attributes_complete=not missing, missing_required_specs=missing)
+
     match_attrs = [
         {"id": attr.id, "attr_name": attr.attr_name, "attr_value": attr.attr_value, "rule_id": attr.rule_id}
         for attr in db.query(MatchResultAttr)
@@ -1052,8 +1201,11 @@ def get_match_review_detail(match_id: int, db: Session = Depends(get_db), curren
         "category_code": category_code,
         "category_name": cat.name if cat else None,
         "metadata_specs": metadata_specs,
-        "model_specs": model_specs,
-        **(model_spec_states(db, [model])[model.id] if model else {}),
+        "model_specs": list(by_name.values()),
+        "task_specs": mr.task_specs if model else None,
+        "check_errors": check_errors,
+        "month": rd.month,
+        **state,
         "match_attrs": match_attrs,
         "custom_fields": custom_fields,
         "match_status": mr.match_status,
@@ -1308,9 +1460,9 @@ def confirm_match(
 
     if payload.get("disputed"):
         dispute_reason = payload.get("reason")
-        if not isinstance(dispute_reason, str) or not dispute_reason.strip():
-            raise HTTPException(status_code=400, detail="暂存争议需填写原因")
-        if len(dispute_reason.strip()) > 500:
+        if dispute_reason is not None and not isinstance(dispute_reason, str):
+            raise HTTPException(status_code=400, detail="争议原因须为文字")
+        if len((dispute_reason or "").strip()) > 500:
             raise HTTPException(status_code=400, detail="争议原因不能超过500字")
     reason = (payload.get("reason") or "").strip() or None
 
@@ -1335,8 +1487,6 @@ def confirm_match(
         mr.reviewed_at = datetime.utcnow()
         upsert_exclusion_for_raw(db, raw, category_code, reason=reason, source="manual")
     elif payload.get("disputed"):
-        if not reason:
-            raise HTTPException(status_code=400, detail="暂存争议需填写原因")
         _snapshot_prev_state(mr)
         mr.match_status = "disputed"
         mr.matched_by = "manual"
@@ -2103,7 +2253,7 @@ def revert_match(match_id: int, db: Session = Depends(get_db), current_user: Use
 
     # 已确认的记录如果之前把 URL 映射写成新型号，撤销时不动 URL 映射库——
     # 避免误伤后来同链接的匹配；如需一并回滚需要单独在页面上处理。
-    was_model_confirmation = mr.matched_by == "llm"
+    was_model_confirmation = mr.matched_by == "llm" or mr.match_source == "task_edit" or mr.prev_task_specs is not None
     _restore_prev_state(mr)
     if was_model_confirmation:
         db.query(MatchResultAttr).filter_by(match_result_id=mr.id).delete(synchronize_session=False)
@@ -2796,6 +2946,7 @@ def transfer_match(match_id: int, payload: TransferPayload, db: Session = Depend
 
     # 归属 + 状态重置（不动 is_disabled/disable_reason，rerun 会重设 brand_identified）
     mr.clean_job_id = target_id
+    mr.task_specs = None
     mr.match_status = "pending"
     mr.model_id = None
     mr.matched_by = "auto"
@@ -2803,6 +2954,7 @@ def transfer_match(match_id: int, payload: TransferPayload, db: Session = Depend
     mr.dispute_reason = None
     mr.review_note = None
     mr.reviewed_at = None
+    mr.prev_task_specs = None
     mr.prev_match_status = None
     mr.prev_model_id = None
     mr.prev_matched_by = None

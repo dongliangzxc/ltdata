@@ -576,7 +576,7 @@ def _export_match_jobs(
             cat_code = model.category_code or ""
             cat = cat_map.get(cat_code, cat_code) or "未知品类"
             worksheet, spec_names, custom_fields = get_category_sheet(cat, cat_code)
-            model_specs = spec_map.get(mr.model_id, {})
+            model_specs = {**spec_map.get(mr.model_id, {}), **(mr.task_specs or {})}
             custom_values = page_custom_values.get(mr.id, {})
             worksheet.append(
                 [row.get(field) for field in _matched_base_field_names()]

@@ -2247,6 +2247,9 @@ export interface MatchResultOut {
 }
 
 export interface MatchReviewDetail extends MatchResultOut {
+  check_errors?: { rule: string; condition: string; field: string; expected: string; actual: string }[]
+  task_specs?: Record<string, string> | null
+  month?: number | null
   attribute_workflow?: boolean
   attributes_complete?: boolean
   missing_required_specs?: string[]

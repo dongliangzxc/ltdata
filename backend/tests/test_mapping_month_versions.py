@@ -74,18 +74,18 @@ def test_per_link_fallback_and_disabled_previous_presence(db,enabled_cache):
     old=_model(db,code='OLD9000');new=_model(db,code='NEW9000')
     undated=version(db,old);other=version(db,old,item='other');db.commit()
     keys=[('jd','123'),('jd','other')]
-    assert matcher._build_url_maps(db,{old.id,new.id},keys,202611)[0]=={('jd','123'):old.id,('jd','other'):old.id}
+    assert matcher._build_url_maps(db,{old.id,new.id},keys,202611)[0]=={}
     dated=version(db,new,202610);db.commit()
-    assert matcher._build_url_maps(db,{old.id,new.id},keys,202611)[0]=={('jd','123'):new.id,('jd','other'):old.id}
-    assert not is_mapping_enabled(undated,202611) and is_mapping_enabled(other,202611)
+    assert matcher._build_url_maps(db,{old.id,new.id},keys,202611)[0]=={('jd','123'):new.id}
+    assert not is_mapping_enabled(undated,202611) and not is_mapping_enabled(other,202611)
     dated.enablement_auto=0;dated.is_enabled=0;db.commit()
-    assert matcher._build_url_maps(db,{old.id,new.id},keys,202611)[0]=={('jd','other'):old.id}
+    assert matcher._build_url_maps(db,{old.id,new.id},keys,202611)[0]=={}
     assert dated.id not in enabled(db,202611) and undated.id not in enabled(db,202611)
     db.delete(dated);db.commit()
-    assert matcher._build_url_maps(db,{old.id,new.id},keys,202611)[0][('jd','123')]==old.id
+    assert matcher._build_url_maps(db,{old.id,new.id},keys,202611)[0]=={}
     # A different platform and a different year are independent.
     version(db,new,202610,platform='tmall');version(db,new,202510);db.commit()
-    assert matcher._build_url_maps(db,{old.id,new.id},keys,202611)[0][('jd','123')]==old.id
+    assert matcher._build_url_maps(db,{old.id,new.id},keys,202611)[0]=={}
 
 
 @pytest.mark.parametrize('month',[202611,202701])
@@ -95,10 +95,10 @@ def test_manual_exceptions_only_affect_the_selected_month_and_priority_is_stable
     dated=version(db,new,prior);other=version(db,old,202609,enablement_auto=0);db.commit()
     assert matcher._build_url_maps(db,{old.id,new.id},[('jd','123')],month)[0]=={('jd','123'):new.id}
     dated.is_enabled=0;db.commit()
-    assert matcher._build_url_maps(db,{old.id,new.id},[('jd','123')],month)[0]=={('jd','123'):old.id}
+    assert matcher._build_url_maps(db,{old.id,new.id},[('jd','123')],month)[0]=={}
     undated.enablement_auto=1;db.commit()
-    # Manual September is still explicitly available; undated automatic does not bypass prior disable.
-    assert undated.id not in enabled(db,month) and other.id in enabled(db,month)
+    # Neither September nor an undated link may bypass prior disable.
+    assert undated.id not in enabled(db,month) and other.id not in enabled(db,month)
 
 
 def test_list_count_bulk_delete_and_keyword_do_not_change_fallback_presence(client):
@@ -110,15 +110,15 @@ def test_list_count_bulk_delete_and_keyword_do_not_change_fallback_presence(clie
     scope={'category_code':'TV','processing_month':202611}
     data=client.get('/api/url-mappings',params=scope).json()
     rows={r['id']:r for r in data['items']}
-    assert not rows[ids[0]]['is_enabled'] and rows[ids[1]]['is_enabled'] and rows[ids[2]]['is_enabled']
-    assert client.get('/api/url-mappings/category-count',params={**scope,'enabled':True}).json()['count']==2
+    assert not rows[ids[0]]['is_enabled'] and rows[ids[1]]['is_enabled'] and not rows[ids[2]]['is_enabled']
+    assert client.get('/api/url-mappings/category-count',params={**scope,'enabled':True}).json()['count']==1
     # A date filter can hide the prior row without turning its undated counterpart on.
     assert client.get('/api/url-mappings',params={**scope,'keyword':'123','enabled':True}).json()['total']==1
     r=client.post('/api/url-mappings/bulk-status',json={**scope,'include_ids':[ids[1]],'is_enabled':False})
     assert r.status_code==200
     assert client.get('/api/url-mappings',params={**scope,'keyword':'123','enabled':True}).json()['total']==0
     assert client.post('/api/url-mappings/bulk-delete',json={**scope,'include_ids':[ids[1]],'expected_count':1}).status_code==200
-    assert client.get('/api/url-mappings',params={**scope,'keyword':'123','enabled':True}).json()['items'][0]['id']==ids[0]
+    assert client.get('/api/url-mappings',params={**scope,'keyword':'123','enabled':True}).json()['items']==[]
 
 
 def test_create_same_month_conflict_and_edit_collision_never_overwrite_other_month(client):

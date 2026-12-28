@@ -387,7 +387,7 @@ def test_s0_url_brand_hint_pending_skips_s4(db):
     _seed(db, brand_code="LANBIAO", model_code="LB-2023", brand_name="岚比鸥")
     _seed(db, brand_code="OTHER", model_code="NOMATCH12345")  # S4 候选，不应命中
 
-    db.add(ItemUrlMapping(enablement_auto=0,
+    db.add(ItemUrlMapping(enablement_auto=0, data_year=2025, data_month=6,
         platform="tmall", item_id="909868962326",
         item_url="https://detail.tmall.com/item.htm?id=909868962326",
         brand_code="LANBIAO", model_id=None,
@@ -440,7 +440,7 @@ def test_s0_url_brand_hint_with_model_match(db):
 
     model = _seed(db, brand_code="LANBIAO", model_code="LB-X1", brand_name="岚比鸥")
 
-    db.add(ItemUrlMapping(enablement_auto=0,
+    db.add(ItemUrlMapping(enablement_auto=0, data_year=2025, data_month=6,
         platform="tmall", item_id="111222333",
         item_url="https://detail.tmall.com/item.htm?id=111222333",
         brand_code="LANBIAO", model_id=None,
@@ -634,7 +634,7 @@ def test_s0_reuses_url_mapping_to_brand_only_model(db):
     db.add(model)
     db.flush()
 
-    db.add(ItemUrlMapping(enablement_auto=0,
+    db.add(ItemUrlMapping(enablement_auto=0, data_year=2026, data_month=8,
         platform="jd", item_id="100193155629",
         item_url="https://item.jd.com/100193155629.html",
         model_id=model.id, brand_code="小米",
@@ -667,7 +667,7 @@ def test_s0_reuses_url_mapping_to_other_brand_model(db):
     db.add(model)
     db.flush()
 
-    db.add(ItemUrlMapping(enablement_auto=0,
+    db.add(ItemUrlMapping(enablement_auto=0, data_year=2026, data_month=8,
         platform="jd", item_id="100193155630",
         item_url="https://item.jd.com/100193155630.html",
         model_id=model.id, brand_code="其他",
@@ -699,7 +699,7 @@ def test_s0_skips_url_mapping_to_out_of_category_brand_only_model(db):
     db.add(model)
     db.flush()
 
-    db.add(ItemUrlMapping(enablement_auto=0,
+    db.add(ItemUrlMapping(enablement_auto=0, data_year=2026, data_month=8,
         platform="jd", item_id="100193155631",
         item_url="https://item.jd.com/100193155631.html",
         model_id=model.id, brand_code="小米",
@@ -720,7 +720,7 @@ def test_s0_skips_url_mapping_to_out_of_category_brand_only_model(db):
     assert result.model_id is None
 
 
-def _seed_history_row(db, *, item_id, model_id, category_code, month="2026-10", platform="jd"):
+def _seed_history_row(db, *, item_id, model_id, category_code, month="2026-09", platform="jd"):
     from app.models.schemas import HistoricalMapping
 
     year, month_num = (int(part) for part in month.split("-"))

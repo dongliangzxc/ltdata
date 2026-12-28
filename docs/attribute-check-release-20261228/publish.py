@@ -11,10 +11,11 @@ def sha(p):
 def runtime(root):
     return {str(f.relative_to(root)):sha(f) for path in ('app','alembic/versions') for f in (root/path).rglob('*.py')}
 revision=git('rev-parse','HEAD')
-base=git('rev-parse','HEAD^')
+base=(out/'base.txt').read_text().strip()
 assert not git('diff','--name-only','HEAD')
 assert git('ls-remote','origin','refs/heads/main').split()[0]==revision
-assert base==(out/'base.txt').read_text().strip()
+assert git('rev-parse','HEAD~2')==base
+assert set(git('diff','--name-only','HEAD^','HEAD').splitlines())=={str(d/n) for n in ['mysql.py','publish.py','deploy.sh']}
 subprocess.run([sys.executable,d/'check.py'],check=True)
 files=git('diff','--name-only',base,revision).splitlines()
 dist=out/'dist'
@@ -41,7 +42,7 @@ cd /root/luotu/ltdata
 test "$(git rev-parse HEAD)" = {base}
 git fetch origin main
 test "$(git rev-parse origin/main)" = {revision}
-test "$(git rev-parse {revision}^)" = {base}
+test "$(git rev-parse {revision}~2)" = {base}
 release=$(mktemp -d /tmp/luotu-attribute-check-{revision[:9]}.XXXXXX)
 echo "$release"
 cat > "$release/artifacts.tar.gz"

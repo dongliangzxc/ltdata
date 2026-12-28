@@ -15,7 +15,7 @@ alembic("stamp", "attribute_checks_20261228")
 alembic("downgrade", "export_downloads_20261224")
 assert not inspect(engine).has_table("attribute_checks")
 with engine.begin() as c:
-    c.execute(text("INSERT INTO match_results(id,raw_data_id,clean_job_id,match_status) VALUES(50,99,99,'matched')"))
+    c.execute(text("INSERT INTO match_results(id,raw_data_id,clean_job_id,match_status,is_disabled) VALUES(50,99,99,'matched',0)"))
 alembic("upgrade", "head")
 assert inspect(engine).has_table("attribute_checks")
 with SessionLocal() as db:

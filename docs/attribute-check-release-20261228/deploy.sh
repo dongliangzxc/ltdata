@@ -5,7 +5,7 @@ base=$2
 release=$3
 cd /root/luotu/ltdata
 test "$(git rev-parse HEAD)" = "$base"
-test "$(git rev-parse "$revision"^)" = "$base"
+test "$(git rev-parse "$revision"~2)" = "$base"
 test -z "$(git diff HEAD --name-only)"
 src="$release/source"
 mkdir "$src" "$release/dist"

@@ -32,6 +32,8 @@ const sandbox = {
     if (name === 'antd') return { Form, Typography: { Text: container }, Radio: { Group: container }, ...Object.fromEntries(['Alert', 'Button', 'Col', 'Divider', 'Input', 'InputNumber', 'Modal', 'Row', 'Select', 'Spin'].map(k => [k, container])) }
     if (name === '@ant-design/icons') return { PlusOutlined: container }
     if (name === 'ahooks') return { useRequest: () => ({ data: extras }) }
+    if (name === './CreationSpecInput') return { default: ({ category, job, definition }) =>
+      React.createElement('input', { 'data-source': [category, job, definition.spec_name].join('/') }), __esModule: true }
     if (name === './CreateModelDialog') return { default: container, __esModule: true }
     if (name.endsWith('/CreateBrandModal') || name.endsWith('/HoverZoomImage')) return { default: () => null, __esModule: true }
     if (name.includes('/services/') || name.includes('/utils/')) return {}
@@ -57,6 +59,9 @@ for (const cleanJobId of [undefined, 123]) {
   const required = [...html.matchAll(/data-label="([^"]+)" data-required="true"/g)].map(m => m[1])
   assert.deepEqual(required, cleanJobId ? ['品牌'] : ['品牌', '产品系列', '屏幕尺寸'])
   for (const name of ['产品系列', '屏幕尺寸', '屏幕类型']) assert(html.includes('data-label="' + name + '"'))
+  for (const field of ['屏幕尺寸', '屏幕类型']) {
+    assert(html.includes(`data-source="tablet/${cleanJobId ?? ''}/${field}"`))
+  }
   assert.equal(html.includes('品类属性（选填）'), Boolean(cleanJobId))
   assert.equal(html.includes('>必填<'), !cleanJobId)
   const groups = Array.from(html.matchAll(/<div class="model-spec-grid">([\s\S]*?)<\/section><\/div>/g),

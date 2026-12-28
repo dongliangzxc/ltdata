@@ -20,11 +20,12 @@ from app.core.permissions import visible_category_codes
 from app.api.match_api import _get_visible_match_clean_job_or_404
 from app.models.database import get_db
 from app.services.model_review import model_spec_states
+from app.services.spec_suggestions import creation_spec_suggestions
 from app.models.schemas import (
     BrandRecord, BrandCategory, ModelRecord, ModelSpec, ModelAlias,
     HistoricalMapping, ItemUrlMapping, MatchRule, MatchResult,
     ModelIn, ModelOut, ModelSpecOut, ModelAliasOut,
-    CategoryExtraField, CategoryExtraFieldOut,
+    CategoryExtraField, CategoryExtraFieldOut, MetadataSpec,
     PaginatedResponse, Category, User,
 )
 from app.services.import_helper import save_tmp_file, read_columns, find_best_template, col_fingerprint
@@ -983,6 +984,35 @@ def bulk_delete_models_by_category(
     return {"category_code": code, "deleted": deleted}
 
 
+def _creation_category(db, current_user, clean_job_id, requested_category):
+    category = requested_category
+    if clean_job_id is not None:
+        job = _get_visible_match_clean_job_or_404(db, current_user, clean_job_id)
+        category = job.category_code or job.dispatch_category_code
+        if not category or not category.strip():
+            raise HTTPException(422, "任务缺少品类，请先补全任务品类")
+        if requested_category is not None and requested_category.strip().lower() != category.strip().lower():
+            raise HTTPException(422, "新建型号必须属于当前任务品类")
+    _ensure_model_category_visible(db, current_user, category)
+    return _canonical_category_code(db, category)
+
+
+@router.get("/spec-suggestions")
+def suggest_creation_specs(
+    category_code: str = Query(..., min_length=1, max_length=100),
+    spec_name: str = Query(..., min_length=1, max_length=200),
+    keyword: str = Query("", max_length=200),
+    clean_job_id: int | None = Query(None, gt=0),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    category = _creation_category(db, current_user, clean_job_id, category_code)
+    definition = db.query(MetadataSpec).filter_by(category_code=category, spec_name=spec_name).first()
+    if not definition:
+        raise HTTPException(422, "当前品类未定义此属性")
+    return {"items": creation_spec_suggestions(db, definition, keyword)}
+
+
 @router.get("/{model_id}", response_model=ModelOut)
 def get_model(
     model_id: int,
@@ -1031,16 +1061,7 @@ def create_model(
     current_user: User = Depends(get_current_user),
     clean_job_id: int | None = None,
 ):
-    category = payload.category_code
-    if clean_job_id is not None:
-        job = _get_visible_match_clean_job_or_404(db, current_user, clean_job_id)
-        category = job.category_code or job.dispatch_category_code
-        if not category or not category.strip():
-            raise HTTPException(422, "任务缺少品类，请先补全任务品类")
-        if payload.category_code is not None and payload.category_code.strip().lower() != category.strip().lower():
-            raise HTTPException(422, "新建型号必须属于当前任务品类")
-    _ensure_model_category_visible(db, current_user, category)
-    category_code = _canonical_category_code(db, category)
+    category_code = _creation_category(db, current_user, clean_job_id, payload.category_code)
 
     if (clean_job_id is None and "series" in _required_extra_field_keys(db, category_code)
             and not _normalize_optional_text(payload.series)):

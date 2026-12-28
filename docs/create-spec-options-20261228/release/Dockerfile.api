@@ -1,0 +1,4 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY backend/app/api/models_api.py /app/app/api/
+COPY backend/app/services/spec_suggestions.py /app/app/services/

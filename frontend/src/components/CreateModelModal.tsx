@@ -16,6 +16,7 @@ import {
   type ModelItem,
   type ModelSpecPayload,
 } from '../services/api'
+import CreationSpecInput from './CreationSpecInput'
 import CreateModelDialog from './CreateModelDialog'
 import CreateBrandModal from './CreateBrandModal'
 import HoverZoomImage from './HoverZoomImage'
@@ -150,7 +151,7 @@ export default function CreateModelModal({
         })
     }
     return () => { metadataSeqRef.current += 1 }
-  }, [open, selectedCategoryCode, metadataRetry, form])
+  }, [open, selectedCategoryCode, cleanJobId, metadataRetry, form])
 
   // 清洗只放宽新建表单，后续属性完整性仍由原品类定义决定。
   const specGroups = isCleanTask
@@ -429,13 +430,14 @@ export default function CreateModelModal({
                   <div className="model-spec-grid">
                     {fields.map(spec => (
                       <Form.Item
-                        key={`${selectedCategoryCode}:${spec.id}`}
+                        key={`${cleanJobId}:${selectedCategoryCode}:${spec.id}`}
                         label={spec.spec_name}
                         name={['spec_values', spec.spec_name]}
                         preserve={false}
                         rules={required ? [{ required: true, whitespace: true, message: `请填写${spec.spec_name}` }] : []}
                       >
-                        <Input placeholder={required ? `请填写${spec.spec_name}` : '不填写也可创建'} />
+                        <CreationSpecInput category={selectedCategoryCode} job={cleanJobId}
+                          definition={spec} disabled={saving || !open} />
                       </Form.Item>
                     ))}
                   </div>

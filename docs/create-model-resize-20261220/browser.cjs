@@ -83,6 +83,8 @@ async function run() {
   await pickBrand()
   await field('型号码').fill('DRAFT')
   await field('产品类型').fill('草稿')
+  // End the suggestion search before measuring requests caused by resizing.
+  await field('型号码').click()
   await page.waitForLoadState('networkidle')
   const count = results.requests.length
   await field('产品类型').hover()

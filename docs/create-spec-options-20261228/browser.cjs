@@ -1,0 +1,286 @@
+const path = require('node:path')
+const fs = require('node:fs')
+const assert = require('node:assert/strict')
+const { chromium } = require(process.env.QA_PLAYWRIGHT || path.join(require('node:os').homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'))
+const root = path.resolve(__dirname, '../..')
+const out = process.env.QA_OUTPUT_DIR || path.join(root,'outputs/create-spec-options-20261228')
+const {url, ids} = JSON.parse(fs.readFileSync(path.join(out,'environment.json')))
+assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/)
+const results = {checks:[], requests:[], errors:[]}
+let page, browser
+const contexts = []
+const shot = name => page.screenshot({path:path.join(out,name+'.png'), animations:'disabled'})
+const modal = () => page.getByRole('dialog',{name:'新建型号',exact:true})
+const field = name => modal().getByLabel(name,{exact:true})
+const button = () => modal().locator('.ant-modal-footer button.ant-btn-primary')
+const dropdown = () => page.locator('.ant-select-dropdown:visible:not(.ant-slide-up-leave)')
+const select = name => field(name).locator('xpath=ancestor::div[contains(@class,"ant-select-selector")]')
+const brand = () => field('品牌')
+const pick = async (name,value) => {
+  await select(name).click()
+  await dropdown().getByText(value,{exact:true}).click()
+  await page.locator('.ant-select-dropdown:visible').waitFor({state:'hidden'})
+}
+const category = value => pick('品类',value)
+const cancel = async () => {
+  await modal().locator('.ant-modal-close').click()
+  await modal().waitFor({state:'hidden'})
+}
+const api = (endpoint, data) => page.evaluate(async ({endpoint,data}) => {
+  const response = await fetch('/api/'+endpoint,{headers:{Authorization:'Bearer '+localStorage.getItem('token'),'Content-Type':'application/json'},
+    method:data?'POST':'GET',body:JSON.stringify(data)})
+  return {status:response.status,body:await response.json()}
+},{endpoint,data})
+const detail = async row => (await api('match/items/'+row.id+'/review-detail')).body
+const waitPost = endpoint => page.waitForResponse(r=>new URL(r.url()).pathname==='/api/'+endpoint && r.request().method()==='POST')
+const open = async () => {
+  await page.goto(url+'/models')
+  await page.getByRole('button',{name:/新增型号/}).click()
+  await modal().waitFor()
+}
+const task = async (job,tab) => {
+  await page.goto(url+'/match?job_id='+ids[job].job)
+  await page.getByRole('tab',{name:new RegExp('^'+tab)}).click()
+}
+const single = async () => {
+  await task('xr','已匹配')
+  await page.getByText(ids.xr.rows[0].title,{exact:true}).first().click()
+  await page.getByRole('button',{name:/新建型号/}).click()
+  await field('产品类型').waitFor()
+  await modal().getByText('商品图片',{exact:true}).waitFor()
+}
+async function login(user) {
+  const context = await browser.newContext({viewport:{width:1620,height:1040}})
+  contexts.push({context,user})
+  await context.tracing.start({screenshots:false,snapshots:true})
+  page = await context.newPage()
+  page.setDefaultTimeout(45000)
+  page.on('pageerror', error=>results.errors.push(error.message))
+  page.on('response', r=>{
+    if(r.status()>=500) results.errors.push(r.url())
+    const u = new URL(r.url())
+    if(u.pathname==='/api/models/spec-suggestions' && r.request().method()==='GET')
+      results.requests.push({user,...Object.fromEntries(u.searchParams),status:r.status()})
+  })
+  await page.goto(url+'/login')
+  await page.getByPlaceholder('用户名').fill(user)
+  await page.getByPlaceholder('密码').fill('LocalAudit123!')
+  await page.getByRole('button',{name:/登\s*录/}).click()
+  await page.waitForURL(u=>u.pathname!='/login')
+}
+async function check(name, fn) {
+  console.log('RUN',name)
+  const record = {name}
+  results.checks.push(record)
+  record.evidence = await fn()
+  record.passed = true
+  console.log('PASS',name)
+}
+const option = text => dropdown().locator('.ant-select-item-option-content').getByText(text,{exact:true})
+const start = async () => {
+  await page.getByRole('button',{name:/新建型号/}).last().click()
+  await modal().waitFor()
+}
+const submit = async (status=200) => {
+  const post = waitPost('models')
+  await button().click()
+  const response = await post
+  assert.equal(response.status(),status)
+  if(status===200) await modal().waitFor({state:'hidden'})
+  return response.json()
+}
+const suggest = (field,keyword='',category='tablet',job=ids.main.job) =>
+  api('models/spec-suggestions?'+new URLSearchParams({category_code:category,spec_name:field,keyword,clean_job_id:job}))
+const pattern = '**/api/models/spec-suggestions?**'
+async function run(){
+  await login('audit_admin')
+  await check('C1 有图单条、空词、搜索、点选、清空、新增及选用', async()=>{
+    await single()
+    await pick('品牌','验收品牌')
+    await field('型号码').fill('QA-XR')
+    assert.equal(results.requests.length,0)
+    const input=field('产品类型')
+    await input.click()
+    await option('智能眼镜').waitFor()
+    await shot('01-browse')
+    await input.fill('眼镜')
+    await option('新增「眼镜」').waitFor()
+    await option('智能眼镜').click()
+    assert.equal(await input.inputValue(),'智能眼镜')
+    await input.hover()
+    await modal().locator('.ant-input-clear-icon:visible').first().click()
+    assert.equal(await input.inputValue(),'')
+    await input.fill(' 轻量眼镜 ')
+    await option('新增「轻量眼镜」').waitFor()
+    await shot('02-add')
+    assert.deepEqual((await suggest('产品类型','轻量','vrar',ids.xr.job)).body.items,[])
+    await option('新增「轻量眼镜」').click()
+    const model=await submit()
+    assert.equal(model.attributes_complete,true)
+    const item=ids.xr.rows[0]
+    assert.equal((await detail(item)).match_status,'matched')
+    const confirm=page.waitForResponse(r=>r.url().includes('/api/match/confirm/'+item.id)&&r.request().method()==='PUT')
+    await page.getByRole('button',{name:'选用并完成',exact:true}).click()
+    assert.equal((await confirm).status(),200)
+    const saved=await detail(item)
+    assert.equal(saved.match_status,'confirmed')
+    assert.equal(saved.model_id,model.id)
+    return {model:model.id,specs:model.specs,status:saved.match_status}
+  })
+  await check('C2 重新打开另一商品检索新值、保留原值',async()=>{
+    await task('xr','待确认')
+    await page.getByText(ids.xr.rows[1].title,{exact:true}).first().click()
+    await start()
+    await field('产品类型').click()
+    await option('智能眼镜').waitFor()
+    await option('轻量眼镜').click()
+    assert.equal(await field('产品类型').inputValue(),'轻量眼镜')
+    await cancel()
+  })
+  await check('D1 旧请求晚到、切换品类、取消、无字段',async()=>{
+    await open()
+    await category('智能平板（tablet）')
+    let unblock,mark
+    const gate=new Promise(resolve=>unblock=resolve)
+    const started=new Promise(resolve=>mark=resolve)
+    await page.route(pattern,async route=>{mark(); await gate; await route.continue()},{times:1})
+    await field('处理器').click()
+    await started
+    await category('投影（projector）')
+    await field('亮度').click()
+    await option('2000').waitFor()
+    const old=page.waitForResponse(r=>r.url().includes('/models/spec-suggestions')&&new URL(r.url()).searchParams.get('spec_name')==='处理器')
+    unblock()
+    assert.equal((await old).status(),200)
+    await option('2000').waitFor()
+    assert.equal(await option('验收芯片').count(),0)
+    await category('No fields（empty）')
+    await modal().getByText(/当前品类没有配置规格字段/).waitFor()
+    await cancel()
+  })
+  await check('D2 断网可手填，长值不请求，重试恢复',async()=>{
+    await open()
+    await category('智能平板（tablet）')
+    await page.route(pattern,r=>r.abort('failed'),{times:1})
+    await field('处理器').click()
+    await modal().getByText(/候选加载失败/).waitFor()
+    const before=results.requests.length
+    await field('处理器').fill('长'.repeat(201))
+    await option('新增「'+'长'.repeat(201)+'」').waitFor()
+    assert.equal(results.requests.length,before)
+    await field('处理器').fill('芯')
+    await option('验收芯片').waitFor()
+    await cancel()
+  })
+  await check('E 管理入口校验、数值、键盘、枚举、重复冲突及重试',async()=>{
+    await open()
+    await category('智能平板（tablet）')
+    await pick('品牌','验收品牌')
+    await field('产品系列').fill('完整系列')
+    await field('型号码').fill('8+256G')
+    await field('处理器').fill('  ')
+    await button().click()
+    await modal().getByText('请填写处理器',{exact:true}).waitFor()
+    await field('处理器').fill('芯')
+    await option('验收芯片').waitFor()
+    await field('处理器').press('ArrowDown')
+    await field('处理器').press('Enter')
+    assert.equal(await field('处理器').inputValue(),'验收芯片')
+    await field('屏幕尺寸').click()
+    await option('11').click()
+    await field('屏幕类型').fill('全新屏')
+    await modal().getByText(/超出枚举范围/).waitFor()
+    await field('屏幕类型').fill('')
+    await option('OLED').waitFor()
+    await shot('03-enum')
+    await option('OLED').click()
+    await submit(409)
+    assert.equal(await field('屏幕类型').inputValue(),'OLED')
+    await field('型号码').fill('QA-TAB')
+    const created=await submit()
+    const data=await api('models/'+created.id)
+    assert.equal(data.body.attributes_complete,true)
+    assert.deepEqual(Object.fromEntries(data.body.specs.map(s=>[s.spec_name,s.spec_value])),{'处理器':'验收芯片','屏幕尺寸':'11','屏幕类型':'OLED'})
+    return data.body.specs
+  })
+  await check('F1 失效重选、一键确认、型号视图候选与取消', async()=>{
+    await task('busy','型号失效')
+    await page.getByRole('button',{name:'批量重新指定型号',exact:true}).click()
+    await start()
+    await field('处理器').click()
+    await option('验收芯片').click()
+    await cancel()
+    await task('main','待确认')
+    await page.locator('.ant-list-item input[type=checkbox]').first().check()
+    await page.getByRole('button',{name:/一键确认/}).click()
+    await start()
+    await field('屏幕类型').click()
+    await option('OLED').click()
+    await cancel()
+    await page.goto(url+'/match?job_id='+ids.shared.job+'&view=models')
+    await page.getByRole('button',{name:/^(选择型号|更换型号)$/}).first().click()
+    await start()
+    await field('处理器').click()
+    await option('验收芯片').click()
+    await cancel()
+    await page.getByRole('dialog',{name:/为 .* 条商品设置型号/}).waitFor()
+  })
+  await check('H 站内搜索和完整手册下载',async()=>{
+    await page.goto(url+'/manual')
+    await page.getByRole('textbox',{name:'搜索使用手册'}).fill('产品属性库')
+    for(const id of ['models','model-review']) await page.locator('#'+id).getByText(/产品属性库/).first().waitFor()
+    await page.locator('#models').getByText(/产品属性库/).first().scrollIntoViewIfNeeded()
+    await shot('04-manual')
+    const download=page.waitForEvent('download')
+    await page.getByRole('button',{name:'下载完整手册'}).click()
+    const file=path.join(out,'spec-manual.md')
+    await (await download).saveAs(file)
+    assert(fs.readFileSync(file).equals(fs.readFileSync(fs.existsSync(path.join(out,'built-manual.md')) ? path.join(out,'built-manual.md') : path.join(root,'docs/使用手册.md'))))
+  })
+  await login('audit_processor')
+  await check('B1 限定平板工作台、跨任务权限和只补型号',async()=>{
+    await task('main','待确认')
+    await page.getByText(ids.main.rows[0].title,{exact:true}).first().click()
+    await start()
+    await pick('品牌','验收品牌')
+    await field('处理器').click()
+    await option('验收芯片').click()
+    await modal().getByText('只补型号',{exact:true}).click()
+    await field('处理器').waitFor({state:'hidden'})
+    await modal().getByText('补型号并补属性',{exact:true}).click()
+    assert.equal(await field('处理器').inputValue(),'')
+    await field('处理器').fill('不可保存')
+    await modal().getByText('只补型号',{exact:true}).click()
+    await field('型号码').fill('QA-ONLY')
+    const model=await submit()
+    assert.deepEqual(model.specs,[])
+    assert.equal(model.attributes_complete,false)
+    assert.equal((await suggest('处理器','不可保存')).body.items.length,0)
+    assert.equal((await suggest('产品类型','','vrar',ids.xr.job)).status,404)
+    assert.equal((await api('models/spec-suggestions?category_code=vrar&spec_name=产品类型')).status,403)
+    assert.equal((await suggest('产品类型','','vrar')).status,422)
+    assert.equal((await page.request.get(url+'/api/models/spec-suggestions?category_code=tablet&spec_name=处理器')).status(),401)
+    return {specs:model.specs,missing:model.missing_required_specs}
+  })
+  await login('audit_none')
+  await check('B2 无工作台权限不可查询和创建',async()=>{
+    await page.goto(url+'/models')
+    assert.equal((await suggest('处理器')).status,403)
+    assert.equal((await api('models',{category_code:'tablet',brand_code:'AUDIT',model_code:'QA-DENIED'})).status,403)
+    assert.equal(await page.getByRole('button',{name:/新增型号/}).count(),0)
+  })
+  assert.deepEqual(results.errors,[])
+}
+;(async()=>{
+  browser=await chromium.launch({executablePath:process.env.QA_CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,timeout:120000})
+  try { await run() }
+  catch(error) {
+    results.failure=error.stack
+    if(page) await shot('failure')
+    throw error
+  } finally {
+    fs.writeFileSync(path.join(out,'spec-results.json'),JSON.stringify(results,null,2))
+    for(const {context,user} of contexts) await context.tracing.stop({path:path.join(out,user+'.zip')})
+    await browser.close()
+  }
+})().catch(error=>{console.error(error);process.exitCode=1})

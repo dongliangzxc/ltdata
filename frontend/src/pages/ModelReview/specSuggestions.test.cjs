@@ -14,3 +14,26 @@ const m={};new Function('exports',ts.transpileModule(fs.readFileSync(path.join(_
  assert.deepEqual(m.enumValues('A，B; A\nC；'),['A','B','C']);assert.deepEqual(m.enumValues(null),[]);
  console.log('Spec suggestions: debounce, racing responses, clearing, disposal, failure and enum tokens passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+;(async () => {
+  const requests = [], results = []
+  let run
+  const search = m.createSpecSearch(keyword => new Promise(resolve => requests.push({ keyword, resolve })),
+    values => results.push(values), () => assert.fail('Unexpected error'), fn => { run = fn; return 1 }, () => { run = undefined })
+  search.search('', true)
+  run()
+  assert.equal(requests[0].keyword, '', 'focus can browse without a model')
+  search.search(' 盒 ', true)
+  requests[0].resolve(['旧候选'])
+  await Promise.resolve()
+  assert.deepEqual(results.at(-1), [])
+  run()
+  assert.equal(requests[1].keyword, '盒')
+  search.cancel()
+  requests[1].resolve(['前一个任务'])
+  await Promise.resolve()
+  assert.deepEqual(results.at(-1), [])
+  search.search(' ', false)
+  assert.equal(run, undefined, 'old editor never browses on empty search')
+  console.log('Create dialog browse, search, stale and cross-task isolation passed')
+})().catch(error => { console.error(error); process.exitCode = 1 })

@@ -1270,6 +1270,9 @@ export const previewModels = (formData: FormData) =>
 export const listModels = (params: Record<string, unknown>) =>
   api.get<PaginatedResponse<ModelItem>>('/models', { params })
 export const getModelDetail = (id: number) => api.get<ModelItem>(`/models/${id}`)
+export const getCreationSpecSuggestions = (params: {
+  category_code: string; spec_name: string; keyword: string; clean_job_id?: number | null
+}) => api.get<{ items: string[] }>('/models/spec-suggestions', { params })
 export const createModel = (data: CreateModelPayload, cleanJobId?: number | null) =>
   api.post<ModelItem>('/models', data, { params: { clean_job_id: cleanJobId } })
 export const updateModel = (id: number, data: CreateModelPayload) => api.put<ModelItem>(`/models/${id}`, data)

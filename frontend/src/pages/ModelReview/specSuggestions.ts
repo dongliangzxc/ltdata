@@ -7,15 +7,15 @@ export function createSpecSearch(load: (query: string) => Promise<string[]>,
   function cancel() { sequence += 1; if (timer !== undefined) unschedule(timer); timer = undefined }
   return {
     cancel,
-    search(query: string) {
+    search(query: string, browse = false) {
       cancel()
       const current = sequence
       result([])
-      if (!query.trim() || query.trim().length > 200) return
+      if ((!browse && !query.trim()) || query.trim().length > 200) return
       timer = schedule(() => {
         void load(query.trim()).then(values => { if (sequence === current) result(values) })
           .catch(() => { if (sequence === current) failure() })
-      }, 300)
+      }, browse && !query.trim() ? 0 : 300)
     },
   }
 }

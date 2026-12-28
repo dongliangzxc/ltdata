@@ -190,9 +190,9 @@ async function run() {
   const bm = page.getByRole('dialog',{name:'新建品牌',exact:true})
   await bm.locator('#brand_code').fill('QA_NEW')
   await bm.getByLabel('品牌名称',{exact:true}).fill('测试新品牌')
-  const newBrand = post('brands')
+  const newBrand = post('brands/for-model')
   await bm.locator('.ant-modal-footer button.ant-btn-primary').click()
-  assert.equal((await newBrand).status(),201)
+  assert.equal((await newBrand).status(),200)
   await bm.waitFor({state:'hidden'})
   await modal().getByText('测试新品牌',{exact:true}).waitFor()
   const before = result.requests.length

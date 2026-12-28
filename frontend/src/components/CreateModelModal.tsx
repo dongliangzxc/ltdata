@@ -426,20 +426,19 @@ export default function CreateModelModal({
                     <Text type="secondary">当前品类无{required ? '必填' : '选填'}规格属性。</Text>
                   </div>
                 ) : (
-                  <Row gutter={12} style={{ marginTop: 4 }}>
+                  <div className="model-spec-grid">
                     {fields.map(spec => (
-                      <Col span={12} key={`${selectedCategoryCode}:${spec.id}`}>
-                        <Form.Item
-                          label={spec.spec_name}
-                          name={['spec_values', spec.spec_name]}
-                          preserve={false}
-                          rules={required ? [{ required: true, whitespace: true, message: `请填写${spec.spec_name}` }] : []}
-                        >
-                          <Input placeholder={required ? `请填写${spec.spec_name}` : '不填写也可创建'} />
-                        </Form.Item>
-                      </Col>
+                      <Form.Item
+                        key={`${selectedCategoryCode}:${spec.id}`}
+                        label={spec.spec_name}
+                        name={['spec_values', spec.spec_name]}
+                        preserve={false}
+                        rules={required ? [{ required: true, whitespace: true, message: `请填写${spec.spec_name}` }] : []}
+                      >
+                        <Input placeholder={required ? `请填写${spec.spec_name}` : '不填写也可创建'} />
+                      </Form.Item>
                     ))}
-                  </Row>
+                  </div>
                 )}
               </div>
             ))

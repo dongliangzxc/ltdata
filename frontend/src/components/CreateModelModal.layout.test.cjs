@@ -59,4 +59,13 @@ for (const cleanJobId of [undefined, 123]) {
   for (const name of ['产品系列', '屏幕尺寸', '屏幕类型']) assert(html.includes('data-label="' + name + '"'))
   assert.equal(html.includes('品类属性（选填）'), Boolean(cleanJobId))
   assert.equal(html.includes('>必填<'), !cleanJobId)
+  const groups = Array.from(html.matchAll(/<div class="model-spec-grid">([\s\S]*?)<\/section><\/div>/g),
+    group => Array.from(group[1].matchAll(/data-label="([^"]+)"/g), m => m[1]))
+  assert.deepEqual(groups, cleanJobId ? [['屏幕尺寸', '屏幕类型']] : [['屏幕尺寸'], ['屏幕类型']])
 }
+const css = fs.readFileSync(path.join(__dirname, 'CreateModelDialog.css'), 'utf8')
+const grid = css.match(/\.model-spec-grid\s*\{([^}]+)\}/)[1]
+assert.match(grid, /display:\s*grid/)
+assert.match(grid, /repeat\(auto-fill, minmax\(min\(100%, 220px\), 1fr\)\)/)
+assert.match(grid, /column-gap:\s*12px/)
+console.log('Responsive category specs retain task order and catalog groups')

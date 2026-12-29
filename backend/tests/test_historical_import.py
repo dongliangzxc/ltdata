@@ -2229,3 +2229,63 @@ def test_headers_does_not_reuse_model_from_other_category(db, tmp_path, monkeypa
     assert stats["auto_create_model_count"] == 1
     assert db.query(ModelRecord).filter(ModelRecord.category_code == "headphone").count() == 1
     assert db.query(ModelRecord).filter(ModelRecord.category_code == "router").count() == 0
+
+
+def test_overseas_history_placeholder_codes_are_not_model_identities(db, tmp_path, monkeypatch):
+    from app.api.historical_api import settings
+
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
+    db.add(Category(code="air", name="空净"))
+    for code in ("无", "待补"):
+        for series in ("S1", "S2"):
+            db.add(ModelRecord(category_code="air", brand_code="AIR", series=series,
+                               model_code=code, model_name=code))
+    db.commit()
+    client = _client(db)
+    base = {"商场": "虾皮", "年": 2026, "月": 3, "品牌码": "AIR", "品类码": "air"}
+    rows = [dict(base, 标题=f"商品{i}", 型号码=code, 型号=name,
+                 网址=f"https://shopee.com.my/product/20001/{123450+i}")
+            for i, (code, name) in enumerate([
+                (" 无 ", "无"), ("待补", "待补"), ("待补型号", "待补型号-air"),
+                ("无", None), (None, "待补"), ("无", "待补"),
+            ])]
+    rows[-1]["品牌码"] = None
+    rows[-2]["品牌码"] = "OTHER"
+    body = client.post("/api/historical/headers", files={"file": ("空净.xlsx", _history_excel(rows))}).json()
+    assert body["stats"]["auto_create_model_count"] == 0
+    payload = {key: body[key] for key in ("sheet_name", "mapping", "temp_file_id", "category_code")}
+    result = client.post("/api/historical/confirm", json=payload).json()
+    assert result["errors"] == []
+    assert result["created"] == len(rows)
+    assert db.query(ModelRecord).count() == 4
+    history = db.query(HistoricalMapping).order_by(HistoricalMapping.item_id).all()
+    assert all(h.model_id is None and h.model_code is None for h in history)
+    assert history[0].brand_code_raw == "AIR" and history[0].model_code_raw == "无"
+    assert history[0].raw_payload["型号"] == "无" and history[0].item_url == rows[0]["网址"]
+
+
+def test_placeholder_in_one_field_preserves_real_identity_and_ambiguity(db):
+    from app.api.historical_api import _import_historical_dataframe, _preview_stats
+
+    model = _seed_model(db, model_name="无绳 Mini")
+    for series in ("A", "B"):
+        db.add(ModelRecord(brand_code="DJI", category_code="sports_camera", series=series,
+                           model_code="REAL", model_name=series))
+    db.commit()
+    df = pd.DataFrame([{"商场": "amazon", "年": 2026, "月": 3, "标题": str(i),
+                        "品牌码": "DJI", "品类码": "sports_camera", "型号码": code, "型号": name}
+                       for i, (code, name) in enumerate([
+                           ("无", "无绳 Mini"), ("QH-001", "待补"), ("NEW", "无"),
+                           ("待补", "无"), ("REAL", "待补"),
+                       ])])
+    assert _preview_stats(db, df)["auto_create_model_count"] == 1
+    result = _import_historical_dataframe(db, df, "air.xls")
+    assert result["errors"] == [{"row": 6, "reason": "型号码「REAL」匹配到多个型号"}]
+    history = db.query(HistoricalMapping).order_by(HistoricalMapping.item_name).all()
+    assert [h.model_id for h in history[:2]] == [model.id, model.id]
+    assert history[2].model.model_name == history[2].model_code == "NEW"
+    assert history[3].model_id is None
+    df.loc[3, "型号码"] = "QH-001"
+    assert _import_historical_dataframe(db, df.iloc[[3]], "补录.xls")["updated"] == 1
+    assert db.query(HistoricalMapping).filter_by(item_name="3").one().model_id == model.id
+    assert db.query(HistoricalMapping).count() == 4

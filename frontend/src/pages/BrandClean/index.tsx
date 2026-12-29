@@ -353,6 +353,9 @@ export default function BrandCleanPage() {
             ? <Tag color="blue">{formatText(row.model_brand_code)}{row.model_brand_name ? ` ${row.model_brand_name}` : ''}</Tag>
             : formatText(row.brand_std)}
           {row.brand_std_manual && <Tag color="green">品牌已确认</Tag>}
+          {row.history_brand && <Text type="secondary" style={{ overflowWrap: 'anywhere' }}>
+            上月历史品牌参考：{row.history_brand}
+          </Text>}
         </Space>
       ),
     },

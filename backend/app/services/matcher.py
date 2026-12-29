@@ -64,6 +64,7 @@ from datetime import datetime
 
 from sqlalchemy import Select, and_, func, or_
 from sqlalchemy.orm import Session
+from app.services.history_identity import is_pending_model_value
 from app.services.rawdata_cache import cached_value
 from app.services.url_mapping_enablement import enabled_expression, mapping_priority, previous_month
 
@@ -317,9 +318,6 @@ def _is_generic_brand_code(s: str | None) -> bool:
     return _is_placeholder_code(s) or _norm(s) in _GENERIC_BRAND_CODES
 
 
-_PENDING_MODEL_NAMES = {"待补", "待补型号"}
-
-
 def _is_pending_placeholder_model(m: ModelRecord) -> bool:
     """历史导入生成的「待补」型号不是真实型号，不能算已匹配。"""
     code = _norm(m.model_code)
@@ -327,9 +325,9 @@ def _is_pending_placeholder_model(m: ModelRecord) -> bool:
     dash_only = bool(code) and set(code) == {"-"}
     return (
         dash_only
-        or name in _PENDING_MODEL_NAMES
-        or code in _PENDING_MODEL_NAMES
-        or code.startswith("待补型号-")
+        or is_pending_model_value(code)
+        or name in {"待补", "待补型号"}
+        or (not code and name == "无")
     )
 
 
@@ -499,6 +497,43 @@ def _history_platform_expr(db: Session):
     if bind is not None and bind.dialect.name == "sqlite":
         return func.lower(HistoricalMapping.platform)
     return HistoricalMapping.platform
+
+
+def history_brand_references(db: Session, category_code: str | None, rows: list) -> dict[int, str]:
+    """只清洗品牌按页查上月参考。历史无国家列，要求完整链接一致，不按标题猜品牌。"""
+    if not category_code:
+        return {}
+    keys = {
+        row.raw_data_id: [((row.platform or "").lower(), row.item_url, *period)
+                          for period in _period_candidates(row)]
+        for row in rows if row.platform and row.item_url
+    }
+    wanted = {key for group in keys.values() for key in group}
+    if not wanted:
+        return {}
+    h = HistoricalMapping
+    records = db.query(
+        h.platform, h.item_url, h.year, h.month_num, h.week, h.brand_code_raw, h.brand_raw,
+    ).filter(
+        h.category_code == category_code,
+        _history_platform_expr(db).in_({k[0] for k in wanted}),
+        h.item_url.in_({k[1] for k in wanted}),
+        h.month.in_({f"{k[2]:04d}-{k[3]:02d}" for k in wanted}),
+    )
+    brands = {}
+    for record in records:
+        key = (record.platform.lower(), record.item_url, record.year, record.month_num, record.week)
+        brand = (record.brand_code_raw or record.brand_raw or "").strip()
+        if key in wanted and not _is_generic_brand_code(brand):
+            brands.setdefault(key, set()).add(brand)
+    result = {}
+    for raw_id, periods in keys.items():
+        for key in periods:
+            if key in brands:
+                if len(brands[key]) == 1:
+                    result[raw_id] = next(iter(brands[key]))
+                break
+    return result
 
 
 def _build_history_index(db: Session, ctx: MatchContext, rows: list) -> None:

@@ -304,3 +304,57 @@ def test_s04_still_runs_when_item_not_in_historical(db):
     assert mr is not None
     assert mr.match_source == "s4"
     assert mr.model_id == long_model.id
+
+
+def test_legacy_none_placeholder_cannot_confirm_history(db):
+    job_id, model_id = _seed(db, item_name="air purifier")
+    placeholder = db.get(ModelRecord, model_id)
+    placeholder.model_code = "无"
+    placeholder.model_name = "无"
+    _add_history(db, model_id=model_id, model_code="无")
+    db.commit()
+    run_match(db, job_id)
+    result = db.query(MatchResult).filter_by(clean_job_id=job_id).one()
+    assert (result.match_status, result.model_id) == ("pending", None)
+
+
+def test_brand_history_reference_is_scoped_batched_and_read_only(db):
+    from sqlalchemy import event
+    from app.services.matcher import history_brand_references
+
+    job_id, _ = _seed(db, item_url="https://item.jd.com/12345.html", month=202701)
+    cd = db.query(CleanedDataRecord).filter_by(clean_job_id=job_id).one()
+    cd.brand_std = "MANUAL"
+    hist = _add_history(db, item_url=cd.item_url, year=2026, month_num=12)
+    hist.brand_code_raw = "PREVIOUS"
+    week = _add_history(db, item_url=cd.item_url, year=2026, month_num=12, week="2")
+    week.brand_raw = "WEEK"
+    db.flush()
+    other = CleanedDataRecord(raw_data_id=22, platform="jd", month=202701, item_url=cd.item_url, week="2")
+    excluded = [
+        CleanedDataRecord(raw_data_id=i, platform=platform, month=month, item_url=url, item_name=cd.item_name)
+        for i, (platform, month, url) in enumerate([
+            ("tmall", 202701, cd.item_url), ("jd", 202612, cd.item_url),
+            ("jd", None, cd.item_url), ("jd", 202701, None),
+            ("jd", 202701, "https://item.jd.com/other.html"),
+        ], start=30)
+    ]
+    queries = []
+    def track(conn, cursor, statement, parameters, context, executemany):
+        if "FROM historical_mappings" in statement:
+            queries.append(statement)
+
+    event.listen(db.bind, "before_cursor_execute", track)
+    try:
+        assert history_brand_references(db, "soundbar", [cd, other, *excluded]) == {
+            cd.raw_data_id: "PREVIOUS", 22: "WEEK",
+        }
+        assert len(queries) == 1
+    finally:
+        event.remove(db.bind, "before_cursor_execute", track)
+    assert history_brand_references(db, "other", [cd]) == {}
+    assert history_brand_references(db, None, [cd]) == {}
+    conflict = _add_history(db, item_url=cd.item_url, year=2026, month_num=12)
+    conflict.brand_raw = "SECOND"
+    assert history_brand_references(db, "soundbar", [cd]) == {}
+    assert cd.brand_std == "MANUAL"

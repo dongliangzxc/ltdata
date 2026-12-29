@@ -18,6 +18,7 @@ import {
   deleteHistoricalBatch,
   startHistoricalExportJob,
   getHistoricalExportJob,
+  downloadHistoricalExport,
   downloadHistoricalTemplate,
   type HistoricalBatchItem,
   type HistoricalExportJob,
@@ -248,19 +249,22 @@ function ImportTab() {
         setExportJob(current)
       }
       if (current.status === 'done' && current.download_url) {
+        const { data } = await downloadHistoricalExport(current.download_url)
+        const url = URL.createObjectURL(data)
         const a = document.createElement('a')
         document.body.appendChild(a)
-        a.href = current.download_url
+        a.href = url
         a.download = current.filename || `historical_export_${batch}.xlsx`
         a.click()
         document.body.removeChild(a)
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
         message.success('导出完成，文件开始下载')
       } else {
         message.error(current.error_msg || '导出失败，请重试')
       }
     } catch {
+      message.error('批次下载失败，请检查登录状态后重试')
       setExportJobVisible(false)
-      message.error('下载失败，请重试')
     } finally {
       setDownloadingBatch(undefined)
     }
@@ -312,7 +316,7 @@ function ImportTab() {
         <p className="ant-upload-drag-icon"><InboxOutlined /></p>
         <p>{uploading ? '正在上传并解析文件，请不要刷新页面' : '点击或拖拽 Excel 文件到此处导入历史库数据（支持多选合并）'}</p>
         <p style={{ color: '#888', fontSize: 12 }}>
-          必填列：商场或渠道 / 标题 / 年 / 月；推荐列：周 / 报告类型 / 品类 / 品牌 / 型号 / 机型或系列 / 品类码 / 品牌码 / 型号码 / 销额 / 销量 / 单价 / 网址。型号可为空，后续可补充。
+          必填列：商场或渠道 / 标题 / 年 / 月；推荐列：周 / 报告类型 / 品类 / 品牌 / 型号 / 机型或系列 / 品类码 / 品牌码 / 型号码 / 销额 / 销量 / 单价 / 网址。型号和型号码可留空。“无”“待补”“待补型号”按空值处理，仅有品牌时可导入，标准型号显示待补。
           数据库过大时，可按年份/月份拆成多个文件一次多选上传，系统会合并为同一批次导入。
         </p>
       </Dragger>

@@ -82,7 +82,7 @@ from app.services.excel_parser import iter_mapped_chunks
 from app.services.filename_metadata import parse_filename_metadata
 from app.services.supplement_sources import attach_sources, split_sources
 from app.services.url_mapping_periods import write_confirmed_mapping
-from app.services.matcher import run_match
+from app.services.matcher import history_brand_references, run_match
 from app.services.attribute_matcher import run_attribute_matching
 from app.services.price_auditor import audit_price
 from app.services.publisher import delete_published_data
@@ -1976,6 +1976,7 @@ def list_clean_job_matched(
 
 
 class BrandCleanRow(BaseModel):
+    history_brand: str | None = None
     cleaned_data_id: int
     raw_data_id: int
     match_id: int | None = None
@@ -2027,7 +2028,7 @@ def list_clean_job_brand_rows(
 ):
     """「只清洗品牌」列表：返回该清洗任务的数据行（cleaned_data），
     附带原品牌、当前入库品牌、已匹配型号的品牌，并标记该行是否可人工补充/覆盖品牌。"""
-    _get_visible_clean_job_or_404(db, current_user, job_id)
+    job = _get_visible_clean_job_or_404(db, current_user, job_id)
 
     q = (
         db.query(CleanedDataRecord, RawDataRecord)
@@ -2168,6 +2169,14 @@ def list_clean_job_brand_rows(
             if brand_code is not None or brand_name is not None:
                 model_map.setdefault(raw_id, (brand_code, brand_name))
 
+    # 任务可因分发品类授权而可见，历史品牌仍须单独满足实际品类授权。
+    category = job.category_code or job.dispatch_category_code
+    references = {}
+    if category and visible_category_codes(current_user, [category]):
+        references = history_brand_references(
+            db, category,
+            [cd for cd, rd in rows if rd.id in editable_raw_ids and rd.id not in model_map],
+        )
     items = []
     brand_alias_map = _load_brand_alias_map(db)
     for cd, rd in rows:
@@ -2180,6 +2189,7 @@ def list_clean_job_brand_rows(
             item_name=rd.item_name,
             brand_raw=rd.brand_raw,
             brand_std=cd.brand_std,
+            history_brand=references.get(rd.id),
             sales_qty=rd.sales_qty,
             model_brand_code=matched[0] if matched else None,
             model_brand_name=matched[1] if matched else None,

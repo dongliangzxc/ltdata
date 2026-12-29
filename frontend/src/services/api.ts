@@ -742,6 +742,7 @@ export const listCleanJobMatched = (jobId: number, params: Record<string, unknow
   api.get<CleanMatchedResponse>(`/clean/jobs/${jobId}/matched`, { params })
 
 export type BrandCleanRow = {
+  history_brand?: string | null
   cleaned_data_id: number
   raw_data_id: number
   match_id: number | null
@@ -2074,6 +2075,12 @@ export const startHistoricalExportJob = (payload: { import_batch?: string | null
 
 export const getHistoricalExportJob = (jobId: number) =>
   api.get<HistoricalExportJob>(`/historical/export/jobs/${jobId}`)
+
+export const downloadHistoricalExport = (downloadUrl: string) => {
+  const match = /^\/api\/historical\/export\/download\/([a-f0-9]{32})$/.exec(downloadUrl)
+  if (!match) throw new Error('历史库下载地址无效')
+  return api.get<Blob>(`/historical/export/download/${match[1]}`, { responseType: 'blob' })
+}
 
 export const listHistoricalBatches = () =>
   api.get<HistoricalBatchItem[]>('/historical/batches')

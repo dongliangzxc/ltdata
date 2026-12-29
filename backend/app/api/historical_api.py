@@ -46,6 +46,7 @@ from app.models.schemas import (
     User,
 )
 from app.services.export_guards import MAX_SYNC_EXPORT_ROWS, ensure_export_row_limit
+from app.services.history_identity import is_pending_model_value
 from app.services.import_helper import save_tmp_file
 from app.utils.time_utils import format_beijing_datetime
 from app.utils.url_utils import extract_item_id
@@ -193,6 +194,11 @@ def _is_unusable_identity_value(value: Optional[str]) -> bool:
 def _usable_identity_value(value: Optional[str]) -> Optional[str]:
     text = _clean_value(value)
     return None if _is_unusable_identity_value(text) else text
+
+
+def _usable_model_value(value: Optional[str]) -> Optional[str]:
+    text = _usable_identity_value(value)
+    return None if is_pending_model_value(text) else text
 
 
 def _is_unknown_brand(value: Optional[str]) -> bool:
@@ -550,8 +556,8 @@ def _preview_stats_for_rows(db: Session, rows: Iterable[dict]) -> dict:
 
 
 def _load_preview_models(db: Session, model_code_values: set[str | None], model_text_values: set[str | None]):
-    model_code_values.discard(None)
-    model_text_values.discard(None)
+    model_code_values = {v for v in model_code_values if _usable_model_value(v)}
+    model_text_values = {v for v in model_text_values if _usable_model_value(v)}
     all_codes = model_code_values | model_text_values
 
     models_by_code = {}
@@ -634,7 +640,7 @@ def _calculate_preview_stats_for_rows(
         brand_raw = _clean_value(_get(row, "品牌"))
         brand_code_raw = _clean_value(_get(row, "品牌码"))
         effective_brand_code = _effective_brand_code(brand_code_raw, brand_raw)
-        if not (model_code_raw or model_text):
+        if not (_usable_model_value(model_code_raw) or _usable_model_value(model_text)):
             if model_type_raw:
                 missing_model_rows += 1
             continue
@@ -713,8 +719,8 @@ def _resolve_model(
     series_codes = series_codes or set()
     models_by_series = models_by_series or {}
 
-    model_code_raw = _usable_identity_value(model_code_raw)
-    model_text = _usable_identity_value(model_text)
+    model_code_raw = _usable_model_value(model_code_raw)
+    model_text = _usable_model_value(model_text)
 
     # 系列品类（智能平板/学习平板）：只按「品牌 + 产品系列 + 型号码(存储)」定位；
     # 系列或存储缺失（如「-」/空）时按待补导入，不再回退名称匹配。
@@ -955,8 +961,8 @@ def _model_identity_values(
     brand_code = _effective_brand_code(brand_code_raw, brand_raw)
     if _is_unknown_brand(brand_code):
         return None
-    model_code = _usable_identity_value(model_code_raw)
-    model_name = _usable_identity_value(model_text)
+    model_code = _usable_model_value(model_code_raw)
+    model_name = _usable_model_value(model_text)
     if not model_code and not model_name:
         if not allow_pending_model:
             return None
@@ -1156,23 +1162,7 @@ def _historical_preview_response(
 def _preload_models(db: Session, df: pd.DataFrame):
     model_code_values = {_clean_value(value) for value in df.get("型号码", [])}
     model_text_values = {_clean_value(value) for value in df.get("型号", [])}
-    model_code_values.discard(None)
-    model_text_values.discard(None)
-    all_codes = model_code_values | model_text_values
-
-    models_by_code = {}
-    models_by_code_unbranded = {}
-    if all_codes:
-        for model in db.query(ModelRecord).filter(ModelRecord.model_code.in_(all_codes)).all():
-            models_by_code.setdefault((model.brand_code, model.model_code), []).append(model)
-            models_by_code_unbranded.setdefault(model.model_code, []).append(model)
-
-    models_by_name = {}
-    if model_text_values:
-        for model in db.query(ModelRecord).filter(ModelRecord.model_name.in_(model_text_values)).all():
-            models_by_name.setdefault(model.model_name, []).append(model)
-
-    return models_by_code, models_by_code_unbranded, models_by_name
+    return _load_preview_models(db, model_code_values, model_text_values)
 
 
 def _ambiguous_model_codes_from_rows(rows: Iterable[dict], models_by_code_unbranded: dict[str, list[ModelRecord]]) -> set[tuple[str, str]]:
@@ -1188,7 +1178,7 @@ def _ambiguous_model_codes_from_rows(rows: Iterable[dict], models_by_code_unbran
         if _is_unknown_brand(brand_code):
             continue
         for model_code in {_clean_value(_get(row, "型号码")), _clean_value(_get(row, "型号"))}:
-            if model_code:
+            if _usable_model_value(model_code):
                 brands_by_key.setdefault((category_code, model_code), set()).add(brand_code)
     return {key for key, brands in brands_by_key.items() if len(brands) > 1}
 

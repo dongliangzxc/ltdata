@@ -1,3 +1,4 @@
+import LinkCheckTab from './LinkCheckTab'
 import { coverageMonths, formatCoverageChange } from './coverage.mjs'
 import { formatWeek } from '../../utils/dataPeriod'
 import YearWeekSelect from '../../components/YearWeekSelect'
@@ -1530,6 +1531,7 @@ function DispatchRuleCoverageTab({ visibleCategories, refreshVersion }: { visibl
 
 // ─── 主页面 ───────────────────────────────────────────────────
 export default function DispatchPage() {
+  const [linksActive, setLinksActive] = useState(false)
   const [rulesRefreshVersion, setRulesRefreshVersion] = useState(0)
   const notifyRulesChanged = () => setRulesRefreshVersion(v => v + 1)
   const { visibleCategories, loading } = useVisibleCategories()
@@ -1553,13 +1555,15 @@ export default function DispatchPage() {
 
   return (
     <Tabs
-      onChange={notifyRulesChanged}
+      onChange={key => { setLinksActive(key === 'links'); notifyRulesChanged() }}
       items={[
         { key: 'management', label: '分发管理', children: <DispatchManagementTab onRulesChanged={notifyRulesChanged} visibleCategories={visibleCategories} refreshVersion={rulesRefreshVersion} /> },
         ...(exportCategories.length > 0 ? [{ key: 'export', label: '分发结果下载', children: <DispatchExportTab visibleCategories={exportCategories} /> }] : []),
         { key: 'redispatch', label: '批量补分发', children: <DispatchRedispatchTab visibleCategories={visibleCategories} refreshVersion={rulesRefreshVersion} /> },
         { key: 'rules', label: '分发规则', children: <DispatchRulesTab refreshVersion={rulesRefreshVersion} visibleCategories={visibleCategories} onRulesChanged={notifyRulesChanged} /> },
         { key: 'coverage', label: '规则命中核对', children: <DispatchRuleCoverageTab visibleCategories={visibleCategories} refreshVersion={rulesRefreshVersion} /> },
+        { key: 'links', label: '链接核对', children: <LinkCheckTab active={linksActive} categories={visibleCategories}
+          formatPlatform={formatDataPlatform} formatMonth={formatMonth} /> },
       ]}
     />
   )

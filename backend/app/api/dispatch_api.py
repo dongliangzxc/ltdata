@@ -42,6 +42,7 @@ from app.services.export_guards import (
     ensure_export_row_limit,
     reserve_async_export_capacity,
 )
+from app.services.dispatch_links import LinkSort, link_comparison, link_options
 from app.services.dispatch_scope import latest_done_batch_subquery
 from app.services.dispatch_coverage import CHANGE_THRESHOLD, previous_month, monthly_summaries
 from app.services.price_values import display_price
@@ -1580,6 +1581,53 @@ def download_dispatch_export(token: str, db: Session = Depends(get_db), current_
 
 def _latest_done_batch_subquery(db: Session):
     return latest_done_batch_subquery(db)
+
+
+def _link_scope(db, current_user):
+    # Unlike legacy installations with no category dictionary, never expose
+    # orphan dispatch records to a non-admin with no visible categories.
+    codes = _category_scope_codes(db, current_user)
+    if codes is None and getattr(current_user, "is_admin", 0) != 1:
+        return []
+    return codes
+
+
+@router.get("/link-check/options")
+def get_link_options(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    return link_options(db, _link_scope(db, current_user))
+
+
+@router.get("/link-check")
+def get_link_check(
+    month: int,
+    category_code: str = Query("", max_length=50),
+    platform: str = Query("", max_length=50),
+    brand: str = Query("", max_length=200),
+    sales_min: int | None = Query(None, ge=-9007199254740991, le=9007199254740991),
+    sales_max: int | None = Query(None, ge=-9007199254740991, le=9007199254740991),
+    change_min: float | None = Query(None, allow_inf_nan=False),
+    change_max: float | None = Query(None, allow_inf_nan=False),
+    sort: LinkSort = "sales_desc",
+    page: int = Query(1, ge=1, le=100000000),
+    page_size: int = Query(20, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    if not _is_valid_export_month(month) or month == 209902:
+        raise HTTPException(400, "请选择有效的核对月份")
+    for low, high in [(sales_min, sales_max), (change_min, change_max)]:
+        if low is not None and high is not None and low > high:
+            raise HTTPException(422, "区间下限不能大于上限")
+    codes = _link_scope(db, current_user)
+    if category_code.strip():
+        code = category_code.strip()
+        if codes is not None and code not in codes:
+            raise HTTPException(403, "无权限访问该品类")
+        codes = [code]
+    return link_comparison(
+        db, codes, month, platform.strip(), brand.strip(), sales_min, sales_max,
+        change_min, change_max, sort, page, page_size,
+    )
 
 
 @router.get("/rule-coverage")

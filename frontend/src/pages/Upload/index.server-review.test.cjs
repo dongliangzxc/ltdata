@@ -55,6 +55,9 @@ async function scenario(decision, asJson = true, initiallyReviewed = false) {
     assert.equal(result.error.code, 'ERR_CANCELED')
     assert.deepEqual(events, ['choice'], 'Cancel must not retry or consume the file')
   }
+  const canceled = new CanceledError('canceled')
+  await assert.rejects(intercept(canceled), e => e === canceled)
+  assert.deepEqual(errors, [], 'Aborting a superseded request must not show an error')
   const unrelated = { response: { status: 409, data: { detail: '另一个错误' } }, config: { url: '/upload/confirm' } }
   await assert.rejects(intercept(unrelated), e => e === unrelated)
   assert.deepEqual(errors, ['另一个错误'])

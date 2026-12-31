@@ -37,6 +37,8 @@ class Sheet(BaseModel):
 class Design(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     basis: Literal["original", "corrected"] = "corrected"
+    missing: Literal["blank", "legacy_zero"] = "blank"
+    market: str | None = Field(default=None, max_length=8)
     platforms: list[str] = Field(default_factory=list, max_length=50)
     brands: list[str] = Field(default_factory=list, max_length=100)
     sheets: list[Sheet] = Field(min_length=1, max_length=12)
@@ -85,7 +87,7 @@ def periods(month):
     return month, month - 100, month - 1 if month % 100 != 1 else month - 89
 
 
-def aggregate(query, sheet, basis, months, code):
+def aggregate(query, sheet, basis, months, code, missing="blank"):
     dims = dimensions()
     attrs = [f for f in (sheet.row, sheet.column) if f.startswith("spec:")]
     if attrs:
@@ -117,8 +119,10 @@ def aggregate(query, sheet, basis, months, code):
     if basis == "corrected":
         qty = func.coalesce(Item.corrected_sales_qty, qty)
         amount = func.coalesce(Item.corrected_sales_amount, amount)
+    if missing == "legacy_zero":
+        qty, amount = func.coalesce(qty, 0), func.coalesce(amount, 0)
     groups = query.with_entities(
-        Item.month, *axes, func.sum(func.coalesce(qty, 0)), func.sum(func.coalesce(amount, 0))
+        Item.month, *axes, func.sum(qty), func.sum(amount), func.count(), func.count(qty), func.count(amount)
     ).group_by(Item.month, *axes).limit(MAX_CELLS + 1).all()
     if len(groups) > MAX_CELLS:
         raise ValueError("分组过多，请缩小品牌或平台范围")
@@ -132,8 +136,12 @@ def aggregate(query, sheet, basis, months, code):
         for r in (row, None):
             for c in ((col, None) if sheet.column else (None,)):
                 t = totals[month, r, c]
-                t[0] += g[-2]
-                t[1] += g[-1]
+                # A partial sum would make missing amounts look like free sales.
+                for i in (0, 1):
+                    if g[-2+i] != g[-3] or t[i] is None:
+                        t[i] = None
+                    else:
+                        t[i] += g[-5+i]
     return totals, sorted(rows), sorted(cols) if sheet.column else []
 
 
@@ -167,11 +175,23 @@ def generate(db, analytics, category, month, design):
     for field, selected in (("brand", design.brands), ("platform", design.platforms)):
         if selected:
             query = query.filter(dimensions()[field].in_(selected))
-    report = {"category": category.name, "code": category.code, "month": month,
+    if design.market is not None:
+        query = query.filter(Item.country_code == design.market)
+    markets = query.with_entities(Item.country_code).distinct().limit(2).all()
+    if len(markets) > 1:
+        raise ValueError("本月或对比期涉及多个市场，请指定一个国家/地区后再生成")
+    market = markets[0][0] if markets else ""
+    qty, amount = Item.sales_qty, Item.sales_amount
+    if design.basis == "corrected":
+        qty, amount = func.coalesce(Item.corrected_sales_qty, qty), func.coalesce(Item.corrected_sales_amount, amount)
+    missing = query.with_entities(Item.month, func.count(), func.count(qty), func.count(amount)).group_by(Item.month).all()
+    notes = [f"{m} 共{n}条，缺销量{n-q}条、缺销额{n-a}条（覆盖率 {q/n:.1%} / {a/n:.1%}）"
+             for m,n,q,a in sorted(missing) if n != q or n != a]
+    report = {"missing": design.missing, "market": market, "warnings": notes, "category": category.name, "code": category.code, "month": month,
               "basis": design.basis, "platforms": design.platforms, "brands": design.brands, "sheets": []}
     remaining = MAX_CELLS
     for s in design.sheets:
-        totals, rows, cols = aggregate(query, s, design.basis, months, category.code)
+        totals, rows, cols = aggregate(query, s, design.basis, months, category.code, design.missing)
         if not rows:
             raise ValueError("该月没有符合条件的已发布月度数据，请检查月份、筛选条件或发布状态")
         width = (len(cols) + 1) * len(s.metrics)
@@ -195,6 +215,10 @@ def workbook(report):
     basis = "修正优先" if report["basis"] == "corrected" else "原始"
     caption = f'{report["month"]}  {report["category"]}（{report["code"]}）  {basis}'
     filters = "平台 " + ("、".join(report["platforms"]) or "全部") + "    品牌 " + ("、".join(report["brands"]) or "全部")
+    filters += "    市场 " + (report.get("market") or "未标注")
+    if report.get("warnings"):
+        policy = "旧口径，缺值按零，仅供对账" if report.get("missing") == "legacy_zero" else "缺值不计为零，受影响指标留空"
+        filters += f"    {policy}。" + "。".join(report["warnings"])
     for sheet in report["sheets"]:
         ws = book.create_sheet(sheet["name"])
         ws.freeze_panes = "B4"

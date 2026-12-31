@@ -69,7 +69,8 @@ def options(code: str, db: Session = Depends(get_db), analytics: Session = Depen
     category = category_for(db, user, code)
     query = reports.source(db, analytics, category)
     months = query.with_entities(PublishedItem.month).distinct().order_by(PublishedItem.month.desc())
-    result = {"fields": reports.fields(db, code), "metrics": reports.METRICS,
+    result = {"markets": sorted(m for m, in query.with_entities(PublishedItem.country_code).distinct()),
+              "fields": reports.fields(db, code), "metrics": reports.METRICS,
               "months": [m for m, in months if m and 190001 <= m <= 999912 and 1 <= m % 100 <= 12],
               "templates": [serialize(t) for t in templates(db, user, code).order_by(MonthlyTemplate.name)]}
     for k in ("platform", "brand"):

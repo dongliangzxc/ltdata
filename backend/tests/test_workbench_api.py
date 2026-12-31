@@ -262,3 +262,15 @@ def test_workbench_export_scopes_background_query_by_category_permissions(client
     assert response.status_code == 202, response.text
     assert captured["started"] is True
     assert captured["args"][1]["visible_category_names"] == ["电饭煲"]
+
+
+def test_market_filter_can_distinguish_unknown_and_obeys_visibility(client_and_db):
+    client, db, _ = client_and_db
+    _seed_category_permission_items(db)
+    db.query(PublishedItem).filter_by(category_name="耳机").update({"country_code": "DE"})
+    db.commit()
+    assert client.get("/api/workbench/filters").json()["markets"] == ["", "DE"]
+    assert client.get("/api/workbench/data?country_code=").json()["total"] == 1
+    client.current_user["value"] = DummyUser(category_permissions=["rice_cooker"])
+    assert client.get("/api/workbench/filters").json()["markets"] == [""]
+    assert client.get("/api/workbench/data?country_code=DE").json()["total"] == 0

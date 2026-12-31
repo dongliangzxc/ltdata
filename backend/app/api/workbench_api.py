@@ -19,6 +19,7 @@ from sqlalchemy import distinct
 from sqlalchemy.orm import Session
 
 from app.services.brand_display import first_brand_text
+from app.core.config import settings
 from app.core.auth_deps import get_current_user
 from app.core.permissions import visible_category_codes
 from app.models.analytics_db import get_analytics_db, AnalyticsSession, PublishedItem, PublishedItemSpec
@@ -80,6 +81,7 @@ class WorkbenchExportParams(BaseModel):
     year:          Optional[int] = None
     month:         Optional[int] = None
     category_name: Optional[str] = None
+    country_code:  Optional[str] = None
     platform:      Optional[str] = None
     brand_code:    Optional[str] = None
     model_code:    Optional[str] = None
@@ -213,6 +215,8 @@ def _build_query(db: Session, params: dict, visible_category_names: set[str] | N
         q = q.filter(PublishedItem.month >= start_m, PublishedItem.month <= end_m)
     if params.get("month"):
         q = q.filter(PublishedItem.month == int(params["month"]))
+    if isinstance(params.get("country_code"), str):
+        q = q.filter(PublishedItem.country_code == params["country_code"])
     if params.get("platform"):
         q = q.filter(PublishedItem.platform == params["platform"])
     if params.get("brand_code"):
@@ -235,7 +239,7 @@ def _build_query(db: Session, params: dict, visible_category_names: set[str] | N
     return q
 
 
-_EXPORT_DIR = Path("/app/exports")
+_EXPORT_DIR = Path(settings.EXPORT_DIR)
 
 
 def _iter_published_items(q, page_size: int):
@@ -315,6 +319,9 @@ def _run_wb_export_thread(job_id: int, params: dict):
         include_price_raw = q.filter(PublishedItem.price_raw.isnot(None)).first() is not None
         if include_price_raw:
             base_columns.append("商品价格原文")
+        include_market = q.filter(PublishedItem.country_code != "").first() is not None
+        if include_market:
+            base_columns.append("国家/地区")
         custom_fields_by_category = load_fields_by_category(db, export_only=True)
         cat_code_by_name: dict[str, str] = {}
         for cat in db.query(Category).order_by(Category.sort_order, Category.id).all():
@@ -393,6 +400,8 @@ def _run_wb_export_thread(job_id: int, params: dict):
                 ]
                 if include_price_raw:
                     base_values.append(r.price_raw)
+                if include_market:
+                    base_values.append(r.country_code or "未标注")
                 if custom_columns:
                     values = page_custom_values.get(r.match_result_id, {}) if r.match_result_id else {}
                     custom_values = [
@@ -455,7 +464,7 @@ def get_filters(
         q = db.query(distinct(col))
         if col is not PublishedItem.category_name:
             q = _filter_workbench_visible_categories(q, visible_category_names)
-        values = [r[0] for r in q.all() if r[0]]
+        values = [r[0] for r in q.all() if r[0] or (col is PublishedItem.country_code and r[0] == '')]
         if col is PublishedItem.category_name and visible_category_names is not None:
             values = [value for value in values if value in visible_category_names]
         return sorted(values)
@@ -484,6 +493,7 @@ def get_filters(
     return {
         "years": sorted({m // 100 for m in months}, reverse=True),
         "months": months,
+        "markets": _vals(PublishedItem.country_code),
         "platforms": _vals(PublishedItem.platform),
         "brands": _vals(PublishedItem.brand_code),
         "models": _vals(PublishedItem.model_code),
@@ -499,6 +509,7 @@ def query_data(
     period_type: str = Query("month", pattern="^(month|week)$"),
     week: Optional[str] = Query(None),
     category_name: Optional[str] = Query(None),
+    country_code: Optional[str] = Query(None),
     platform: Optional[str] = Query(None),
     brand_code: Optional[str] = Query(None),
     model_code: Optional[str] = Query(None),
@@ -516,7 +527,7 @@ def query_data(
 ):
     params = dict(
         year=year, month=month, period_type=period_type, week=week, category_name=category_name,
-        platform=platform, brand_code=brand_code,
+        country_code=country_code, platform=platform, brand_code=brand_code,
         model_code=model_code, item_url=item_url,
         category_lv1=category_lv1,
         category_lv2=category_lv2, keyword=keyword,
@@ -551,6 +562,7 @@ def query_data(
             "year": _year_from_month(r.month),
             "month": r.month,
             "week_of_month": r.week_of_month,
+            "country_code": r.country_code,
             "platform": r.platform,
             "item_name": r.item_name,
             "item_image": r.item_image,
@@ -596,6 +608,7 @@ def export_data(
         "period_type": payload.period_type,
         "week": payload.week,
         "category_name": payload.category_name,
+        "country_code":  payload.country_code,
         "platform":      payload.platform,
         "brand_code":    payload.brand_code,
         "model_code":    payload.model_code,

@@ -22,6 +22,7 @@ const { Text } = Typography
 type FilterOptions = {
   years: number[]
   months: number[]
+  markets?: string[]
   platforms: string[]
   brands: string[]
   models: string[]
@@ -204,7 +205,7 @@ export default function WorkbenchPage({ mode = 'default' }: WorkbenchPageProps) 
       return
     }
     setQueryParams(
-      Object.fromEntries(Object.entries(vals).filter(([, v]) => v !== undefined && v !== '' && v !== null))
+      Object.fromEntries(Object.entries(vals).filter(([key, v]) => v != null && (key === 'country_code' || v !== '')))
     )
     setPage(1)
     setSearched(true)
@@ -257,6 +258,7 @@ export default function WorkbenchPage({ mode = 'default' }: WorkbenchPageProps) 
         period_type: vals.period_type ?? 'month',
         week: vals.week,
         category_name: vals.category_name,
+        country_code: vals.country_code,
         platform: vals.platform,
         brand_code: vals.brand_code,
         model_code: vals.model_code,
@@ -311,6 +313,7 @@ export default function WorkbenchPage({ mode = 'default' }: WorkbenchPageProps) 
     { title: '月度', dataIndex: 'month', width: 90 },
     { title: '周次', dataIndex: 'week_of_month', width: 80, render: (v: number) => formatWeek(v) },
     { title: '品类', dataIndex: 'category_name', width: 120, ellipsis: true },
+    { title: '国家/地区', dataIndex: 'country_code', width: 100, render: (v: string) => v || '未标注' },
     { title: '平台', dataIndex: 'platform', width: 80 },
     {
       title: '商品名称', dataIndex: 'item_name', width: 260, ellipsis: true,
@@ -407,6 +410,10 @@ export default function WorkbenchPage({ mode = 'default' }: WorkbenchPageProps) 
               }
               onChange={() => form.setFieldValue('series', undefined)}
             />
+          </Form.Item>
+          <Form.Item name="country_code" style={{ marginBottom: 8 }}>
+            <Select placeholder="国家/地区" allowClear style={{ width: 120 }}
+              options={(filters.markets ?? []).map(value => ({value, label: value || '未标注'}))} />
           </Form.Item>
           <Form.Item name="platform" style={{ marginBottom: 8 }}>
             <Select

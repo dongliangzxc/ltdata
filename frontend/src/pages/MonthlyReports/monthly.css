@@ -2,7 +2,7 @@
 .mr-panel { border-radius: 10px; background: white; border: 1px solid #dde5ee; overflow: hidden; }
 .mr-line, .mr-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .mr-controls, .mr-body main { display: grid; padding: 18px 20px; gap: 14px; grid-template-columns: minmax(0,1fr); align-content: start; }
-.mr-filters { display: grid; grid-template-columns: 1fr 1fr 1.3fr 1.6fr; gap: 14px; }
+.mr-filters { display: grid; grid-template-columns: 1fr 1.25fr 1fr 1.25fr 1.2fr 1.2fr; gap: 14px; }
 .mr-filters > div { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; color: #4a6076; font-size: 13px; }
 .mr-note { color: #5c7084; font-size: 13px; line-height: 1.65; }
 .mr small { color: #9a5604; }

@@ -111,19 +111,21 @@ def test_later_batch_failure_restores_previous_publication_on_rollback(db, analy
     assert _snapshot(analytics_db) == before
 
 
-def test_duplicate_item_across_batches_keeps_last_values_and_one_spec_set(db, analytics_db):
+def test_same_item_across_countries_keeps_both_markets_and_spec_sets(db, analytics_db):
     job_id, _ = _seed(db)
     first, last = [db.query(RawDataRecord).order_by(order).first()
                    for order in (RawDataRecord.id.asc(), RawDataRecord.id.desc())]
-    last.country_code = "US"  # raw uniqueness includes country; published uniqueness does not
+    first.country_code, last.country_code = "DE", "US"
     last.item_id = first.item_id
     last.item_name = "last value"
     db.commit()
     result = publisher.run_publish(db, analytics_db, job_id)
-    assert result["published_count"] == 1004
-    assert analytics_db.query(PublishedItem).count() == 1004
-    assert analytics_db.query(PublishedItemSpec).count() == 1004
-    item = analytics_db.query(PublishedItem).filter_by(item_id=first.item_id).one()
+    assert result["published_count"] == 1005
+    assert analytics_db.query(PublishedItem).count() == 1005
+    assert analytics_db.query(PublishedItemSpec).count() == 1005
+    germany, item = analytics_db.query(PublishedItem).filter_by(item_id=first.item_id).order_by(PublishedItem.country_code)
+    assert germany.country_code == "DE" and item.country_code == "US"
+    assert analytics_db.query(PublishedItemSpec).filter_by(published_item_id=germany.id).one().spec_value == "override"
     assert item.item_name == "last value"
     # Attribute belongs to the first source row; the last winning row uses model specs.
     assert analytics_db.query(PublishedItemSpec).filter_by(published_item_id=item.id).one().spec_value == "old"

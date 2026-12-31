@@ -18,6 +18,7 @@ api.interceptors.request.use(config => {
 api.interceptors.response.use(
   (res) => res,
   async (err) => {
+    if (err?.code === 'ERR_CANCELED') return Promise.reject(err)
     if (err.response?.status === 409 && err.response.data?.code === 'upload_quality_review_required'
       && err.config?.url === '/upload/confirm') {
       const payload = typeof err.config.data === 'string' ? JSON.parse(err.config.data) : err.config.data
@@ -1641,6 +1642,7 @@ export function fetchItemAttrs(publishedItemId: number): Promise<{ attr_name: st
 }
 
 export interface WorkbenchExportParams {
+  country_code?: string
   period_type?: 'month' | 'week'
   week?: number
   year?: number

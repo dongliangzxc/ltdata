@@ -1,8 +1,8 @@
 export type Sheet = { name: string; row: string; column: string; metrics: string[] }
-export type Design = { basis: 'original' | 'corrected'; platforms: string[]; brands: string[]; sheets: Sheet[] }
+export type Design = { missing?: 'blank' | 'legacy_zero'; market?: string | null; basis: 'original' | 'corrected'; platforms: string[]; brands: string[]; sheets: Sheet[] }
 export type Template = { id: number; version: number; name: string; design: Design }
 export type Options = {
-  months: number[]; brands: string[]; platforms: string[]; templates: Template[]
+  markets?: string[]; months: number[]; brands: string[]; platforms: string[]; templates: Template[]
   fields: Record<string,string>; metrics: Record<string,string>
 }
 export type Preview = { headers: string[]; metrics: string[]; rows: [string, ...(number|null)[]][] }

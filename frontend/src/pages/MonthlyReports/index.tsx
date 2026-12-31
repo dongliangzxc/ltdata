@@ -12,7 +12,7 @@ const base = '/monthly-reports'
 const choices = (names: string[]) => names.map(value => ({ value, label: value }))
 const monthName = (v: number) => String(v).slice(0, 4) + '-' + String(v).slice(4)
 type Category = { code: string; name: string }
-type Snapshot = { id: string; sheets: Preview[] }
+type Snapshot = { warnings?: string[]; market?: string; id: string; sheets: Preview[] }
 
 function PreviewTable({ sheet }: { sheet: Preview }) {
   const [page, setPage] = useState(0)
@@ -147,7 +147,7 @@ function Designer({ category, setDirty }: { category: Category; setDirty: (d: bo
         const { data } = await api.get(url + '/runs/' + id)
         if (token !== sequence.current) return
         if (data.status === 'failed') { setError(data.error); return }
-        if (data.status === 'done') { setSnapshot({ id, sheets: data.result.sheets }); return }
+        if (data.status === 'done') { setSnapshot({ id, sheets: data.result.sheets, warnings: data.result.warnings, market: data.result.market }); return }
         await new Promise(resolve => setTimeout(resolve, 900))
       }
       if (token === sequence.current) setError('等待超时，请缩小范围后重新生成')
@@ -220,9 +220,15 @@ function Designer({ category, setDirty }: { category: Category; setDirty: (d: bo
         <div>报告月份<Select aria-label="报告月份" value={month} placeholder="暂无已发布月份"
           options={opts.months.map(value => ({ value, label: monthName(value) }))}
           onChange={v => { invalidate(); setMonth(v) }} /></div>
+        <div>国家/地区<Select aria-label="国家/地区" allowClear value={design.market ?? undefined}
+          options={(opts.markets ?? []).map(value => ({ value, label: value || '未标注' }))}
+          placeholder="单一市场自动识别" onChange={market => change({ market: market ?? null })} /></div>
         <div>量额口径<Select aria-label="量额口径" value={design.basis}
           options={[{value:'corrected',label:'修正优先'},{value:'original',label:'原始'}]}
           onChange={basis => change({ basis })} /></div>
+        <div>缺值处理<Select aria-label="缺值处理" value={design.missing ?? 'blank'}
+          options={[{value:'blank',label:'受影响指标留空'},{value:'legacy_zero',label:'旧口径 · 按零对账'}]}
+          onChange={missing => change({missing})} /></div>
         {(['platforms','brands'] as const).map((key,i) => <div key={key}>{i ? '品牌' : '平台'}
           <Select aria-label={i ? '品牌' : '平台'} allowClear mode="multiple" maxTagCount="responsive"
             maxCount={i ? 100 : 50} options={choices(opts[key])} value={design[key]} placeholder="全部"
@@ -273,6 +279,8 @@ function Designer({ category, setDirty }: { category: Category; setDirty: (d: bo
             <Button icon={<DownloadOutlined />} disabled={!snapshot} onClick={download}>下载 Excel</Button>
           </div>
           {error && <Alert type="error" showIcon message={error} />}
+          {snapshot && <div>报告市场 · {snapshot.market || '未标注'}</div>}
+          {!!snapshot?.warnings?.length && <Alert type="warning" showIcon message={design.missing === 'legacy_zero' ? '旧口径，缺值按零，仅供对账' : '缺值不计为零，受影响指标留空'} description={snapshot.warnings.join('。')} />}
           {busy ? <div className="mr-wait"><Spin /> 正在汇总已发布的月度数据…</div>
             : snapshot ? <PreviewTable key={snapshot.id + '-' + active} sheet={snapshot.sheets[active]} />
             : !error && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="生成后在此预览，切换工作表查看各表结果" />}

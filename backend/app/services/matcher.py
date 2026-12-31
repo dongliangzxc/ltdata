@@ -75,6 +75,8 @@ from app.utils.url_utils import extract_item_id
 from app.utils.text_utils import title_key
 from app.services.attribute_matcher import run_attribute_matching
 from app.services.price_auditor import audit_price
+from app.services.match_evidence import codes, compact, conflict
+from app.services.monitor_evidence import check_monitor, code_index
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +102,9 @@ class MatchContext:
     long_code_model_order: dict = field(default_factory=dict)
     long_code_models: list = field(default_factory=list)
     alias_map: dict = field(default_factory=dict)
+    reuse_models: dict = field(default_factory=dict)
+    known_codes: set = field(default_factory=set)
+    monitor_codes: dict = field(default_factory=dict)
     # 进入索引的全部有效型号（run_match 用于把这些只读对象移出会话）
     models: list = field(default_factory=list)
     brand_raw_cache: dict = field(default_factory=dict)
@@ -282,11 +287,47 @@ def _load_match_context(
     for a in db.query(ModelAlias).all():
         ctx.alias_map.setdefault(a.model_id, []).append(_norm(a.alias_code))
 
+    brands = {}
+    if category_code == "monitor":
+        from app.models.schemas import BrandRecord
+        brands = dict(db.query(BrandRecord.brand_code, BrandRecord.brand_name).all())
+    for m in model_rows:
+        if m.status != "active":
+            continue
+        ctx.reuse_models[m.id] = dict(model_code=m.model_code, model_name=m.model_name,
+                                      brand=m.brand_name or brands.get(m.brand_code), brand_code=m.brand_code,
+                                      aliases=ctx.alias_map.get(m.id, []))
+        if category_code and category_code != "monitor" and m.category_code == category_code:
+            ctx.known_codes.update(codes(m.model_code))
+    if category_code == "monitor":
+        ctx.monitor_codes = code_index(ctx.reuse_models.values())
+        from app.models.schemas import ModelSpec
+        for mid, name, value in db.query(ModelSpec.model_id, ModelSpec.spec_name, ModelSpec.spec_value).join(
+                ModelRecord, ModelRecord.id == ModelSpec.model_id).filter(ModelRecord.category_code == category_code):
+            if mid in ctx.reuse_models:
+                ctx.reuse_models[mid].setdefault("specifications", {})[name] = value
+
     # 人工排除沉淀库：同品类内命中即自动沿用排除（S0.1）
     from app.services.exclusion_store import load_exclusion_index
     ctx.exclusion_url_keys, ctx.exclusion_name_keys = load_exclusion_index(db, category_code)
 
     return ctx
+
+
+def _guard_reuse(ctx, row, result):
+    model = ctx.reuse_models.get(result.model_id)
+    if model:
+        check = dict(model, specifications={**model.get("specifications", {}), **(result.task_specs or {})})
+        if ctx.job_category_code == "monitor":
+            known = ctx.monitor_codes.get(compact(model.get("brand_code")), ())
+            reason = check_monitor(row.item_name, row.brand_raw, check, known).conflict
+        else:
+            reason = conflict(row.item_name, check, ctx.known_codes)
+        if reason:
+            result.match_status = "disputed"
+            result.dispute_reason = "历史核验：" + reason[:450]
+            return False
+    return True
 
 
 def _is_excluded(ctx: MatchContext, platform: str | None, item_id: str | None, item_name: str | None) -> bool:
@@ -837,6 +878,9 @@ def run_match(db: Session, clean_job_id: int, progress_cb=None, commit: bool = T
     saved = db.query(MatchResult.raw_data_id, MatchResult.id, MatchResult.match_status).filter(
         *result_scope, or_(
             and_(MatchResult.match_source == "task_edit", MatchResult.match_status.in_(("confirmed", "disputed"))),
+            and_(MatchResult.match_source == "monitor_assist", MatchResult.match_status.in_(("confirmed", "model_pending", "attrs_pending"))),
+            and_(MatchResult.match_status == "disputed", MatchResult.matched_by == "manual",
+                 MatchResult.review_note.like("显示器辅助复核 · %")),
             and_(MatchResult.prev_task_specs.isnot(None), MatchResult.match_status.in_(("ignored", "excluded"))),
         )).all()
     saved_confirmed = sum(row.match_status == "confirmed" for row in saved)
@@ -1037,7 +1081,7 @@ def run_match(db: Session, clean_job_id: int, progress_cb=None, commit: bool = T
                     task_specs=prior_edit[1] if prior_edit else None,
                     match_source="previous_edit" if prior_edit else "s0",
                 ))
-                matched_count += 1
+                matched_count += int(_guard_reuse(ctx, row, results[-1]))
                 if len(results) >= BATCH:
                     db.bulk_save_objects(results)
                     if commit:
@@ -1096,7 +1140,7 @@ def run_match(db: Session, clean_job_id: int, progress_cb=None, commit: bool = T
                     match_source="historical",
                     brand_identified=1,
                 ))
-                matched_count += 1
+                matched_count += int(_guard_reuse(ctx, row, results[-1]))
                 if len(results) >= BATCH:
                     db.bulk_save_objects(results)
                     if commit:
@@ -1391,6 +1435,7 @@ def run_match_for_result(
         mr.model_id, mr.task_specs = prior_edit
         mr.match_status, mr.match_source = "matched", "previous_edit"
         mr.matched_by, mr.brand_identified = "auto", 1
+        _guard_reuse(ctx, raw, mr)
         if commit:
             db.commit()
         return mr
@@ -1407,6 +1452,7 @@ def run_match_for_result(
             mr.matched_by = "auto"
             mr.match_source = "s0"
             mr.brand_identified = 1
+            _guard_reuse(ctx, raw, mr)
             if commit:
                 db.commit()
             return mr
@@ -1437,6 +1483,7 @@ def run_match_for_result(
             mr.matched_by = "auto"
             mr.match_source = "historical"
             mr.brand_identified = 1
+            _guard_reuse(ctx, raw, mr)
             if commit:
                 db.commit()
             return mr

@@ -8,9 +8,11 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from app.core.permissions import user_has_permission
-from app.models.schemas import (MatchResult, MatchResultCandidate, RawDataRecord, ModelRecord,
+from app.models.schemas import (BrandRecord, MatchResult, MatchResultCandidate, RawDataRecord, ModelRecord,
                                 ModelAlias, ModelSpec, CleanJobRecord, User, Category, MatchResultAttr)
 from app.services import llm_service
+from app.services.match_evidence import evidence_problem
+from app.services.monitor_evidence import confirmation_problem
 from app.services.clean_task_queue import lock_idle_clean_jobs
 from app.services.clean_task_snapshot import touch_clean_job
 from app.services.matcher import _is_pending_placeholder_model
@@ -69,7 +71,9 @@ def snapshot(db, match_id, user):
         specs.setdefault(spec.model_id, {})[spec.spec_name] = spec.spec_value
     for alias in db.query(ModelAlias).filter(ModelAlias.model_id.in_(models)).order_by(ModelAlias.id):
         aliases.setdefault(alias.model_id, []).append(alias.alias_code)
-    candidates = [{"id": m.id, "brand": m.brand_name or m.brand_code, "brand_code": m.brand_code,
+    brands = dict(db.query(BrandRecord.brand_code, BrandRecord.brand_name).filter(
+        BrandRecord.brand_code.in_({m.brand_code for m in models.values()})).all())
+    candidates = [{"id": m.id, "brand": m.brand_name or brands.get(m.brand_code) or m.brand_code, "brand_code": m.brand_code,
                    "model_code": m.model_code, "model_name": m.model_name, "series": m.series,
                    "aliases": aliases.get(m.id, []), "specifications": specs.get(m.id, {})}
                   for m in models.values()]
@@ -116,6 +120,11 @@ def decide(data):
     if (decision.model_id not in valid_ids or not decision.evidence.strip()
             or decision.evidence not in data["product"]["title"]):
         raise HTTPException(502, "模型未提供有效候选及标题证据，原记录未改变")
+    validate = confirmation_problem if data.get("category") == "monitor" else evidence_problem
+    issue = validate(data["product"], data["candidates"], decision.model_id, decision.evidence)
+    if issue:
+        return Decision(decision="uncertain", model_id=None, confidence=decision.confidence,
+                        evidence=decision.evidence, reason=issue)
     return decision
 
 

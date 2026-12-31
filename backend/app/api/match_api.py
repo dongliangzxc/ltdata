@@ -2253,7 +2253,7 @@ def revert_match(match_id: int, db: Session = Depends(get_db), current_user: Use
 
     # 已确认的记录如果之前把 URL 映射写成新型号，撤销时不动 URL 映射库——
     # 避免误伤后来同链接的匹配；如需一并回滚需要单独在页面上处理。
-    was_model_confirmation = mr.matched_by == "llm" or mr.match_source == "task_edit" or mr.prev_task_specs is not None
+    was_model_confirmation = mr.matched_by == "llm" or mr.match_source in {"task_edit", "monitor_assist"} or mr.prev_task_specs is not None
     _restore_prev_state(mr)
     if was_model_confirmation:
         db.query(MatchResultAttr).filter_by(match_result_id=mr.id).delete(synchronize_session=False)
@@ -2263,8 +2263,6 @@ def revert_match(match_id: int, db: Session = Depends(get_db), current_user: Use
             run_attribute_matching(db, [mr.id], commit=False)
             audit_price(db, [mr.id], commit=False)
 
-    # 撤销后如果又回到有 model_id 的 matched/confirmed，可以重新跑属性匹配；
-    # 但为了避免撤销引起额外副作用，这里保持简单：不重跑属性/价格审核。
     touch_clean_job(db, mr.clean_job_id)
     db.commit()
     db.refresh(mr)

@@ -32,6 +32,7 @@ import ProgressModal from '../../components/ProgressModal'
 import { AttributeChecks, TaskEditButton, CheckErrors } from './components/AttributeChecks'
 import AttributeInsightCard from './components/AttributeInsightCard'
 import SameTitleBatchActions from './components/SameTitleBatchActions'
+import MonitorAssist from './components/MonitorAssist'
 import AiConfirmAction from './components/AiConfirmAction'
 import HoverZoomImage from '../../components/HoverZoomImage'
 import FilteredText from './components/FilteredText'
@@ -2137,6 +2138,8 @@ export default function MatchPage() {
               发布到分析库
             </Button>
           </Col>}
+          {selectedJobId && (selectedJob?.category_code || selectedJob?.dispatch_category_code) === 'monitor' &&
+            <Col><MonitorAssist key={selectedJobId} job={selectedJobId} onChange={handleModelReviewChanged} /></Col>}
           <Col>
             <Button
               disabled={!selectedJobId || modelReviewBusy}

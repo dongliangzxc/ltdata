@@ -1,0 +1,11 @@
+.monitor-aid { display:grid; gap:14px; color:#183751; min-width:0 }
+.monitor-aid article { min-width:0; border:1px solid #d6e2ec; padding:16px 20px; border-radius:10px; overflow-wrap:anywhere }
+.monitor-aid h3 { font-size:16px; margin:9px 0 }
+.monitor-aid p,.monitor-aid .ma-head { color:#50667a; margin:4px 0; line-height:1.7 }
+.monitor-aid .ma-head,.monitor-aid .ma-choice,.monitor-aid .ma-prev { display:flex; flex-wrap:wrap; align-items:center; gap:10px; justify-content:space-between }
+.monitor-aid .ma-prev { margin-top:12px; background:#eff5fc; padding:10px 14px }
+.monitor-aid .ma-choice { margin-top:14px; padding-top:12px; border-top:1px solid #dce5ed }
+.monitor-aid .ma-choice>div { flex:1 1 300px; min-width:0 }
+.monitor-aid mark { background:#e5f4ec; color:#146846; padding:2px 6px }
+.monitor-aid .ma-hint { color:#165483; background:#edf6ff; margin-top:8px; padding:8px 12px }
+.monitor-aid .ma-warn { color:#954808; margin-top:8px; background:#fff6e8; padding:8px 12px }
